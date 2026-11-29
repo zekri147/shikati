@@ -9,7 +9,7 @@ import { handleChequeDetail } from './detail';
 import { canRegister, handleOrient, handlePreview, handleRead, handleRegister, registerOptions, searchCustomers } from './register';
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DEST, STATUS, todayAlgiers } from './constants';
 import { handleBillsPreview, handleEndorse, searchVendors } from './endorse';
-import { handleOutCheque } from './outcheque';
+import { handleOutCheque, handleOutPreview } from './outcheque';
 import { handleUndo } from './undo';
 import { handleTransfer, handleTransferUndo, listTransfers, TRANSFER_BANKS } from './transfer';
 import { handleEdit, handleEditPreview } from './edit';
@@ -394,6 +394,7 @@ export const chequesModule: AppModule = {
     if (req.method === 'POST' && subpath === '/register/orient') return handleOrient(req, env, user);
     if (req.method === 'POST' && subpath === '/register/preview') return handlePreview(req, env, user);
     if (req.method === 'POST' && subpath === '/register') return handleRegister(req, env, user);
+    if (req.method === 'POST' && subpath === '/register/out/preview') return handleOutPreview(req, env, user);
     if (req.method === 'POST' && subpath === '/register/out') return handleOutCheque(req, env, user);
     // التحويل البنكي من عميل: في الحوزة ثم إيداع فوري في البنك (transfer.ts)
     if (req.method === 'POST' && subpath === '/register/transfer') return handleTransfer(req, env, user);

@@ -19,7 +19,7 @@ import { GroupField, PhotoButtons } from './edit';
 import { LOC_FROM_LABEL, Step, StepsProgress, useChequePhoto, type Options } from './register';
 import type { Line } from './types';
 
-type Preview = { lines: Line[]; unused: number };
+type Preview = { lines: Line[]; unused: number; balance: number | null };
 type Form = {
   requestId: string; image: string; vendor: Party; amount: number; cheque_number: string;
   bank: string; bankLabel: string; location: string; locationLabel: string; date: string;
@@ -64,7 +64,7 @@ export function OutChequeForm({ opts, onDone }: { opts: Options; onDone: () => v
     if (locked.current) { show('محاولة التسجيل السابقة لم تُعرف نتيجتها. تحقق من دفعات الموردين في زوهو قبل أي محاولة.'); return; }
     setChecking(true);
     try {
-      setConfirm(await api<Preview>('/api/m/cheques/endorse/preview', { method: 'POST', body: { vendor_id: vendor!.id, amount: parseAmount(amount) } }));
+      setConfirm(await api<Preview>('/api/m/cheques/register/out/preview', { method: 'POST', body: { vendor_id: vendor!.id, amount: parseAmount(amount), bank } }));
     } catch (e) {
       show(errText(e));
     } finally {
@@ -176,6 +176,7 @@ function OutConfirm({ form, preview, onClose }: { form: Form; preview: Preview; 
       <h3 className="mb-1 mt-3 text-base">التوزيع على فواتير المورد</h3>
       <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا المورد." />
       {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> رصيداً مسبقاً عند المورد.</Note> : null}
+      <BankBalance balance={preview.balance} amount={form.amount} bankLabel={form.bankLabel} />
       <p className="text-sm text-muted">ستُنشأ في زوهو دفعة مورد من حساب {form.bankLabel} بحالة «سُلّم للمورد». تأكد أن البيانات تطابق الشيك.</p>
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
@@ -183,5 +184,26 @@ function OutConfirm({ form, preview, onClose }: { form: Form; preview: Preview; 
         <Button disabled={busy} onClick={() => finish(null)}>{cut ? 'إغلاق' : 'رجوع للتعديل'}</Button>
       </ModalActions>
     </Modal>
+  );
+}
+
+// رصيد البنك في زوهو قبل الشيك وبعده: تحذير دون منع (اختيار ZEKRI يوم 29/11/2026).
+// رصيد الدفاتر في زوهو قد يختلف عن كشف البنك، فالقرار للمستخدم.
+function BankBalance({ balance, amount, bankLabel }: { balance: number | null; amount: number; bankLabel: string }) {
+  if (balance === null) {
+    return <Note tone="warn" className="mb-2 mt-3">تعذّرت قراءة رصيد {bankLabel} من زوهو. تأكد من الرصيد قبل تسليم الشيك.</Note>;
+  }
+  const after = Math.round((balance - amount) * 100) / 100;
+  return (
+    <>
+      <h3 className="mb-1 mt-3 text-base">رصيد {bankLabel} في زوهو</h3>
+      <dl className="m-0 flex flex-col">
+        <KV label="الرصيد الآن"><Amount value={balance} /></KV>
+        <KV label="بعد هذا الشيك"><Amount value={after} className={after < 0 ? 'text-danger' : undefined} /></KV>
+      </dl>
+      {after < 0
+        ? <Note tone="warn" className="mb-2 mt-2">الرصيد في زوهو لا يكفي: ينقص <Amount value={-after} className="font-semibold" />. يمكنك التسجيل، لكن تأكد من الرصيد الفعلي في البنك قبل تسليم الشيك.</Note>
+        : <Note compact plain className="mt-1">رصيد الدفاتر في زوهو، وقد يختلف عن كشف البنك.</Note>}
+    </>
   );
 }

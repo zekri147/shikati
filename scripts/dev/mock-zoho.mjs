@@ -40,6 +40,7 @@
 //   «#قطع» ينقطع الرد بعد الإرسال    «#رفض» زوهو يرفض بالرمز 57 (صلاحية ناقصة)    غير ذلك: نجاح
 // ودفعة المورد عند التظهير وشيك الشركة الصادر (POST /vendorpayments) حسب آخر رقم في رقم الشيك:
 //   8 زوهو يرفض دفعة المورد     6 ينقطع الرد بعد الإرسال
+// ورصيد البنك (GET /bankaccounts/<id>): AGB فيه 1 297 175.87، وCPA فيه 120 000، والرستمية تفشل قراءته.
 // وخدمة إشعارات وهمية: POST /push/<اسم> يحفظ الإشعار المشفّر، وGET /__push يعرض ما وصل
 // (PUSH_ALLOW_LOCAL=1 في .dev.vars يسمح بهذا العنوان المحلي).
 // ويقلّد أيضاً واجهة كلود (POST /v1/messages) فيعيد قراءة ثابتة لصورة الشيك،
@@ -289,6 +290,12 @@ http.createServer((req, res) => {
       const words = q.split(/\s+/).filter((w) => w.length > 1 && !['sarl', 'eurl', 'spa'].includes(w));
       const contacts = CONTACTS.filter((c) => words.some((w) => c.contact_name.toLowerCase().includes(w)));
       return send({ code: 0, contacts });
+    }
+    // رصيد حساب البنك (بطاقة تأكيد الشيك الصادر): AGB يكفي، وCPA لا يكفي لشيك القراءة (250 000)، والرستمية تفشل قراءته
+    if ((m = path.match(/^\/books\/v3\/bankaccounts\/(\d+)$/)) && req.method === 'GET') {
+      const balances = { '7418406000000261404': 1297175.87, '7418406000000261410': 120000 };
+      if (!(m[1] in balances)) return send({ code: 1002, message: 'Bank account read failed (mock)' }, 500);
+      return send({ code: 0, bankaccount: { account_id: m[1], account_name: ACCOUNT_NAMES[m[1]], balance: balances[m[1]], bank_balance: 0 } });
     }
     if (path === '/books/v3/bills' && req.method === 'GET') {
       return send({ code: 0, bills: BILLS[url.searchParams.get('vendor_id')] || [] });
