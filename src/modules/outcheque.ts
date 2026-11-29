@@ -25,6 +25,33 @@ export const OUT_BANKS: Record<string, { account: string; field: string; label: 
 
 export const outBankOptions = () => Object.entries(OUT_BANKS).map(([key, b]) => ({ key, label: b.label }));
 
+// رصيد حساب البنك في زوهو (رصيد الدفاتر، لا كشف البنك). قراءة فقط، للتحذير دون منع (اختيار ZEKRI يوم 29/11/2026).
+// تعذّر القراءة لا يوقف التسجيل: يُعاد null فتقول بطاقة التأكيد إن الرصيد لم يُقرأ.
+async function bankBalance(env: Env, account: string): Promise<number | null> {
+  try {
+    const r = await zohoGet<{ bankaccount?: { balance?: number | string } }>(env, `/bankaccounts/${account}`);
+    const n = Number(r.bankaccount?.balance);
+    return Number.isFinite(n) ? n : null;
+  } catch (e) {
+    console.error('bank balance read failed', account, e instanceof HttpError ? e.status : e);
+    return null;
+  }
+}
+
+// معاينة بطاقة التأكيد: التوزيع على الفواتير، ورصيد البنك المختار. لا كتابة في زوهو.
+export async function handleOutPreview(req: Request, env: Env, user: User): Promise<Response> {
+  if (!canEndorse(user)) throw new HttpError(403, 'تسجيل شيكات الشركة للموردين يحتاج إذن المدير.');
+  const b = await readJson<{ vendor_id?: string; amount?: number; bank?: string }>(req);
+  const vendorId = String(b.vendor_id || '');
+  const amount = Number(b.amount);
+  const bank = OUT_BANKS[String(b.bank || '')];
+  if (!ID_RE.test(vendorId)) throw new HttpError(400, 'اختر المورد.');
+  if (!Number.isFinite(amount) || amount <= 0) throw new HttpError(400, 'المبلغ غير صالح.');
+  if (!bank) throw new HttpError(400, 'اختر البنك.');
+  const [alloc, balance] = await Promise.all([allocateBills(env, vendorId, amount), bankBalance(env, bank.account)]);
+  return json({ ...alloc, balance });
+}
+
 interface OutBody {
   request_id?: string;
   vendor_id?: string;
