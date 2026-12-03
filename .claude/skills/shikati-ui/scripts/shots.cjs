@@ -21,12 +21,15 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // معرّفات الشيكات من الخادم الوهمي scripts/dev/mock-zoho.mjs
 const SCREENS = [
+  // «اليوم»: الشاشة الأولى منذ ميداني 2.0 (3/12/2026)
+  { name: 'today', path: '/#cheques/today' },
   { name: 'deposit', path: '/#cheques' },
   // التحديد بلمس اسم العميل (يمين البطاقة): لمس وسطها قد يقع على زر السهم إلى التفاصيل
   { name: 'deposit-selected', path: '/#cheques', act: async (p) => { await pick(p, 0); await pick(p, 1); }, full: false },
-  { name: 'deposit-confirm', path: '/#cheques', act: async (p) => {
-    await pick(p, 0); await pick(p, 1);
-    await p.getByRole('button', { name: 'أودعت المحدد' }).click();
+  // تاريخ الإيداع في لوحة سفلية من شريط السحب. السحب نفسه يكتب في زوهو الوهمي، فلا يُلتقط هنا
+  { name: 'deposit-date', path: '/#cheques', act: async (p) => {
+    await pick(p, 0);
+    await p.locator('.actionbar button').first().click();
   }, full: false },
   { name: 'all', path: '/#cheques/all' },
   { name: 'all-sheet', path: '/#cheques/all', act: async (p) => { await p.locator('.status-btn').click(); }, full: false },
@@ -51,7 +54,7 @@ const SCREENS = [
   // والمدير صاحب رمز المندوب يصل إليه من التحصيل
   { name: 'ack', path: '/#coll/ack', full: false },
   { name: 'admin-verify', path: '/admin', act: async (p) => { await p.getByRole('radio', { name: /التحقق/ }).click(); } },
-  { name: 'menu', path: '/#coll', act: async (p) => { await p.locator('#menu-btn').click(); }, full: false },
+  { name: 'menu', path: '/#cheques/today', act: async (p) => { await p.locator('#menu-btn').click(); }, full: false },
   { name: 'admin', path: '/admin' },
   { name: 'admin-user-sheet', path: '/admin', act: async (p) => { await p.locator('.user-row').first().click(); }, full: false },
   { name: 'help', path: '/help' },

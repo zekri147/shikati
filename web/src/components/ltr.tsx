@@ -36,3 +36,13 @@ export function AnimatedAmount({ value, className }: { value: number; className?
   }, [value]);
   return <Amount value={shown} className={className} />;
 }
+
+// المبلغ الكبير في رأس الشاشة (ميداني 2.0): الرقم بخط بوبنز، ووحدة DA أصغر بلون أهدأ بعده
+export function BigAmount({ value, className, unitClassName, style }: { value: number; className?: string; unitClassName?: string; style?: React.CSSProperties }) {
+  const n = fmtAmount(value).replace(/ DA$/, '');
+  return (
+    <bdi dir="ltr" style={style} className={cn('ltr num block font-display font-semibold tracking-tight', className)}>
+      {n}<span className={cn('ms-2 text-lg font-semibold opacity-70', unitClassName)}>DA</span>
+    </bdi>
+  );
+}

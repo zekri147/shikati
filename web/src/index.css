@@ -40,6 +40,11 @@
   --press-on-dark: rgba(255, 255, 255, .10);
   --line-on-dark: rgba(255, 255, 255, .35); /* إطار زر شفاف على الأسود */
   --ok-on-dark: #4cc38a;                 /* خط النجاح في الرسالة القصيرة على الأسود */
+  /* ميداني 2.0 (3/12/2026): اللوح الأسود في أعلى الشاشات، والنص الرمادي عليه، والأسطح الشفافة فوقه */
+  --hero: #1a1a1a;
+  --hero-raised: #2b2b2b;
+  --on-dark-muted: #a3a3a3;
+  --chip-off: #e6e6e6;       /* بطاقة الشيك الخلفية في الكومة، والمربع غير المختار */
   color-scheme: light;
 }
 
@@ -64,6 +69,9 @@
   --selected-ink: #1a1a1a;
   --tile-dark: #242424;
   --bar: #000000;
+  --hero: #000000;
+  --hero-raised: #242424;
+  --chip-off: #2e2e2e;
   color-scheme: dark;
 }
 
@@ -95,6 +103,10 @@
   --color-line-on-dark: var(--line-on-dark);
   --color-ok-on-dark: var(--ok-on-dark);
   --color-ink-black: var(--black);
+  --color-hero: var(--hero);
+  --color-hero-raised: var(--hero-raised);
+  --color-on-dark-muted: var(--on-dark-muted);
+  --color-chip-off: var(--chip-off);
 
   --font-sans: "Plex Arabic", "Plex Sans", Tahoma, sans-serif;
   --font-num: "Plex Sans", "Plex Arabic", sans-serif;
@@ -111,6 +123,9 @@
   --text-2xl--line-height: 1.2;
   --text-3xl: 32px;
   --text-3xl--line-height: 1.15;
+  /* الرقم الكبير في رأس «اليوم» والإيداع (ميداني 2.0): رقم واحد في الشاشة */
+  --text-4xl: 44px;
+  --text-4xl--line-height: 1.1;
 
   /* لا زوايا مستديرة ولا ظلال زخرفية (هوية إيلوناك) */
   --radius-sm: 0;
@@ -127,6 +142,18 @@
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 28px), calc(100% - 28px) 100%, 0 100%);
 }
 /* قطع 4 بكسل للعلامات الصغيرة: علامة التبويب الحالي، ونقاط مسار الشيك */
+/* لوح الرأس الأسود (ميداني 2.0): قطع أكبر للزاوية السفلية اليمنى */
+@utility cut-hero {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 44px), calc(100% - 44px) 100%, 0 100%);
+}
+/* قطع 12 بكسل للأزرار الكبيرة والبطاقات في ميداني 2.0 */
+/* لوح البيانات في شاشة التسجيل: يمتد إلى أسفل الشاشة، فتُقطع زاويته العلوية اليسرى وحدها */
+@utility cut-tl {
+  clip-path: polygon(28px 0, 100% 0, 100% 100%, 0 100%, 0 28px);
+}
+@utility cut-md {
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+}
 @utility cut-xs {
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
 }
@@ -158,6 +185,9 @@
     -webkit-tap-highlight-color: transparent;
   }
   :focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; }
+  /* العنصر المقطوع الزوايا يقصّ إطاره الخارجي: يُرسم الإطار داخله */
+  [class*="cut"]:focus-visible { outline-offset: -5px; outline-color: var(--foreground); }
+  .bg-brand[class*="cut"]:focus-visible, .bg-hero[class*="cut"]:focus-visible, .bg-bar[class*="cut"]:focus-visible { outline-color: var(--white); }
   /* الحقول 16 بكسل حتى لا يكبّر آيفون الصفحة عند الكتابة */
   input, select, textarea { font-size: 16px; }
   button { cursor: pointer; }
@@ -202,7 +232,12 @@
   --animate-menu-in: menu-in 160ms var(--ease-out-quick);
   --animate-fold-open: fold-open 200ms var(--ease-out-quick);
   --animate-fold-close: fold-close 160ms ease-in;
+  --animate-rise: rise 400ms var(--ease-out-quick) both;
+  --animate-stamp: stamp 500ms var(--ease-out-quick) both;
 }
+/* ميداني 2.0: العناصر تصعد مرة واحدة عند فتح الشاشة، والختم يُطبع مرة واحدة. لا حركة تتكرر */
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes stamp { from { opacity: 0; transform: scale(1.6) rotate(-6deg); } 70% { opacity: 1; transform: scale(.96) rotate(-2deg); } to { transform: rotate(-2deg); } }
 @keyframes sheet-in { from { transform: translateY(100%); } }
 @keyframes sheet-out { to { transform: translateY(100%); } }
 @keyframes fade-in { from { opacity: 0; } }

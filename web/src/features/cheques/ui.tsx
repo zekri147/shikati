@@ -96,7 +96,7 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
       className={cn('item relative flex min-h-[60px] items-center gap-1 bg-surface py-2 ps-3 transition-colors duration-150',
         o.selectable ? 'pe-0' : 'pe-3',
         act && 'cursor-pointer active:bg-surface-alt',
-        o.selected && selectable && '!bg-brand-tint', o.leaving && 'pointer-events-none overflow-hidden animate-row-out')}
+        o.selected && selectable && '!bg-brand-tint outline outline-2 -outline-offset-2 outline-brand', o.leaving && 'pointer-events-none overflow-hidden animate-row-out')}
     >
       {lateDays ? <span aria-hidden className={cn('absolute inset-y-0 start-0 w-1', lateDays > URGENT_DAYS ? 'bg-brand' : 'bg-warning')} /> : null}
       <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -145,7 +145,8 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
 }
 
 // قائمة متصلة بفواصل رفيعة بدل بطاقات منفصلة: أهدأ للعين، وتتسع لشيكات أكثر
-export const LIST_BOX = 'm-0 flex list-none flex-col border border-line bg-surface p-0 [&>li+li]:border-t [&>li+li]:border-line';
+// ميداني 2.0: بطاقات منفصلة بفراغ بينها، لا صندوق واحد بخطوط فاصلة
+export const LIST_BOX = 'm-0 flex list-none flex-col gap-2 p-0 [&>li]:bg-surface';
 export function CardList({ children, className }: { children: React.ReactNode; className?: string }) {
   return <ul className={cn(LIST_BOX, className)}>{children}</ul>;
 }
