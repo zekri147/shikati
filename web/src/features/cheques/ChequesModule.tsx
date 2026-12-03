@@ -6,29 +6,30 @@ import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/datefield';
 import { CLOSE_MS, Modal, ModalActions, Sheet, SheetOption } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
-import { AnimatedAmount, Amount, Num } from '@/components/ltr';
+import { Amount, BigAmount, Num } from '@/components/ltr';
 import { haptic } from '@/lib/motion';
 import { PullToRefresh } from '@/components/pull';
 import { setAlertCount } from '@/components/nav';
-import { Empty, ErrorBox, FormError, Note, RefreshButton, SkeletonList, Slab } from '@/components/shell';
+import { Empty, ErrorBox, RefreshButton, ScreenHead, SkeletonList, Slab, SlabTop, type MenuLink } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff, type Me } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
 import { cameFrom, savedScroll } from '@/lib/hash';
+import { navigate } from '@/lib/back';
 import { readCache, writeCache } from '@/lib/cache';
 import { ackLeft, loadAckStatus, useAckStatus } from '@/lib/ack';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
-import { chequeWord, fmtAmount, isoAddDays, itemsWord, norm, sum, todayIso } from '@/lib/format';
+import { chequeWord, fmtAmount, isoAddDays, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
 import { CardList, ChequeCard, ChequeSection, SectionHead, URGENT_DAYS } from './ui';
 import { Fold } from '@/components/ui/collapsible';
-import { ChequeImage } from './media';
 import { DetailPage } from './detail';
 import { RegisterPage } from './register';
-import { DepositDialog } from './deposit';
+import { DepositRun, RECIPIENTS, SlideConfirm, type DepositResult, type Recipient } from './deposit';
 import { CollectDialog } from './collect';
-import { HandoverDialog, IncomingSection } from './custody';
+import { HandoverDialog, heldByMe, IncomingBox, IncomingSection } from './custody';
 import { byCustody, CUSTODY_FILTERS } from './custody';
+import { TodayPage } from './today';
 import type { AlertKind, Cheque, ChequesData } from './types';
 
 const MAX_BATCH = 15;
@@ -41,8 +42,6 @@ const SCOPE_KEY = 'shikati-alerts-scope';
 const SCOPES: [string, string, string][] = [['mine', 'عملائي وعهدتي', 'عملائي'], ['', 'كل الشركة', 'كل الشركة']];
 // القيمة المحفوظة على الجهاز، وإلا ما يناسب الدور
 const savedOr = (key: string, fallback: string) => { const v = loadKey(key, '\u0000'); return v === '\u0000' ? fallback : v; };
-// التلميح في شريط الإيداع يظهر حتى أول إيداع على هذا الجهاز
-const HINT_KEY = 'shikati-deposit-learned';
 const LOCATIONS = [{ value: '', label: 'الكل' }, { value: 'الجزائر', label: 'الجزائر' }, { value: 'العلمة', label: 'العلمة' }];
 const MAIN_STATUSES = ['في الحوزة', 'مودع في البنك', 'محصّل', 'مظهّر لمورد', 'مرفوض'];
 const STATUS_FILTERS: [string, string][] = [['', 'كل الحالات'], ['في الحوزة', 'في الحوزة'], ['مودع في البنك', 'في البنك'], ['محصّل', 'محصّل'],
@@ -77,11 +76,12 @@ const TIERS: { id: Tier; title: string; tone: 'alert' | 'warn' | 'info' }[] = [
   { id: 'info', title: 'للعلم', tone: 'info' },
 ];
 
-type View = 'deposit' | 'all' | 'alerts' | 'new' | 'detail';
+type View = 'today' | 'deposit' | 'all' | 'alerts' | 'new' | 'detail';
 function parseRoute(hash: string): { view: View; id?: string } {
   const h = decodeURIComponent(hash.replace(/^#/, ''));
   const m = h.match(/^cheques\/c\/(\d{10,25})$/);
   if (m) return { view: 'detail', id: m[1] };
+  if (h === 'cheques/today') return { view: 'today' };
   if (h === 'cheques/all') return { view: 'all' };
   if (h === 'cheques/alerts') return { view: 'alerts' };
   if (h === 'cheques/new') return { view: 'new' };
@@ -104,9 +104,7 @@ function weekGroups(items: Cheque[]): { title: string; items: Cheque[] }[] {
 }
 
 const byStatus = (c: Cheque, s: string) => !s || (s === 'other' ? !MAIN_STATUSES.includes(c.status) : c.status === s);
-const learned = () => loadKey(HINT_KEY) === '1';
-// المندوب يودع ما في عهدته وحده (بطلب ZEKRI يوم 9/11/2026)، والخادم يرفض غيره. المدير يودع أي شيك
-const heldByMe = (c: Cheque) => !!c.custody?.mine && !c.custody.outgoing;
+// المندوب يودع ما في عهدته وحده (بطلب ZEKRI يوم 9/11/2026)، والخادم يرفض غيره. المدير يودع أي شيك (heldByMe في custody.tsx)
 const isRost = (c: Cheque | undefined) => c?.destination === 'ROSTOMIA';
 // مودع في AGB ينتظر التحصيل: يحصّله المدير يدوياً (بطلب ZEKRI يوم 24/11/2026)، فلا يجتمع مع الإيداع في تحديد واحد
 const inBank = (c: Cheque | undefined) => c?.status === 'مودع في البنك';
@@ -123,7 +121,7 @@ const whyNotHeld = (c: Cheque) => {
   return `في عهدة ${k.holder}: يودعه هو، أو يسلّمه إليك.`;
 };
 
-export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
+export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links: MenuLink[] }) {
   const isAdmin = me.user.role === 'admin';
   const route = useMemo(() => parseRoute(hash), [hash]);
   // آخر بيانات على الهاتف تُعرض فوراً، ثم تُحدَّث. الإيداع ينتظر البيانات الجديدة (fresh)
@@ -149,12 +147,16 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   const [scopeSheet, setScopeSheet] = useState(false);
   const [custodySheet, setCustodySheet] = useState(false);
   const [depositing, setDepositing] = useState<Cheque[] | null>(null);
+  // شاشة الإيداع (ميداني 2.0): بنك AGB أو الرستمية في رأسها، وتاريخ الإيداع (اليوم إلا إن غيّره)، ومكان تسليم الرستمية
+  const [dest, setDest] = useState<'' | 'rost'>('');
+  const [depDate, setDepDate] = useState(todayIso);
+  const [rostTo, setRostTo] = useState<Recipient>('');
+  const [dateSheet, setDateSheet] = useState(false);
   const [collecting, setCollecting] = useState<Cheque[] | null>(null);
   const [handing, setHanding] = useState<Cheque[] | null>(null);
   // بعد الإيداع: الشيكات المودَعة تنطوي (leaving) ثم تُخفى (gone) حتى تصل البيانات الجديدة
   const [leaving, setLeaving] = useState<Set<string>>(new Set());
   const [gone, setGone] = useState<Set<string>>(new Set());
-  const [, setLearnedTick] = useState(0);
   const busyRef = useRef(false);
   const dialogRef = useRef(false);
   const prevView = useRef<View>(route.view);
@@ -205,6 +207,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     prevView.current = next;
     document.title = 'ميداني';
     window.scrollTo(0, next === 'detail' || next === 'new' ? 0 : savedScroll(hash));
+    // التاريخ يعود إلى اليوم في كل زيارة لشاشة الإيداع: لا تاريخ قديم مخفي
+    if (next === 'deposit' && prev !== 'deposit') setDepDate(todayIso());
   }, [route.view, route.id]);
 
   // البحث يُمسح عند تغيير الشاشة، لأن حقله يُغلق معها: لا تصفية خفية
@@ -214,6 +218,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   // المندوب الذي لم ينهِ إقرار الدين يفتح التنبيهات لتأكيد الاستلام وحده (24/11/2026)، وباقيها بعد الإقرار
   const ack = useAckStatus();
   const ackLock = !isAdmin && hasRep && ackLeft(ack) > 0;
+  // حلقة إقرار الدين في «اليوم»: لمن له رمز مندوب وقسم التحصيل
+  const hasAckModule = hasRep && me.modules.some((m) => m.id === 'coll');
   // للمدير: عدد العمليات المنقطعة من كل الأنواع (تسجيل وتظهير وتحويل…) في أعلى التنبيهات، وحسمها في الإدارة
   const [stuck, setStuck] = useState(0);
   useEffect(() => {
@@ -260,13 +266,37 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
 
   // ——— الأشرطة الثابتة ———
   const selItems = route.view === 'deposit' ? [...selected.values()] : [];
-  const hint = route.view === 'deposit' && !selItems.length && !!data && data.can_deposit && !learned() && data.agb_in_hand.items.some((c) => !c.lock);
-  const barShown = selItems.length > 0 || hint;
+  const barShown = selItems.length > 0;
   const selRost = selItems.length > 0 && selItems.every(isRost);
   const selMixed = selItems.some(isRost) && !selRost;
   const selCollect = selItems.length > 0 && selItems.every(inBank);
-  // شريط التحديد صفّان: المحدد وإلغاؤه، ثم «أودعت» و«سلّمت إلى زميل»
-  useFixedBottom(selItems.length ? 116 : 44, barShown);
+  // شريط السحب: سطر الشرح والتاريخ، ومكان التسليم للرستمية، ثم زر السحب. والتحصيل: المحدد وزر واحد
+  // أحدث تاريخ استلام بين المحدد: تاريخ الإيداع لا يسبقه
+  const selLatest = selItems.map((c) => String(c.date || '').slice(0, 10)).sort().pop() || '';
+  useFixedBottom(selCollect ? 128 : !data?.can_deposit ? 76 : selRost ? 208 : 148, barShown);
+
+  // من صفحة الشيك: «أودِع هذا الشيك» يفتح شاشة الإيداع والشيك محدد فيها (ميداني 2.0)
+  function depositFromDetail(c: Cheque) {
+    setDest(isRost(c) ? 'rost' : '');
+    setSelected(new Map([[c.id, c]]));
+    navigate('#cheques');
+  }
+  function pickDest(v: '' | 'rost') {
+    if (v === dest) return;
+    setDest(v);
+    setSelected((s) => (s.size ? new Map() : s));
+  }
+  // تحقق قبل السحب، كما كانت بطاقة التأكيد تفعل
+  function startDeposit() {
+    if (!fresh) { toast(busy ? 'انتظر لحظة حتى يكتمل التحديث، ثم أودع.' : 'البيانات قديمة. حدّث الشاشة أولاً، ثم أودع.', 'warn'); return; }
+    // AGB يُودَع في البنك، والرستمية تُسلَّم في الجزائر أو قسنطينة: لا يجتمعان في إيداع واحد
+    if (selMixed) { toast('للإيداع حدّد شيكات AGB وحدها أو شيكات الرستمية وحدها. التسليم إلى زميل يقبلها معاً.', 'warn'); return; }
+    if (selRost && selItems.some((c) => !heldByMe(c))) { toast('شيكات الرستمية يسلّمها حاملها وحده. خذها في عهدتك أولاً من صفحتها.', 'warn'); return; }
+    if (selRost && !rostTo) { toast('اختر أين سلّمت الشيكات: في الجزائر أو قسنطينة.', 'warn'); return; }
+    if (selLatest && depDate < selLatest) { toast(`تاريخ ${selRost ? 'التسليم' : 'الإيداع'} قبل تاريخ استلام أحد الشيكات. غيّره.`, 'warn'); return; }
+    dialogRef.current = true;
+    setDepositing(selItems);
+  }
 
   async function afterHandover(r: { done: string[]; to: string }) {
     dialogRef.current = false;
@@ -277,21 +307,17 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     await load(true);
   }
 
-  async function afterDeposit(r: { done: Cheque[]; failed: Cheque[]; attempted: boolean }) {
+  // شاشة «تم» عرضت النتيجة، فلا رسالة نجاح هنا. ما لم يُودَع يبقى في القائمة ليُتحقق منه
+  async function afterDeposit(r: DepositResult) {
     dialogRef.current = false;
     setDepositing(null);
     if (!r.attempted) return;
-    if (r.done.length) { saveKey(HINT_KEY, '1'); setLearnedTick((n) => n + 1); }
     setSelected(new Map());
     if (r.done.length) {
-      haptic('success');
       const ids = new Set(r.done.map((c) => c.id));
       setLeaving(ids);
       setTimeout(() => { setGone(ids); setLeaving(new Set()); }, 320);
     }
-    if (r.done.length && !r.failed.length) toast(isRost(r.done[0]) ? `سُجّل تسليم ${chequeWord(r.done.length, true)} للرستمية · ${fmtAmount(sum(r.done))}` : `تم إيداع ${chequeWord(r.done.length, true)} · ${fmtAmount(sum(r.done))}`);
-    else if (r.done.length) toast(`أُودع ${chequeWord(r.done.length)}، وبقي ${chequeWord(r.failed.length)} دون إيداع`, 'warn');
-    else toast('لم يُسجَّل أي إيداع. راجع الرسائل.', 'err');
     await load(true);
     setGone(new Set());
   }
@@ -318,6 +344,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   // زر التحديث بوقته: في اللوح الأحمر في شاشة الإيداع، وفي سطر الحالة في غيرها
   const refresh = (onRed: boolean) => <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} onRed={onRed} />;
   const onDeposit = route.view === 'deposit';
+  // التنبيهات تُفتح من جرس «اليوم»: الرجوع إليه، أو إلى ما قبله في السجل
+  const backToToday = () => { if (cameFrom()) history.back(); else location.hash = '#cheques/today'; };
   let summary: React.ReactNode = null;
   let statusText: React.ReactNode = null;
   let body: React.ReactNode = null;
@@ -330,65 +358,81 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     // البيانات المحفوظة على الهاتف قبل هذا القسم لا تحمله
     const rostRecent = pick(data.rostomia_recent?.items || []);
     const noDest = held(data.no_destination.items);
-    const waiting = [...agb, ...rost, ...noDest];
     // ما أُودع اليوم: من تاريخ الإيداع في زوهو، فيشمل ما أودعته دالة رسائل البنك أيضاً
     const today = todayIso();
     const doneToday = pick(data.all.filter((c) => !c.transfer && c.deposit_date && c.deposit_date.slice(0, 10) === today));
-    const lateCount = agb.filter((c) => c.days > 7).length;
-    const others = [...rost, ...noDest];
-    // اللوح الأحمر ملاصق للشريط العلوي: رقم واحد هو ما يؤخذ إلى بنك AGB، وهو مجموع القائمة تحته نفسها.
-    // ما في الحوزة لغير AGB سطر صغير، حتى لا يختلف الرقم الكبير عن مجموع القائمة
+    const main = dest === 'rost' ? rost : agb;
+    const lateCount = main.filter((c) => c.days > 7).length;
+    // يُحدَّد ما في عهدتي (وللمدير أي شيك)، دون قفل ولا تسليم معلّق. تسليم الرستمية لحاملها وحده، والخادم يرفض غيره
+    const may = (c: Cheque) => !c.lock && canPick(c, isAdmin);
+    const pickable = main.filter(may);
+    const allOn = pickable.length > 0 && pickable.slice(0, MAX_BATCH).every((c) => selected.has(c.id));
+    const selAll = () => {
+      haptic();
+      if (allOn) { setSelected(new Map()); return; }
+      if (pickable.length > MAX_BATCH) toast(`حُدّد أقدم ${MAX_BATCH} شيكاً، وهو الحد في المرة الواحدة.`, 'warn');
+      setSelected(new Map(pickable.slice(0, MAX_BATCH).map((c) => [c.id, c])));
+    };
+    const incoming = data.all.filter((c) => c.custody?.incoming);
+    const verb = dest === 'rost' ? 'ستسلّم' : 'ستودِع';
+    const sel = selItems.filter((c) => !inBank(c));
+    // الرأس: العنوان واختيار البنك، ثم رقم واحد كبير: مجموع المحدد، أو مجموع القائمة باهتاً قبل التحديد
     summary = (
-      <Slab>
-        <div className="flex items-center justify-between gap-3 text-sm">
-          <span className="font-semibold">للإيداع في بنك AGB{loc ? ` — ${loc}` : ''}</span>
-          {refresh(true)}
-        </div>
-        <AnimatedAmount value={sum(agb.filter((c) => !leaving.has(c.id)))} className="block font-display text-3xl font-semibold leading-tight tracking-tight [overflow-wrap:anywhere] max-[360px]:text-2xl" />
-        <div className="mt-2 flex flex-wrap gap-x-3 text-sm" aria-live="polite">
-          <span>{agb.length ? chequeWord(agb.length) : 'لا شيكات'}</span>
-          {lateCount ? <span><span className="font-semibold">{lateCount}</span> متأخرة</span> : null}
-          <span>{doneToday.length ? <>أُودع اليوم <span className="font-semibold">{doneToday.length}</span> · <Amount value={sum(doneToday)} /></> : 'لم يُودَع شيء اليوم بعد'}</span>
-        </div>
-        {others.length ? <div className="mt-1 text-sm opacity-90">وفي الحوزة لغير AGB: {chequeWord(others.length)} · <Amount value={sum(others)} /></div> : null}
-      </Slab>
+      <>
+        <ScreenHead title="الإيداع" end={
+          <Segmented label="الوجهة" className="flex-none [&>*]:min-h-10 [&>*]:whitespace-nowrap [&>*]:px-3 [&>*]:text-sm" value={dest} onChange={pickDest}
+            options={[{ value: '' as const, label: 'بنك AGB' }, { value: 'rost' as const, label: <>الرستمية{rost.length ? <> <Num>{String(rost.length)}</Num></> : null}</> }]} />
+        } />
+        <section aria-live="polite" className="mt-4 flex flex-col">
+          <div className="flex items-center justify-between gap-3">
+            <span className="min-w-0 text-sm text-muted">{sel.length
+              ? <>{verb} {depDate === today ? 'اليوم' : longDate(depDate)} · {chequeWord(sel.length)}</>
+              : <>{dest === 'rost' ? 'للرستمية' : 'لبنك AGB'}{loc ? ` — ${loc}` : ''} · {main.length ? chequeWord(main.length) : 'لا شيكات'}</>}</span>
+            {refresh(false)}
+          </div>
+          <BigAmount value={sel.length ? sum(sel) : sum(main.filter((c) => !leaving.has(c.id)))}
+            className={cn('text-4xl max-[360px]:text-3xl', !sel.length && 'text-muted')} unitClassName="text-muted opacity-100" />
+          <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted">
+            {lateCount ? <span className="font-semibold text-warning"><Num>{String(lateCount)}</Num> متأخرة</span> : null}
+            <span>{doneToday.length ? <>أُودع اليوم <span className="font-semibold text-foreground">{doneToday.length}</span> · <Amount value={sum(doneToday)} /></> : 'لم يُودَع شيء اليوم بعد'}</span>
+          </div>
+        </section>
+        <IncomingBox items={incoming} onChanged={() => { load(true); if (hasRep) loadAckStatus().catch(() => {}); }} />
+      </>
     );
     const opts = { selected: false, onToggle: toggle, link: true };
     const rejected = pick(data.rejected.items);
     const bankItems = pick(data.agb_pending_collection.items).filter((c) => !gone.has(c.id));
+    const title = custody === 'mine' ? 'في عهدتك' : custody === 'others' ? 'عند غيرك' : custody === 'none' ? 'عهدتها غير محددة' : 'في الحوزة';
     body = (
       <>
         <section className="mt-4">
-          <div className="mb-2 border-b border-line-strong pb-2">
-            <SectionHead title="في الحوزة لبنك AGB" count={agb.length} primary meta={agb.length > 1 ? 'الأقدم أولاً' : null} />
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h2 className="m-0 flex items-center gap-2 text-base font-bold">{title}
+              <span className="num min-w-[22px] bg-foreground px-2 py-1 text-center text-sm font-semibold leading-none text-background">{main.length}</span></h2>
+            {pickable.length > 1 ? <Button variant="ghost" className="-me-2 px-2 text-sm font-bold text-danger" onClick={selAll}>{allOn ? 'ألغِ التحديد' : 'حدّد الكل'}</Button>
+              : main.length > 1 ? <span className="text-sm text-muted">الأقدم أولاً</span> : null}
           </div>
-          {agb.length ? (
+          {main.length ? (
             <CardList>
-              {agb.map((c) => {
-                const may = canPick(c, isAdmin);
-                return <ChequeCard key={c.id} c={c} o={{ ...opts, selectable: may, link: !may, selected: selected.has(c.id), leaving: leaving.has(c.id),
-                  note: !may ? whyNotHeld(c) : undefined }} />;
+              {main.map((c) => {
+                const ok = canPick(c, isAdmin);
+                return <ChequeCard key={c.id} c={c} o={{ ...opts, selectable: ok, link: !ok, selected: selected.has(c.id), leaving: leaving.has(c.id),
+                  note: !ok ? whyNotHeld(c) : undefined }} />;
               })}
             </CardList>
           ) : <Empty>{q || loc ? 'لا شيك يطابق البحث أو الموقع.'
-            : custody === 'mine' ? 'لا شيكات في عهدتك لبنك AGB. الشيك الذي تسجّله يدخل عهدتك، وكذلك ما يسلّمه إليك زميل بعد أن تؤكد استلامه. لرؤية شيكات غيرك اختر «كل العهد».'
-              : custody ? 'لا شيكات لبنك AGB بهذه العهدة. لرؤية كل الشيكات اختر «كل العهد».'
-                : 'لا شيكات تنتظر الإيداع في بنك AGB.'}</Empty>}
+            : dest === 'rost' ? 'لا شيكات للرستمية في الحوزة بهذا الاختيار.'
+              : custody === 'mine' ? 'لا شيكات في عهدتك لبنك AGB. الشيك الذي تصوّره يدخل عهدتك، وكذلك ما يسلّمه إليك زميل بعد أن تؤكد استلامه. لرؤية شيكات غيرك اختر «كل العهد».'
+                : custody ? 'لا شيكات لبنك AGB بهذه العهدة. لرؤية كل الشيكات اختر «كل العهد».'
+                  : 'لا شيكات تنتظر الإيداع في بنك AGB.'}</Empty>}
+          {dest === 'rost' && data.can_deposit && main.length ? <p className="m-0 mt-2 text-sm text-muted">إيداعها تسليمها في الجزائر أو قسنطينة. حدّد ما سلّمته منها، ثم اختر المكان واسحب.</p> : null}
         </section>
         <div className="mt-6 flex flex-col gap-2">
           {rejected.length ? <ChequeSection title="شيكات مرفوضة" items={rejected} opts={opts} collapsible note="تحتاج متابعة مع العميل." noteTone="alert"
             open={openFold('rejected', rejected.length > 0)} onOpenChange={setFold('rejected')} /> : null}
           {noDest.length ? <ChequeSection title="في الحوزة والوجهة غير محددة" items={noDest} opts={opts} collapsible noteTone="warn"
             note="لا تأخذها إلى البنك قبل أن يحدد المدير وجهتها." open={openFold('nodest', noDest.length > 0)} onOpenChange={setFold('nodest')} /> : null}
-          {/* الرستمية: إيداعها تسليمها في الجزائر أو قسنطينة، يسجّله حامل الشيك وحده، المدير أيضاً */}
-          <ChequeSection title="للرستمية" items={rost} opts={opts} collapsible
-            note={data.can_deposit ? 'إيداعها تسليمها في الجزائر أو قسنطينة. المس ما سلّمته منها، ثم «سلّمت للرستمية».' : 'إيداعها تسليمها في الجزائر أو قسنطينة.'}
-            optsFor={(c) => {
-              // تسليم الرستمية لحامل الشيك وحده، والتسليم إلى زميل للمدير أيضاً: المدير يحدد أي شيك، والخادم يرفض الرستمية لغير الحامل
-              const may = canPick(c, isAdmin);
-              return { selectable: may, link: !may, selected: selected.has(c.id), leaving: leaving.has(c.id), note: !may ? whyNotHeld(c) : undefined };
-            }}
-            open={q ? rost.length > 0 : open.rost ?? rost.some(heldByMe)} onOpenChange={setFold('rost')} />
           {/* التحصيل اليدوي للمدير: رسائل البنك لا تحصّل الشيكات آلياً الآن (بطلب ZEKRI يوم 24/11/2026)، ومعها التحويلات البنكية */}
           <ChequeSection title="في البنك بانتظار التحصيل" items={bankItems} opts={opts} collapsible
             note={isAdmin && bankItems.length ? 'المس ما تأكدت من تحصيله في كشف البنك، ثم «حصّلت المحدد».' : undefined}
@@ -397,11 +441,12 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
               note: c.clock === 'unknown' ? 'تحصيل لم تُعرف نتيجته: تحقق في زوهو، ثم احسمه في الإدارة من تبويب «التحقق».' : c.clock ? 'تحصيله قيد التنفيذ.' : undefined,
             }) : undefined}
             open={openFold('pending', bankItems.length > 0)} onOpenChange={setFold('pending')} />
-          <ChequeSection title="آخر 5 شيكات أُودعت في بنك AGB" items={pick(data.agb_recent.items)} opts={{ ...opts, showStatus: true, noAge: true }} collapsible hideTotal
-            emptyText="لا توجد إيداعات بعد." open={openFold('recent', pick(data.agb_recent.items).length > 0)} onOpenChange={setFold('recent')} />
-          {/* آخر تسليمات الرستمية: التراجع عن التسليم من صفحة الشيك، كالإيداع في AGB */}
-          <ChequeSection title="آخر 5 شيكات سُلّمت للرستمية" items={rostRecent} opts={{ ...opts, showStatus: true, noAge: true }} collapsible hideTotal
-            emptyText="لا توجد تسليمات بعد." open={openFold('rostrecent', rostRecent.length > 0)} onOpenChange={setFold('rostrecent')} />
+          {dest === 'rost'
+            // آخر تسليمات الرستمية: التراجع عن التسليم من صفحة الشيك، كالإيداع في AGB
+            ? <ChequeSection title="آخر 5 شيكات سُلّمت للرستمية" items={rostRecent} opts={{ ...opts, showStatus: true, noAge: true }} collapsible hideTotal
+              emptyText="لا توجد تسليمات بعد." open={openFold('rostrecent', rostRecent.length > 0)} onOpenChange={setFold('rostrecent')} />
+            : <ChequeSection title="آخر 5 شيكات أُودعت في بنك AGB" items={pick(data.agb_recent.items)} opts={{ ...opts, showStatus: true, noAge: true }} collapsible hideTotal
+              emptyText="لا توجد إيداعات بعد." open={openFold('recent', pick(data.agb_recent.items).length > 0)} onOpenChange={setFold('recent')} />}
         </div>
       </>
     );
@@ -410,6 +455,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     const items = data.all.filter((c) => !c.transfer && byStatus(c, status) && matches(c));
     const shown = items.slice(0, limit);
     const more = items.length - shown.length;
+    summary = <ScreenHead title="الشيكات" />;
     statusText = items.length ? <><span className="font-semibold text-foreground">{chequeWord(items.length)}</span> · <Amount value={sum(items)} /></> : 'لا نتائج';
     body = (
       <>
@@ -429,10 +475,13 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     // ما في البنك بانتظار التحصيل (شيكات AGB والتحويلات): متابعة للمدير، لا عمل يومي للمودِع
     const bankItems = pick(data.agb_pending_collection.items);
     summary = (
-      <div className="cut-sm flex items-center justify-between gap-3 bg-tile px-4 py-2 text-white">
-        <div className="text-sm font-semibold">في البنك بانتظار التحصيل<span className="block font-normal">{bankItems.length ? itemsWord(bankItems) : 'لا شيء'}</span></div>
-        <Amount value={sum(bankItems)} className="whitespace-nowrap font-display text-lg font-semibold" />
-      </div>
+      <>
+        <ScreenHead title="التنبيهات" onBack={backToToday} />
+        <div className="cut mt-4 flex items-center justify-between gap-3 bg-hero px-4 py-3 text-white">
+          <div className="text-sm font-semibold">في البنك بانتظار التحصيل<span className="block font-normal text-on-dark-muted">{bankItems.length ? itemsWord(bankItems) : 'لا شيء'}</span></div>
+          <BigAmount value={sum(bankItems)} className="whitespace-nowrap text-2xl" unitClassName="text-on-dark-muted opacity-100" />
+        </div>
+      </>
     );
     statusText = alertCount ? <>تحتاج متابعة: <span className="font-semibold text-foreground">{chequeWord(alertCount)}</span></> : 'لا شيك يحتاج متابعة.';
     // كل شيك مرة واحدة: أسبابه كلها، وأعجلها يحدد مجموعته وترتيبه
@@ -493,10 +542,17 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
 
   return (
     <>
-      {route.view === 'alerts' && ackLock ? (
+      {route.view === 'today' ? (
+        <>
+          <PullToRefresh busy={busy} onRefresh={() => load(true)} />
+          {error && !data ? <><TodayPage me={me} data={null} links={links} ack={ack} hasAck={hasAckModule} /><ErrorBox>{error}</ErrorBox></>
+            : <TodayPage me={me} data={data} links={links} ack={ack} hasAck={hasAckModule} />}
+        </>
+      ) : route.view === 'alerts' && ackLock ? (
         <>
           <Slab>
-            <div className="pt-2 text-lg font-bold">استلام ينتظر تأكيدك</div>
+            <SlabTop onBack={backToToday} />
+            <div className="pt-4 text-lg font-bold">استلام ينتظر تأكيدك</div>
             <p className="m-0 mt-1 text-sm">أكّد ما وصلك من زملائك، ثم أكمل إقرار الدين. باقي التنبيهات تُفتح بعد الإقرار.</p>
           </Slab>
           {error && !data ? <ErrorBox>{error}</ErrorBox> : !data ? <SkeletonList rows={2} />
@@ -508,8 +564,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       ) : isList ? (
         <>
           <PullToRefresh busy={busy} onRefresh={() => load(true)} disabled={selected.size > 0} />
-          {onDeposit && !data ? <Slab><div className="pt-2 text-sm font-semibold">للإيداع في بنك AGB</div></Slab> : summary}
-          {/* سطر الحالة: معلومة قصيرة يميناً، وزر التحديث بوقته يساراً. في الإيداع صار في اللوح الأحمر */}
+          {onDeposit && !data ? <ScreenHead title="الإيداع" /> : summary}
+          {/* سطر الحالة: معلومة قصيرة يميناً، وزر التحديث بوقته يساراً. في الإيداع صار في الملخص */}
           {!onDeposit ? (
             <div className={cn('flex min-h-11 items-center justify-between gap-3', summary && 'mt-2')}>
               <div className="min-w-0 text-sm text-muted" aria-live="polite">{data ? statusText : null}</div>
@@ -517,7 +573,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
             </div>
           ) : null}
           {/* شريط الأدوات الموحّد: الموقع، والحالة في «كل الشيكات»، ثم العدسة */}
-          <ListTools key={route.view} className={onDeposit ? 'mt-3' : 'mt-2'} placeholder="بحث باسم العميل أو رقم الشيك أو الفاتورة"
+          <ListTools key={route.view} className={onDeposit ? 'mt-4' : 'mt-2'} placeholder="بحث باسم العميل أو رقم الشيك أو الفاتورة"
             onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
             <Segmented label="الموقع" className="min-w-0 flex-[2]" value={loc} options={LOCATIONS} onChange={(v) => { setLoc(v); saveKey(LOC_KEY, v); setLimit(PAGE); }} />
             {route.view === 'deposit' ? (
@@ -539,56 +595,72 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
             || data.rostomia_in_hand.items.find((c) => c.id === route.id && !c.lock && !inTransit(c) && heldByMe(c)) || null : null}
           // «حصّلته» للمدير: شيك مودع في AGB بانتظار التحصيل، دون قفل تحصيل
           collectable={fresh && isAdmin ? data?.agb_pending_collection.items.find((c) => c.id === route.id && !c.clock) || null : null}
-          onDeposited={() => load(true)} onBack={() => { if (fromList.current || cameFrom()) history.back(); else location.hash = '#cheques'; }} />
+          onDeposit={depositFromDetail} onDeposited={() => load(true)} onBack={() => { if (fromList.current || cameFrom()) history.back(); else location.hash = '#cheques'; }} />
       ) : route.view === 'new' ? (
-        <RegisterPage onDone={(pid) => { load(true); location.hash = '#cheques/c/' + pid; }} />
+        <RegisterPage onDone={(pid) => { load(true); location.hash = '#cheques/c/' + pid; }} onClose={() => { if (cameFrom()) history.back(); else location.hash = '#cheques/today'; }} />
       ) : null}
 
-      {/* شريط الإيداع فوق شريط التنقل: المحدد والمجموع والزران، أو شرح المس والإيداع قبل أول إيداع */}
+      {/* شريط السحب فوق شريط التنقل (ميداني 2.0): الشرح والتاريخ والتسليم لزميل، ومكان الرستمية، ثم السحب للتأكيد.
+          للتحصيل: المحدد وزر «حصّلت المحدد» */}
       {barShown ? (
-        selItems.length ? (
-          <div className="actionbar fixed inset-x-0 z-[21] flex animate-bar-in flex-col gap-2 border-t-3 border-t-brand bg-bar px-4 py-2 text-white bottom-[calc(var(--nav-h,60px)+env(safe-area-inset-bottom))]">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex flex-wrap items-baseline gap-x-2 text-sm leading-snug">
-                <span className="font-semibold">المحدد: {itemsWord(selItems)}</span>
-                <Amount value={sum(selItems)} className="font-display text-base font-semibold" />
+        <div className="actionbar fixed inset-x-4 z-[21] mx-auto flex max-w-[728px] animate-bar-in flex-col gap-2 bg-hero p-3 text-white cut [&_:focus-visible]:outline-white bottom-[calc(var(--nav-h,60px)+8px+env(safe-area-inset-bottom))]">
+          {selCollect ? (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-baseline gap-x-2 text-sm leading-snug">
+                  <span className="font-semibold">للتحصيل: {itemsWord(selItems)}</span>
+                  <Amount value={sum(selItems)} className="font-display text-base font-semibold" />
+                </div>
+                <Button variant="ghost" className="-me-2 px-2 text-sm text-on-dark-muted hover:bg-press-on-dark active:bg-press-on-dark" onClick={() => setSelected(new Map())}>إلغاء</Button>
               </div>
-              <Button className="border-line-on-dark bg-transparent px-3 py-1 text-white hover:bg-press-on-dark active:bg-press-on-dark" onClick={() => setSelected(new Map())}>إلغاء التحديد</Button>
-            </div>
-            {selCollect ? (
-              <div className="flex gap-2 [&>*]:flex-1">
-                <Button variant="primary" className="px-3 py-2" blocked={!fresh} onClick={() => {
-                  if (!fresh) { toast(busy ? 'انتظر لحظة حتى يكتمل التحديث، ثم حصّل.' : 'البيانات قديمة. حدّث الشاشة أولاً، ثم حصّل.', 'warn'); return; }
-                  dialogRef.current = true; setCollecting(selItems);
-                }}>حصّلت المحدد</Button>
+              <Button variant="primary" className="w-full" blocked={!fresh} onClick={() => {
+                if (!fresh) { toast(busy ? 'انتظر لحظة حتى يكتمل التحديث، ثم حصّل.' : 'البيانات قديمة. حدّث الشاشة أولاً، ثم حصّل.', 'warn'); return; }
+                dialogRef.current = true; setCollecting(selItems);
+              }}>حصّلت المحدد</Button>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-1">
+                {data?.can_deposit ? (
+                  <button type="button" onClick={() => setDateSheet(true)}
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-start text-sm active:bg-press-on-dark"
+                    aria-label={`تاريخ ${selRost ? 'التسليم' : 'الإيداع'}: ${depDate === todayIso() ? 'اليوم' : longDate(depDate)}. المس لتغييره`}>
+                    <span className="text-on-dark-muted">{selRost ? 'سُلّم' : 'أُودع'}</span>
+                    <span className="truncate font-semibold underline decoration-line-on-dark underline-offset-4">{depDate === todayIso() ? 'اليوم' : longDate(depDate)}</span>
+                  </button>
+                ) : <span className="min-w-0 flex-1 text-sm">المحدد: <span className="font-semibold">{itemsWord(selItems)}</span></span>}
+                {/* التسليم إلى زميل في قاعدة التطبيق وحدها: يؤكده المستلم، وقبل ذلك لا يُودَع الشيك */}
+                <Button variant="ghost" className="px-2 text-sm text-white hover:bg-press-on-dark active:bg-press-on-dark" blocked={!fresh} onClick={() => {
+                  if (!fresh) { toast(busy ? 'انتظر لحظة حتى يكتمل التحديث.' : 'البيانات قديمة. حدّث الشاشة أولاً.', 'warn'); return; }
+                  dialogRef.current = true; setHanding(selItems);
+                }}>سلّمها لزميل</Button>
+                <Button variant="ghost" className="-me-1 px-2 text-sm text-on-dark-muted hover:bg-press-on-dark active:bg-press-on-dark" onClick={() => setSelected(new Map())}>إلغاء</Button>
               </div>
-            ) : (
-            <div className="flex gap-2 [&>*]:flex-1">
-              {data?.can_deposit ? (
-                <Button variant="primary" className="px-3 py-2" blocked={!fresh} onClick={() => {
-                  // البيانات المعروضة من آخر فتح: لا إيداع قبل وصول الجديدة، فقد يكون الشيك تغيّر
-                  if (!fresh) { toast(busy ? 'انتظر لحظة حتى يكتمل التحديث، ثم أودع.' : 'البيانات قديمة. حدّث الشاشة أولاً، ثم أودع.', 'warn'); return; }
-                  // AGB يُودَع في البنك، والرستمية تُسلَّم في الجزائر أو قسنطينة: لا يجتمعان في تأكيد واحد
-                  if (selMixed) { toast('للإيداع حدّد شيكات AGB وحدها أو شيكات الرستمية وحدها. التسليم إلى زميل يقبلها معاً.', 'warn'); return; }
-                  if (selRost && selItems.some((c) => !heldByMe(c))) { toast('شيكات الرستمية يسلّمها حاملها وحده. خذها في عهدتك أولاً من صفحتها.', 'warn'); return; }
-                  dialogRef.current = true; setDepositing(selItems);
-                }}>{selRost ? 'سلّمت للرستمية' : 'أودعت المحدد'}</Button>
+              {data?.can_deposit && selRost ? (
+                <div role="radiogroup" aria-label="مكان التسليم" className="grid grid-cols-2 gap-2">
+                  {RECIPIENTS.map((r) => (
+                    <button key={r.value} type="button" role="radio" aria-checked={rostTo === r.value} onClick={() => { haptic(); setRostTo(r.value); }}
+                      className={cn('cut-sm min-h-11 text-base font-semibold', rostTo === r.value ? 'bg-white text-ink-black' : 'bg-hero-raised text-white active:bg-press-on-dark')}>
+                      سُلّم في {r.label}
+                    </button>
+                  ))}
+                </div>
               ) : null}
-              {/* التسليم إلى زميل في قاعدة التطبيق وحدها: يؤكده المستلم، وقبل ذلك لا يُودَع الشيك */}
-              <Button className="border-line-on-dark bg-transparent px-3 py-2 text-white hover:bg-press-on-dark active:bg-press-on-dark" blocked={!fresh} onClick={() => {
-                if (!fresh) { toast(busy ? 'انتظر لحظة حتى يكتمل التحديث.' : 'البيانات قديمة. حدّث الشاشة أولاً.', 'warn'); return; }
-                dialogRef.current = true; setHanding(selItems);
-              }}>سلّمت إلى زميل…</Button>
-            </div>
-            )}
-          </div>
-        ) : (
-          <div className="actionbar fixed inset-x-0 z-[21] flex min-h-11 items-center border-t border-line-strong bg-surface px-4 py-2 text-sm text-muted bottom-[calc(var(--nav-h,60px)+env(safe-area-inset-bottom))]">
-            المس الشيكات التي سلّمتها للبنك أو لزميل، ثم اختر من الشريط.
-          </div>
-        )
+              {data?.can_deposit ? (
+                <SlideConfirm label={`اسحب لتأكيد ${selRost ? 'تسليم' : 'إيداع'} ${selItems.length === 1 ? 'الشيك' : chequeWord(selItems.length)}`}
+                  disabled={!fresh || selMixed || (selRost && !rostTo)} onConfirm={startDeposit} onBlocked={startDeposit} />
+              ) : null}
+            </>
+          )}
+        </div>
       ) : null}
 
+      {/* تاريخ الإيداع: اليوم إلا إن غيّره المودِع، ولا يسبق تاريخ استلام الشيك */}
+      <Sheet open={dateSheet} onClose={() => setDateSheet(false)} title={selRost ? 'تاريخ التسليم' : 'تاريخ الإيداع'} action={<Button onClick={() => setDateSheet(false)}>تم</Button>}>
+        <div className="px-4 pb-2 pt-1">
+          <DateField label={selRost ? 'متى سلّمتها؟' : 'متى أودعتها؟'} value={depDate} onChange={(v) => setDepDate(v || todayIso())} min={selLatest || undefined} max={todayIso()} />
+        </div>
+      </Sheet>
 
       <Sheet open={sheet} onClose={() => setSheet(false)} title="تصفية بالحالة" action={<Button onClick={() => setSheet(false)}>إغلاق</Button>}>
         {data ? STATUS_FILTERS.map(([value, label]) => {
@@ -626,7 +698,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
         <p className="m-0 px-4 pb-2 pt-3 text-sm text-muted">«عملائي وعهدتي»: شيكات عملائك في التحصيل، والشيكات التي في عهدتك أو سُلّمت إليك.</p>
       </Sheet>
 
-      {depositing ? <DepositDialog items={depositing} onClosed={afterDeposit} /> : null}
+      {depositing ? <DepositRun items={depositing} date={depDate} to={selRost ? rostTo : ''} onClosed={afterDeposit}
+        nextIncoming={(() => { const inc = data?.all.filter((c) => c.custody?.incoming) || []; return inc.length ? { from: inc[0].custody?.from || 'زميل', count: inc.length } : null; })()} /> : null}
       {collecting ? <CollectDialog items={collecting} onClosed={afterCollect} /> : null}
       {handing ? <HandoverDialog items={handing} onClosed={afterHandover} /> : null}
     </>

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Modal, ModalActions } from '@/components/ui/dialog';
-import { ErrorBox, Footer, Main, Note, SkeletonList, TopBar, type MenuLink } from '@/components/shell';
+import { ErrorBox, Footer, Main, Note, SkeletonList, type MenuLink } from '@/components/shell';
 import { api, errText, type Me } from '@/lib/api';
 import { replaceHash, useHash } from '@/lib/hash';
 import { load, save } from '@/lib/storage';
@@ -14,7 +14,7 @@ import { toast } from '@/components/toast';
 import { enablePasskey, passkeyOnDevice, passkeySupported } from '@/lib/passkey';
 import { disablePush, enablePush, pushState, syncPush, testPush, type PushState } from '@/lib/push';
 
-const MODULES: Record<string, React.ComponentType<{ me: Me; hash: string }>> = { cheques: ChequesModule, coll: CollModule };
+const MODULES: Record<string, React.ComponentType<{ me: Me; hash: string; links: MenuLink[] }>> = { cheques: ChequesModule, coll: CollModule };
 
 // العنوان لحظة فتح التطبيق: فارغ عند الفتح من الأيقونة وبعد الدخول، وفيه الشاشة عند الفتح من إشعار أو رابط
 const OPENED_AT = typeof location !== 'undefined' ? location.hash.replace(/^#/, '') : '';
@@ -23,6 +23,8 @@ const OPENED_AT = typeof location !== 'undefined' ? location.hash.replace(/^#/, 
 // فلا ينتظر إنهاء الإقرار. شاشة التنبيهات تعرض له أثناء القفل قسم الاستلام وحده.
 const ACK = '#coll/ack';
 const REGISTER = '#cheques/new';
+// شاشة البداية «اليوم» (ميداني 2.0، 3/12/2026): ما في العهدة وما يحتاج الموظف الآن، والتصوير زر واحد منها
+const TODAY = '#cheques/today';
 const ALERTS = '#cheques/alerts';
 const LOCK_OPEN = [ACK, REGISTER, ALERTS];
 
@@ -46,20 +48,20 @@ export function AppPage() {
   useAckRefresh(hasAck);
   const locked = hasAck && me!.user.role === 'rep' && ackLeft(ack) > 0;
 
-  // شاشة البداية (بطلب ZEKRI يوم 8/11/2026، وللمدير أيضاً منذ 10/11/2026): التسجيل في كل فتح للتطبيق،
-  // أو الإقرار للمندوب ما دام لم ينهه (المدير لا يُقفل عليه، فيفتح على التسجيل دائماً).
+  // شاشة البداية: «اليوم» في كل فتح للتطبيق (منذ 3/12/2026، وقبلها التسجيل بطلب ZEKRI يوم 8/11/2026)،
+  // أو الإقرار للمندوب ما دام لم ينهه (المدير لا يُقفل عليه).
   // مرة واحدة عند الفتح، وقبل الرسم، فلا تظهر شاشة الإيداع لحظة. الفتح من إشعار أو رابط يبقى على شاشته.
   const landed = useRef(false);
   const autoHash = useRef('');
   useLayoutEffect(() => {
     if (!me || landed.current) return;
     landed.current = true;
-    if (!OPENED_AT && available.some((m) => m.id === 'cheques')) { autoHash.current = locked ? ACK : REGISTER; replaceHash(autoHash.current); }
+    if (!OPENED_AT && available.some((m) => m.id === 'cheques')) { autoHash.current = locked ? ACK : TODAY; replaceHash(autoHash.current); }
   }, [me]);
   // القفل: أي شاشة أخرى تعود إلى الإقرار، وتُحفظ لتُفتح بعده. وإن وصلت الحالة بعد أن فتح التطبيق على التسجيل تلقائياً، يُنقل إلى الإقرار
   useLayoutEffect(() => {
     if (!locked) return;
-    const auto = hash === REGISTER && autoHash.current === REGISTER;
+    const auto = hash === TODAY && autoHash.current === TODAY;
     if (LOCK_OPEN.includes(hash) && !auto) return;
     if (!auto && hash && hash !== '#') {
       setAfterAck(hash);
@@ -89,12 +91,11 @@ export function AppPage() {
 
   return (
     <>
-      <TopBar name={me?.user.display_name} links={links} />
-      <Main>
+      <Main className="pt-[calc(16px+env(safe-area-inset-top))]">
         {error ? <ErrorBox>{error}</ErrorBox>
           : !me ? <SkeletonList className="mt-0" />
             : !Mod ? <p className="text-muted">لا توجد أقسام متاحة لحسابك.</p>
-              : <Mod key={mod!.id} me={me} hash={hash} />}
+              : <Mod key={mod!.id} me={me} hash={hash} links={links} />}
       </Main>
       <Footer />
       {me ? <AppNav hash={hash} modules={available.map((m) => m.id)} locked={locked} left={ackLeft(ack)} /> : null}
@@ -136,25 +137,25 @@ function Welcome({ name, rep }: { name: string; rep: boolean }) {
         <>
           <p>ميداني مكانك لعملائك وشيكاتهم. عملك فيه:</p>
           <ol className="my-1 mb-3 ps-6 [&>li]:my-2">
-            <li>كل شيك تستلمه: زر «تسجيل» الأحمر في الأسفل، ثم «تصوير الشيك». أو من صفحة العميل: «سجّل شيكاً من هذا العميل».</li>
+            <li>كل شيك تستلمه: زر التصوير الأحمر في وسط الشريط السفلي. أو من صفحة العميل: «سجّل شيكاً من هذا العميل».</li>
             <li>عملاؤك وديونهم وفواتيرهم في «التحصيل»، مع الاتصال وواتساب.</li>
-            <li>الشيكات التي سلّمتها للبنك: في «الإيداع» المسها، ثم «أودعت المحدد».</li>
+            <li>الشيكات التي سلّمتها للبنك: في «الإيداع» حدّدها، ثم اسحب الزر الأحمر لتأكيد الإيداع.</li>
             <li>كل أسبوعين صباح السبت: أقِرّ بدين عملائك قبل أي عمل آخر.</li>
           </ol>
         </>
       ) : (
         <>
-          {/* المدير (24/11/2026): يفتح على «تسجيل»، ويتابع المناديب من التنبيهات والتحصيل والإدارة */}
-          <p>ميداني مكانك لشيكات العملاء وتحصيلهم، ويفتح على «تسجيل» في كل مرة:</p>
+          {/* المدير: يفتح على «اليوم»، ويتابع المناديب من التنبيهات والتحصيل والإدارة */}
+          <p>ميداني مكانك لشيكات العملاء وتحصيلهم، ويفتح على «اليوم» في كل مرة:</p>
           <ol className="my-1 mb-3 ps-6 [&>li]:my-2">
-            <li>كل ما تستلمه: «تسجيل» ثم «تصوير الشيك»، أو «تحويل بنكي»، أو «شيك لمورد» لشيك منّا.</li>
-            <li>الشيكات التي سلّمتها للبنك: في «الإيداع» المسها، ثم «أودعت المحدد».</li>
-            <li>المتابعة: «التنبيهات» لما يحتاج عملاً، و«التحصيل» لديون العملاء وإقرار المناديب.</li>
+            <li>كل ما تستلمه: زر التصوير الأحمر في وسط الشريط السفلي، ثم «شيك» أو «تحويل بنكي» أو «شيك لمورد» لشيك منّا.</li>
+            <li>الشيكات التي سلّمتها للبنك: في «الإيداع» حدّدها، ثم اسحب الزر الأحمر لتأكيد الإيداع.</li>
+            <li>المتابعة: الجرس أعلى «اليوم» للتنبيهات، و«التحصيل» لديون العملاء وإقرار المناديب.</li>
             <li>الإدارة من «القائمة»: المستخدمون، والعمليات بانتظار التحقق، وتقرير الإقرار.</li>
           </ol>
         </>
       )}
-      <Note>المساعدة في زر «القائمة» أعلى الشاشة، متى احتجتها.</Note>
+      <Note>المساعدة في القائمة: المس الحرف الأول من اسمك أعلى شاشة «اليوم».</Note>
       <ModalActions>
         <Button variant="primary" onClick={close} autoFocus>فهمت، ابدأ</Button>
         <Button asChild><a href="/help" onClick={() => save(WELCOME_KEY, '1')}>اقرأ المساعدة</a></Button>

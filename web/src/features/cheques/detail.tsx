@@ -1,12 +1,12 @@
 // صفحة تفاصيل الشيك: كل ما في زوهو عن الشيك دون فتح زوهو. وفي أسفلها شريط العمليات:
 // العمل الأنسب لحالة الشيك، ثم «تعديل»، ثم «المزيد» (التراجع ببطاقة تأكيد).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, ChevronUp } from 'lucide-react';
+import { ChevronRight, Image as ImageIcon, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdown';
 import { Badge } from '@/components/ui/badge';
-import { Amount, Num } from '@/components/ltr';
+import { Amount, BigAmount, Num } from '@/components/ltr';
 import { ErrorBox, FormError, Note, SkeletonList, Slab, SlabTop } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff } from '@/lib/api';
@@ -19,7 +19,6 @@ import { DEST_LABELS, StatusBadge } from './ui';
 import { ChequeImage } from './media';
 import { AllocList, Block, KV, PartyPicker, type Party } from './pickers';
 import { EditPanel } from './edit';
-import { DepositDialog } from './deposit';
 import { CollectDialog } from './collect';
 import { CustodyBlock } from './custody';
 import { DeleteTransferDialog } from './transfer';
@@ -43,10 +42,11 @@ export type Detail = any;
 
 // preview: الشيك من القائمة، فيظهر رأسه فوراً قبل وصول التفاصيل
 // collectable: للمدير، شيك مودع في AGB بانتظار التحصيل، فيظهر «حصّلته» (التحصيل اليدوي، 24/11/2026)
-export function DetailPage({ id, isAdmin, onBack, preview, depositable, collectable, onDeposited }: {
-  id: string; isAdmin: boolean; onBack: () => void; preview?: Cheque; depositable?: Cheque | null; collectable?: Cheque | null; onDeposited?: () => void;
+// onDeposit: «أودِع هذا الشيك» يفتح شاشة الإيداع والشيك محدد فيها، فيؤكَّد بالسحب (ميداني 2.0)
+export function DetailPage({ id, isAdmin, onBack, preview, depositable, collectable, onDeposit, onDeposited }: {
+  id: string; isAdmin: boolean; onBack: () => void; preview?: Cheque; depositable?: Cheque | null; collectable?: Cheque | null;
+  onDeposit?: (c: Cheque) => void; onDeposited?: () => void;
 }) {
-  const [depositing, setDepositing] = useState(false);
   const [collectingOne, setCollectingOne] = useState(false);
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState('');
@@ -54,6 +54,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
   const [undoOpen, setUndoOpen] = useState(false);
   const [deletingTransfer, setDeletingTransfer] = useState(false);
   const endorseRef = useRef<HTMLElement>(null);
+  const imageRef = useRef<HTMLElement>(null);
 
   const reload = useCallback(async () => {
     setEditing(false);
@@ -70,23 +71,20 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
 
   // الحالة من التفاصيل نفسها: لا «حصّلته» إن تغيّرت بعد تحميل القائمة
   const collectOne = d && collectable && d.status === 'مودع في البنك' ? collectable : null;
-  const hasBar = !!d && !editing && (d.can_endorse || d.edit || d.undo || d.transfer_delete || !!depositable || !!collectOne);
-  useFixedBottom(68, hasBar);
+  // الشريط السفلي للعمل الرئيسي وحده: الإيداع أو التحصيل أو إتمام التظهير. التعديل والتراجع في «المزيد» أعلى الصفحة
+  const hasBar = !!d && !editing && (d.can_endorse || !!depositable || !!collectOne);
+  useFixedBottom(84, hasBar);
 
-  // رأس الصفحة: لوح أحمر ملاصق للشريط العلوي، فيه الرجوع ثم العميل والمبلغ والحالة والوجهة
-  const backRow = (extra?: React.ReactNode) => <SlabTop onBack={onBack} extra={extra} />;
-  if (error && !d) return <><Slab>{backRow()}<h1 className="m-0 text-lg font-bold">تفاصيل الشيك</h1></Slab><ErrorBox>{error}</ErrorBox></>;
+  // رأس الصفحة (ميداني 2.0): لوح أسود فيه الرجوع والعنوان و«المزيد»، ثم بطاقة الشيك الحمراء
+  const titleOf = (c: { transfer?: string | null; cheque_number?: string }) => (c.transfer ? <>تحويل إلى {c.transfer}</> : c.cheque_number ? <>شيك <Num>{c.cheque_number}</Num></> : 'تفاصيل الشيك');
+  if (error && !d) return <><Slab><SlabTop onBack={onBack} extra="تفاصيل الشيك" /></Slab><ErrorBox>{error}</ErrorBox></>;
   if (!d) {
     return (
       <>
-        {preview ? (
-          <Slab>
-            {backRow(preview.transfer ? <>تحويل إلى {preview.transfer}</> : preview.cheque_number ? <>شيك <Num>{preview.cheque_number}</Num></> : null)}
-            <h1 className="m-0 text-lg font-bold leading-snug [overflow-wrap:anywhere]" style={sharedStyle(true, 'cust')}>{preview.customer}</h1>
-            <Amount value={preview.amount} style={sharedStyle(true, 'amt')} className="mt-1 block font-display text-3xl font-semibold leading-tight max-[360px]:text-2xl" />
-            <div className="mt-2 flex flex-wrap gap-2"><Badge tone={preview.status === 'في الحوزة' || preview.status === 'مرفوض' ? 'dark' : 'inverse'}>{preview.status || 'بلا حالة'}</Badge></div>
-          </Slab>
-        ) : <Slab>{backRow()}<h1 className="m-0 text-lg font-bold">تفاصيل الشيك</h1></Slab>}
+        <Slab>
+          <SlabTop onBack={onBack} extra={preview ? titleOf(preview) : 'تفاصيل الشيك'} />
+          {preview ? <ChequeFace c={preview} /> : null}
+        </Slab>
         <SkeletonList rows={4} />
       </>
     );
@@ -103,14 +101,47 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
   return (
     <>
       <Slab>
-        {backRow(tr ? <>تحويل إلى {tr}</> : d.cheque_number ? <>شيك <Num>{d.cheque_number}</Num></> : null)}
-        <h1 className="m-0 text-lg font-bold leading-snug [overflow-wrap:anywhere]" style={sharedStyle(true, 'cust')}>{d.customer}</h1>
-        <Amount value={d.amount} style={sharedStyle(true, 'amt')} className="mt-1 block font-display text-3xl font-semibold leading-tight max-[360px]:text-2xl" />
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Badge tone={d.status === 'في الحوزة' || d.status === 'مرفوض' ? 'dark' : 'inverse'}>{d.status || 'بلا حالة'}</Badge>
-          {tr ? <Badge tone="inverse">تحويل بنكي{d.location ? ' · ' + d.location : ''}</Badge>
-            : d.destination ? <Badge tone="inverse">{DEST_LABELS[d.destination] || d.destination}{d.location ? ' · ' + d.location : ''}</Badge> : <Badge tone="dark">الوجهة غير محددة</Badge>}
-        </div>
+        <SlabTop onBack={onBack} extra={titleOf(d)} end={d.edit || u || td ? (
+          <Menu dir="rtl">
+            <MenuTrigger asChild>
+              <button type="button" aria-label="المزيد: تعديل أو تراجع" className="flex size-11 flex-none items-center justify-center bg-hero-raised text-white active:bg-press-on-dark">
+                <MoreHorizontal aria-hidden className="size-5.5" />
+              </button>
+            </MenuTrigger>
+            <MenuContent align="end" className="min-w-[280px]">
+              {d.edit ? (
+                <MenuItem blocked={!d.edit.allowed} className="flex-col items-start py-2" onSelect={() => {
+                  // التعديل غير المسموح يشرح سببه بدل زر معطّل بلا تفسير
+                  if (!d.edit.allowed) { toast(d.edit.blocker || 'تعديل هذا الشيك غير متاح.', 'warn'); return; }
+                  setEditing(true);
+                  window.scrollTo(0, 0);
+                }}>
+                  <span className={cn('block', !d.edit.allowed && 'text-muted')}>{tr ? 'تعديل التحويل' : 'تعديل الشيك'}</span>
+                  {!d.edit.allowed && d.edit.blocker ? <span className="mt-1 block text-sm font-normal text-muted">{d.edit.blocker}</span> : null}
+                </MenuItem>
+              ) : null}
+              {u ? (
+                <MenuItem danger blocked={!u.allowed} className="flex-col items-start py-2"
+                  onSelect={() => { if (!u.allowed) { toast(u.blocker, 'warn'); return; } setUndoOpen(true); }}>
+                  <span className={cn('block', !u.allowed && 'text-muted')}>{u.title}</span>
+                  <span className="mt-1 block text-sm font-normal text-muted">{u.allowed ? u.effect : u.blocker}</span>
+                </MenuItem>
+              ) : null}
+              {/* التحويل يُحذف كله (إيداعه ثم دفعته)، وبعد التراجع عن التحصيل إن كان محصّلاً */}
+              {td ? (
+                <MenuItem danger blocked={!td.allowed} className="flex-col items-start py-2"
+                  onSelect={() => { if (!td.allowed) { toast(td.blocker, 'warn'); return; } setDeletingTransfer(true); }}>
+                  <span className={cn('block', !td.allowed && 'text-muted')}>احذف التحويل</span>
+                  <span className="mt-1 block text-sm font-normal text-muted">{td.allowed ? td.effect : td.blocker}</span>
+                </MenuItem>
+              ) : null}
+            </MenuContent>
+          </Menu>
+        ) : undefined} />
+        <ChequeFace c={d} onImage={d.has_image ? () => {
+          imageRef.current?.scrollIntoView({ block: 'center' });
+          imageRef.current?.querySelector('button')?.focus({ preventScroll: true });
+        } : undefined} />
       </Slab>
       <div className="mt-4 flex flex-col gap-3" aria-live="polite">
         {editing && d.edit ? <EditPanel d={d} onSaved={reload} onCancel={() => setEditing(false)} /> : null}
@@ -122,7 +153,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
 
         {/* الصورة أولاً وكبيرة: هي الدليل الذي يطابقه الموظف مع الشيك في يده. تُكبَّر باللمس */}
         {d.has_image ? (
-          <figure className="m-0">
+          <figure ref={imageRef} className="m-0">
             <ChequeImage id={d.id} hasImage v={d.edit ? d.edit.version : ''} size="big" />
             <figcaption className="mt-1 text-sm text-muted">اضغط الصورة لتكبيرها{d.captured_at ? <> · صُوّرت <Num>{d.captured_at}</Num></> : null}</figcaption>
           </figure>
@@ -217,57 +248,24 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
         ) : null}
       </div>
 
-      {/* شريط العمليات الثابت: العمل الرئيسي، ثم «تعديل»، ثم «المزيد» */}
+      {/* العمل الرئيسي لحالة الشيك، ثابتاً في الأسفل قريباً من الإبهام */}
       {hasBar ? (
-        <div className="detailbar fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-line-strong bg-surface px-4 pb-[calc(10px+env(safe-area-inset-bottom))] pt-2 [&>*]:flex-1">
-          {/* العمل الأنسب لحالة الشيك زراً رئيسياً: الإيداع للشيك في الحوزة لبنك AGB */}
-          {depositable && !d.can_endorse ? <Button variant="primary" className="!flex-[2] whitespace-nowrap py-2" onClick={() => setDepositing(true)}>{depositable.destination === 'ROSTOMIA' ? 'سلّمته للرستمية' : 'أودِع هذا الشيك'}</Button> : null}
-          {collectOne && !depositable && !d.can_endorse ? <Button variant="primary" className="!flex-[2] whitespace-nowrap py-2" onClick={() => setCollectingOne(true)}>حصّلته</Button> : null}
-          {d.can_endorse ? (
-            <Button variant="primary" className="py-2" onClick={() => {
+        <div className="detailbar fixed inset-x-0 bottom-0 z-20 bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2">
+          {depositable && !d.can_endorse ? (
+            <Button variant="primary" size="lg" className="cut-md w-full" onClick={() => onDeposit?.(depositable)}>
+              {depositable.destination === 'ROSTOMIA' ? 'سلّم هذا الشيك للرستمية' : 'أودِع هذا الشيك'}
+            </Button>
+          ) : collectOne && !d.can_endorse ? (
+            <Button variant="primary" size="lg" className="cut-md w-full" onClick={() => setCollectingOne(true)}>حصّلته</Button>
+          ) : d.can_endorse ? (
+            <Button variant="primary" size="lg" className="cut-md w-full" onClick={() => {
               endorseRef.current?.scrollIntoView({ block: 'start' });
               endorseRef.current?.querySelector('input')?.focus({ preventScroll: true });
             }}>إتمام التظهير</Button>
           ) : null}
-          {d.edit ? (
-            <Button className="py-2" blocked={!d.edit.allowed} onClick={() => {
-              // التعديل غير المسموح يشرح سببه بدل زر معطّل بلا تفسير
-              if (!d.edit.allowed) { toast(d.edit.blocker || 'تعديل هذا الشيك غير متاح.', 'warn'); return; }
-              setEditing(true);
-              window.scrollTo(0, 0);
-            }}>تعديل</Button>
-          ) : null}
-          {u || td ? (
-            <Menu dir="rtl">
-              <MenuTrigger asChild><Button className="gap-2 py-2"><span>المزيد</span><ChevronUp aria-hidden className="size-4.5" /></Button></MenuTrigger>
-              <MenuContent side="top" align="end" className="min-w-[280px]">
-                {u ? (
-                  <MenuItem danger blocked={!u.allowed} className="flex-col items-start py-2"
-                    onSelect={() => { if (!u.allowed) { toast(u.blocker, 'warn'); return; } setUndoOpen(true); }}>
-                    <span className={cn('block', !u.allowed && 'text-muted')}>{u.title}</span>
-                    <span className="mt-1 block text-sm font-normal text-muted">{u.allowed ? u.effect : u.blocker}</span>
-                  </MenuItem>
-                ) : null}
-                {/* التحويل يُحذف كله (إيداعه ثم دفعته)، وبعد التراجع عن التحصيل إن كان محصّلاً */}
-                {td ? (
-                  <MenuItem danger blocked={!td.allowed} className="flex-col items-start py-2"
-                    onSelect={() => { if (!td.allowed) { toast(td.blocker, 'warn'); return; } setDeletingTransfer(true); }}>
-                    <span className={cn('block', !td.allowed && 'text-muted')}>احذف التحويل</span>
-                    <span className="mt-1 block text-sm font-normal text-muted">{td.allowed ? td.effect : td.blocker}</span>
-                  </MenuItem>
-                ) : null}
-              </MenuContent>
-            </Menu>
-          ) : null}
         </div>
       ) : null}
 
-      {depositing && depositable ? <DepositDialog items={[depositable]} onClosed={(r) => {
-        setDepositing(false);
-        if (!r.attempted) return;
-        if (r.done.length) { haptic('success'); toast('تم إيداع الشيك في بنك AGB'); }
-        onDeposited?.(); reload();
-      }} /> : null}
       {collectingOne && collectOne ? <CollectDialog items={[collectOne]} onClosed={(r) => {
         setCollectingOne(false);
         if (!r.attempted) return;
@@ -278,6 +276,29 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
         onClose={(deleted) => { setDeletingTransfer(false); if (deleted) { onDeposited?.(); navigate('#cheques'); } }} /> : null}
       {undoOpen && u ? <UndoDialog d={d} onClose={(after) => { setUndoOpen(false); if (after === 'gone') navigate('#cheques'); else if (after === 'reload') { reload(); onDeposited?.(); } }} /> : null}
     </>
+  );
+}
+
+// بطاقة الشيك الحمراء في رأس الصفحة: الوجهة والموقع والحالة، والعميل، والمبلغ كبيراً، ثم الرقم وتاريخ الاستلام
+function ChequeFace({ c, onImage }: { c: { customer: string; amount: number; cheque_number?: string; status?: string; destination?: string | null; location?: string; date?: string; transfer?: string | null }; onImage?: () => void }) {
+  const where = [c.transfer ? 'تحويل بنكي' : c.destination ? DEST_LABELS[c.destination] || c.destination : 'الوجهة غير محددة', c.location].filter(Boolean).join(' · ');
+  return (
+    <div className="cut mt-5 flex min-h-[176px] animate-rise flex-col bg-brand px-5 pb-3 pt-4 text-white">
+      <div className="flex items-start justify-between gap-3 text-sm">
+        <span className="min-w-0">{where}{c.status ? <> · <span className="font-semibold">{c.status}</span></> : null}</span>
+        {onImage ? (
+          <button type="button" onClick={onImage} className="-mt-1 flex min-h-8 flex-none items-center gap-1 bg-brand-pressed px-2 text-sm text-white active:bg-ink-black">
+            <ImageIcon aria-hidden className="size-4" />الصورة
+          </button>
+        ) : null}
+      </div>
+      <h1 className="m-0 mt-2 text-base font-semibold leading-snug [overflow-wrap:anywhere]" style={sharedStyle(true, 'cust')}>{c.customer}</h1>
+      <BigAmount value={c.amount} className="text-right text-4xl max-[360px]:text-3xl" unitClassName="opacity-100" style={sharedStyle(true, 'amt')} />
+      <div className="mt-auto flex justify-between gap-3 border-t border-dashed border-line-on-dark pt-2 text-sm">
+        <span>{c.cheque_number && !c.transfer ? <Num className="tracking-[0.18em]">{'N° ' + c.cheque_number}</Num> : null}</span>
+        {c.date ? <span>{c.transfer ? 'حُوّل' : 'استُلم'} <Num>{fmtDate(c.date).slice(0, 5)}</Num></span> : null}
+      </div>
+    </div>
   );
 }
 

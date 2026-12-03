@@ -12,8 +12,10 @@ import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { Fold } from '@/components/ui/collapsible';
 import { FilterButton, ListTools } from '@/components/search';
 import { AnimatedAmount, Amount, Ltr, Num } from '@/components/ltr';
+import { Segmented } from '@/components/ui/segmented';
+import { Ring } from '@/features/cheques/today';
 import { PullToRefresh } from '@/components/pull';
-import { Empty, ErrorBox, FormError, Note, RefreshButton, SkeletonList, Slab, SlabBack, SlabTop } from '@/components/shell';
+import { Empty, ErrorBox, FormError, Note, RefreshButton, ScreenHead, SkeletonList, Slab, SlabBack, SlabTop } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
@@ -172,8 +174,9 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
     );
   }
 
-  if (error && !data) return <><Slab><div className="pt-2 text-sm font-semibold">التحصيل</div></Slab><ErrorBox>{error}</ErrorBox></>;
-  if (!data) return <><Slab><div className="pt-2 text-sm font-semibold">التحصيل</div></Slab><SkeletonList rows={8} /></>;
+  const title = me.user.role === 'admin' ? 'التحصيل' : 'عملائي';
+  if (error && !data) return <><ScreenHead title={title} /><ErrorBox>{error}</ErrorBox></>;
+  if (!data) return <><ScreenHead title={title} /><SkeletonList rows={8} /></>;
 
   const list = data.customers;
   const ackItems = data.ack ? data.ack.items : {};
@@ -191,27 +194,36 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   const catLabel = cat ? CATS.find(([v]) => v === cat)![1] : 'كل الفئات';
   const repLabel = rep ? (rep === '-' ? 'بلا مندوب' : repText(rep)) : 'كل المندوبين';
   const reps = data.reps || [];
+  const cyc = cycleOf(data, rep);
 
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      {/* اللوح الأحمر الملاصق للشريط العلوي، كما في شاشة الإيداع: المجموع، وزر التحديث بوقته */}
-      <Slab>
-        <div className="flex items-center justify-between gap-3 text-sm">
-          <span className="font-semibold">{who ? `مجموع ديون ${who}` : <>مجموع ديون عملاء <Ltr>{rep}</Ltr></>}</span>
-          <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} onRed />
+      {/* ميداني 2.0: العنوان، ثم لوح أسود فيه حلقة تحصيل الدورة ومجموع الديون */}
+      <ScreenHead title={title} end={<RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />} />
+      <section className="cut mt-3 flex items-center gap-4 bg-hero px-4 py-4 text-white">
+        {cyc ? <Ring pct={cyc.got / cyc.snap} label={cyc.pct + '%'} size={64} onDark /> : null}
+        <div className="min-w-0 flex-1">
+          <div className="text-sm text-on-dark-muted">{who ? `مجموع ديون ${who}` : <>مجموع ديون عملاء <Ltr>{rep}</Ltr></>}</div>
+          <AnimatedAmount value={total(list)} className="block font-display text-3xl font-semibold leading-tight tracking-tight max-[360px]:text-2xl" />
+          <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-on-dark-muted">
+            {cyc ? <span>{cyc.self ? 'حصّلت' : 'حُصّل'} <Amount value={cyc.got} className="font-semibold text-white" /> منذ صورة <Num>{dayOf(cyc.taken)}</Num></span>
+              : <span>{list.length ? `على ${customersWord(list.length)}` : 'لا رصيد مفتوح'}</span>}
+          </div>
         </div>
-        <AnimatedAmount value={total(list)} className="block font-display text-3xl font-semibold leading-tight tracking-tight max-[360px]:text-2xl" />
-        <div className="mt-2 flex flex-wrap gap-x-3 text-sm">
-          <span>{list.length ? `على ${customersWord(list.length)}` : 'لا رصيد مفتوح'}</span>
-          {old.length ? <span>أكثر من 90 يوماً <Amount value={total(old)} className="font-semibold" /></span> : null}
-        </div>
-      </Slab>
+      </section>
 
-      <CycleCollect data={data} rep={rep} />
       <AckBlock data={data} list={list} rep={rep} cat={cat} setCat={(v) => { setCat(v); setLimit(PAGE); }} onOpen={() => setSheet('ack')} />
 
       {/* شريط الأدوات الموحّد: المندوب (للمدير) والفئة في لوحتين سفليتين، ثم العدسة */}
+      {/* تصفية سريعة: الكل، والقديم، وما ينتظر الإقرار. باقي الفئات في زر «الفئة» */}
+      <Segmented label="تصفية العملاء" className="mt-3" value={(['', 'old', 'ack'].includes(cat) ? cat : 'x') as string}
+        onChange={(v) => { setCat(v); setLimit(PAGE); }}
+        options={[
+          { value: '', label: <>الكل <Num>{String(list.length)}</Num></> },
+          { value: 'old', label: <><Ltr>+90</Ltr> يوماً <Num>{String(old.length)}</Num></> },
+          ...(list.some(waiting) ? [{ value: 'ack', label: <>إقرار ناقص <Num>{String(list.filter(waiting).length)}</Num></> }] : []),
+        ]} />
       <ListTools className="mt-3" placeholder="بحث باسم العميل أو رقم الفاتورة" onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
         {data.is_admin ? <FilterButton className="rep-btn" label="اختيار المندوب" value={repLabel} active={!!rep} onClick={() => setSheet('rep')} /> : null}
         <FilterButton className="cat-btn" label="الفئة حسب التأخر" value={catLabel} active={!!cat} onClick={() => setSheet('cat')} />
@@ -261,6 +273,13 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   );
 }
 
+// الحرفان الأولان من اسم العميل، دون الشكل القانوني (SARL وEURL…)
+const LEGAL = new Set(['SARL', 'EURL', 'SPA', 'SNC', 'ETS', 'STE', 'STÉ', 'EI', 'SA']);
+const initials = (name: string) => {
+  const w = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((x) => x && !LEGAL.has(x.toUpperCase()));
+  return (w.slice(0, 2).map((x) => x[0]).join('') || name.slice(0, 1)).toUpperCase();
+};
+
 const Dot = () => <span aria-hidden className="text-soft">·</span>;
 
 function CustomerItem({ c, d, rep }: { c: Cust; d: CollData; rep: string }) {
@@ -274,7 +293,10 @@ function CustomerItem({ c, d, rep }: { c: Cust; d: CollData; rep: string }) {
   return (
     <li ref={ref} role="link" tabIndex={0} aria-label={`${c.name}، ${fmtAmount(c.balance)}، ${said || lateText(c)}`}
       onClick={open} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } }}
-      className="item flex min-h-[60px] cursor-pointer items-center gap-1 bg-surface px-3 py-2 active:bg-surface-alt">
+      className="item flex min-h-[60px] cursor-pointer items-center gap-3 bg-surface px-3 py-2 active:bg-surface-alt">
+      {/* مربع بالحروف الأولى: أحمر بعد 90 يوماً (أو الافتتاحي)، وأسود بعد 30، ورمادي قبلها */}
+      <span aria-hidden className={cn('cut-xs num grid size-10 flex-none place-items-center text-sm font-semibold',
+        isOld(c) ? 'bg-brand text-white' : (c.late || 0) > 30 ? 'bg-foreground text-background' : 'bg-chip-off text-foreground')}>{initials(c.name)}</span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-start justify-between gap-3">
           <span data-vt="cust" style={sharedStyle(shared, 'cust')} className="min-w-0"><Ltr className="text-base font-semibold leading-snug [overflow-wrap:anywhere]">{c.name}</Ltr></span>
@@ -298,8 +320,9 @@ function CustomerItem({ c, d, rep }: { c: Cust; d: CollData; rep: string }) {
   );
 }
 
-// تحصيل الدورة (8/11/2026، بطلب ZEKRI): كم سُدّد من دين الصورة منذ أُخذت. للمندوب رقمه، وللمدير الكل أو المندوب المختار
-function CycleCollect({ data, rep }: { data: CollData; rep: string }) {
+// تحصيل الدورة (8/11/2026، بطلب ZEKRI): كم سُدّد من دين الصورة منذ أُخذت. للمندوب رقمه، وللمدير الكل أو المندوب المختار.
+// منذ ميداني 2.0 حلقة في لوح المجموع
+function cycleOf(data: CollData, rep: string): { pct: number; got: number; snap: number; taken: string | null; self: boolean } | null {
   const ak = data.ack;
   if (!ak || ak.state !== 'ready' || !ak.collected || rep === '-') return null;
   const code = data.is_admin ? rep : data.own_rep;
@@ -308,19 +331,7 @@ function CycleCollect({ data, rep }: { data: CollData; rep: string }) {
   if (!snap) return null;
   const got = round2(list.reduce((t, x) => t + x.collected, 0));
   const pct = Math.min(100, Math.round((got / snap) * 100));
-  const self = !data.is_admin || code === data.own_rep;
-  return (
-    <section className="cycle-collect mt-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="m-0 text-base font-bold">تحصيل الدورة: <Num>{pct + '%'}</Num></h2>
-        <span className="text-sm text-muted">من دين صورة يوم {dayOf(ak.taken_at)}</span>
-      </div>
-      <div role="progressbar" aria-label="تحصيل الدورة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="my-2 h-2 bg-surface-alt">
-        <div className="h-full bg-foreground transition-[width] duration-200" style={{ width: `${pct}%` }} />
-      </div>
-      <p className="m-0 text-sm text-muted">{self ? 'حصّلت' : 'حُصّل'} <Amount value={got} className="font-semibold text-foreground" /> من <Amount value={snap} /></p>
-    </section>
-  );
+  return { pct, got, snap, taken: ak.taken_at, self: !data.is_admin || code === data.own_rep };
 }
 
 // إقرار الدين في شاشة التحصيل: للمدير سطر واحد يفتح التفاصيل في لوحة سفلية، وللمندوب التقدّم وزر الإقرار
