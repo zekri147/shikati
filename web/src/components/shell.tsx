@@ -7,30 +7,39 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } fr
 import { toggleTheme, useTheme } from '@/lib/theme';
 import { logout } from '@/lib/api';
 
-// الشعار الأبيض على الشريط الأحمر (قاعدة هوية إيلوناك: على الأحمر يوضع الشعار الأبيض)
+// الشعار الأبيض على اللوح الأسود (قاعدة هوية إيلوناك: على الداكن يوضع الشعار الأبيض)
 export function Logo() {
   return <img className="block h-[18px] w-auto" src="/img/logo-white.svg" alt="إيلوناك" />;
 }
 
 export type MenuLink = { href: string; label: string };
 
-// الشريط العلوي: الشعار يميناً، وزر «القائمة» يساراً. القائمة: الاسم، والروابط، والوضع، والخروج مفصولاً بخط.
-// bare: الشعار وحده، لصفحتي الدخول والإعداد
-export function TopBar({ name, links = [], themeOnly, bare, showLogout = true }: {
-  name?: string; links?: MenuLink[]; themeOnly?: boolean; bare?: boolean; showLogout?: boolean;
+// رأس الصفحات خارج التطبيق (الإدارة والمساعدة والدخول والإعداد)، ميداني 2.0 منذ 3/12/2026 بطلب ZEKRI:
+// لوح أسود بزاوية مقطوعة، فيه مربع الحرف الأول الأحمر للقائمة كما في «اليوم»، والعنوان الكبير، والشعار الأبيض يساراً.
+// دون قائمة (bare) في الدخول والإعداد. وما تحت العنوان (الأرقام أو الشرح) في children
+export function PageTop({ title, sub, name, links = [], showLogout = true, bare, children }: {
+  title: React.ReactNode; sub?: React.ReactNode; name?: string; links?: MenuLink[]; showLogout?: boolean; bare?: boolean; children?: React.ReactNode;
 }) {
-  const theme = useTheme();
-  const themeLabel = theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن';
+  const initial = (name || '').trim().charAt(0);
   return (
-    <header style={{ viewTransitionName: 'topbar' } as React.CSSProperties} className="sticky top-0 z-30 flex min-h-[52px] items-center justify-between gap-3 bg-brand pe-2 ps-4 pt-[env(safe-area-inset-top)] text-white [&_:focus-visible]:outline-white">
-      <Logo />
-      {bare ? null : themeOnly ? (
-        <Button variant="ghost" className="text-white hover:bg-press-on-brand active:bg-press-on-brand" onClick={toggleTheme} aria-label={theme === 'dark' ? 'التبديل إلى الوضع الفاتح' : 'التبديل إلى الوضع الداكن'}>{themeLabel}</Button>
-      ) : (
-        <UserMenu name={name} links={links} showLogout={showLogout}>
-          <Button variant="ghost" id="menu-btn" className="gap-2 text-white hover:bg-press-on-brand active:bg-press-on-brand"><MenuIcon aria-hidden className="size-5.5" /><span>القائمة</span></Button>
-        </UserMenu>
-      )}
+    <header className="slab cut-hero bg-hero px-4 pb-8 pt-[calc(12px+env(safe-area-inset-top))] text-white [&_:focus-visible]:outline-white">
+      <div className="mx-auto flex max-w-[760px] flex-col">
+        <div className="flex min-h-11 items-center gap-3">
+          {bare ? null : (
+            <UserMenu name={name} links={links} showLogout={showLogout}>
+              <button type="button" id="menu-btn" aria-label={name ? 'القائمة: ' + name : 'القائمة'}
+                className="cut-sm flex size-11 flex-none items-center justify-center bg-brand text-lg font-bold text-white active:bg-brand-pressed">
+                {initial || <MenuIcon aria-hidden className="size-5.5" />}
+              </button>
+            </UserMenu>
+          )}
+          <span className="flex-1" />
+          <Logo />
+        </div>
+        <h1 className="m-0 mt-5 text-3xl font-bold leading-tight">{title}</h1>
+        {sub ? <p className="mb-0 mt-1 text-base text-on-dark-muted">{sub}</p> : null}
+        {children}
+      </div>
     </header>
   );
 }
@@ -73,10 +82,10 @@ export function Main({ children, className }: { children: React.ReactNode; class
 // هياكل رمادية مكان القائمة أثناء أول تحميل: يرى الموظف شكل الشاشة فوراً بدل نص الانتظار
 export function SkeletonList({ rows = 6, className }: { rows?: number; className?: string }) {
   return (
-    <div role="status" aria-busy="true" className={cn('mt-4 border border-line bg-surface motion-safe:animate-pulse', className)}>
+    <div role="status" aria-busy="true" className={cn('mt-4 flex flex-col gap-2 motion-safe:animate-pulse', className)}>
       <span className="sr-only">جارٍ التحميل…</span>
       {Array.from({ length: rows }, (_, i) => (
-        <div key={i} aria-hidden className="flex min-h-[60px] flex-col justify-center gap-2 border-line px-3 py-3 [&:not(:first-child)]:border-t">
+        <div key={i} aria-hidden className="flex min-h-[60px] flex-col justify-center gap-2 bg-surface px-3 py-3">
           <div className="flex justify-between gap-6"><span className="h-3.5 bg-surface-alt" style={{ width: `${44 + ((i * 17) % 28)}%` }} /><span className="h-3.5 w-[24%] bg-surface-alt" /></div>
           <span className="h-3 bg-surface-alt" style={{ width: `${36 + ((i * 11) % 20)}%` }} />
         </div>
@@ -86,11 +95,11 @@ export function SkeletonList({ rows = 6, className }: { rows?: number; className
 }
 
 export function ErrorBox({ children }: { children: React.ReactNode }) {
-  return <div className="mt-4 border-s-4 border-s-brand bg-surface px-3 py-3">{children}</div>;
+  return <div className="cut-sm mt-4 border-s-4 border-s-brand bg-surface px-3 py-3">{children}</div>;
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="border border-dashed border-line-strong bg-surface px-3 py-4 text-center text-base text-muted">{children}</div>;
+  return <div className="border-2 border-dashed border-line-strong px-4 py-6 text-center text-base text-muted">{children}</div>;
 }
 
 // ملاحظة: tone=warn للمتابعة، وalert للعاجل، وok للنجاح

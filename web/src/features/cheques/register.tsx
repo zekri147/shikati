@@ -4,9 +4,7 @@
 // ولكل من يسجّل «تحويل بنكي» (transfer.tsx): دفعة عميل تُودَع فوراً في البنك، دون عهدة.
 // القراءة اقتراح فقط، ولا يُكتب شيء في زوهو قبل «تسجيل الشيك» في بطاقة التأكيد.
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Check, ImageIcon, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/datefield';
 import { Modal, ModalActions } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
@@ -17,13 +15,13 @@ import { api, errText, isCutOff } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
 import { load as loadKey } from '@/lib/storage';
 import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import { DEST_LABELS } from './ui';
 import { rotateDataUrl, shrink } from './media';
-import { AllocList, Block, KV, PartyPicker, type Party, type Suggest } from './pickers';
+import { AllocList, KV, PartyPicker, type Party, type Suggest } from './pickers';
 import { GroupField } from './edit';
 import { OutChequeForm } from './outcheque';
 import { TransferForm } from './transfer';
+import { BigInput, FormBar, KindSwitch, RegisterShell, ShotArea, SideRow } from './regkit';
 import type { Line } from './types';
 
 export const LOC_FROM_LABEL: Record<string, string> = { 'الجزائر': 'ALGER', 'العلمة': 'EL EULMA' };
@@ -35,32 +33,6 @@ export type Options = {
   transfer_banks?: { key: string; label: string }[];
 };
 type Preview = { lines: Line[]; unused: number; vendor?: { lines: Line[]; unused: number } };
-
-// خطوة مرقّمة بعنوان بارز فوق مجموعتها: تظهر علامة ✓ حين تكتمل، فيرى الموظف ما بقي بنظرة
-export function Step({ n, title, done, children }: { n: number; title: string; done: boolean; children: React.ReactNode }) {
-  return (
-    <Block strong title={<>
-        <span aria-hidden className={cn('num inline-flex size-6 flex-none items-center justify-center text-sm', done ? 'bg-selected text-selected-ink' : 'border border-line-strong text-muted')}>
-          {done ? <Check className="size-4" strokeWidth={3} /> : n}
-        </span>
-        <span>{title}</span>
-        {done ? <span className="sr-only">(مكتملة)</span> : null}
-      </>}>
-      {children}
-    </Block>
-  );
-}
-
-// مؤشر التقدّم أعلى الشاشة: أربع خطوات، والمكتملة بلون «المختار»
-export function StepsProgress({ done }: { done: boolean[] }) {
-  const n = done.filter(Boolean).length;
-  return (
-    <div>
-      <div className="mb-2 text-sm text-muted">{n === done.length ? 'الخطوات كلها مكتملة' : `أكملت ${n} من ${done.length} خطوات`}</div>
-      <div aria-hidden className="flex gap-1">{done.map((d, i) => <span key={i} className={cn('h-1 flex-1 transition-colors duration-200', d ? 'bg-selected' : 'bg-line-strong')} />)}</div>
-    </div>
-  );
-}
 
 // صورة الشيك وقراءتها بكلود: مشتركة بين شيك العميل وشيك الشركة الصادر.
 // القراءة تملأ المبلغ والرقم اقتراحاً فقط، وتقترح العميل (أو المورد في الشيك الصادر) من الاسم المكتوب على الشيك
@@ -104,88 +76,6 @@ export function useChequePhoto(reader: boolean, kind: 'in' | 'out',
 // العميل المختار مسبقاً: من زر «سجّل شيكاً منه» في صفحة العميل (8/11/2026، بطلب ZEKRI). يُؤخذ مرة واحدة
 let preset: Party | null = null;
 export function registerFor(p: Party) { preset = p; location.hash = '#cheques/new'; }
-
-// رأس شاشة التسجيل (ميداني 2.0): أعلى داكن فيه الإغلاق ونوع التسجيل، ثم صورة الشيك، ثم لوح البيانات تحته
-function RegisterShell({ onClose, kindSwitch, top, children }: { onClose: () => void; kindSwitch: React.ReactNode; top?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <>
-      <div className="-mx-4 -mt-[calc(16px+env(safe-area-inset-top))] bg-hero px-4 pb-12 pt-[calc(12px+env(safe-area-inset-top))] text-white [&_:focus-visible]:outline-white">
-        <div className="flex min-h-11 items-center justify-between gap-3">
-          <button type="button" onClick={onClose} aria-label="إغلاق" className="flex size-11 flex-none items-center justify-center bg-hero-raised text-white active:bg-press-on-dark">
-            <X aria-hidden className="size-5.5" />
-          </button>
-          <h1 className="m-0 text-base font-semibold">تسجيل جديد</h1>
-          <span aria-hidden className="size-11 flex-none" />
-        </div>
-        {kindSwitch ? <div className="mt-4">{kindSwitch}</div> : null}
-        {top}
-      </div>
-      <section className="cut-tl -mx-4 -mt-7 flex min-h-[55vh] flex-col gap-4 bg-surface px-4 pb-4 pt-5">{children}</section>
-    </>
-  );
-}
-
-// نوع التسجيل على الداكن: المختار لوح أبيض
-function KindSwitch<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
-  return (
-    <div role="radiogroup" aria-label="نوع التسجيل" className="flex gap-1 bg-hero-raised p-1">
-      {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}
-          className={cn('min-h-10 flex-1 px-2 text-sm', o.value === value ? 'bg-white font-bold text-ink-black' : 'text-white active:bg-press-on-dark')}>
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-// صورة الشيك على الداكن: إطار بعلامات الزوايا، أو زر تصوير كبير. والقراءة سطر تحتها
-function ShotArea({ image, reading, readNote, onFile }: { image: string; reading: boolean; readNote: { tone?: 'warn' | 'ok'; text: string } | null; onFile: (f: File) => void }) {
-  const cam = useRef<HTMLInputElement>(null);
-  const gal = useRef<HTMLInputElement>(null);
-  const pick = (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
-  const corner = 'pointer-events-none absolute size-6 border-white';
-  return (
-    <div className="mt-4 flex flex-col items-center gap-3">
-      <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
-      <input ref={gal} type="file" accept="image/*" hidden onChange={pick} />
-      <div className="relative w-full px-3 py-3">
-        <span aria-hidden className={cn(corner, 'right-0 top-0 border-r-3 border-t-3')} />
-        <span aria-hidden className={cn(corner, 'left-0 top-0 border-l-3 border-t-3')} />
-        <span aria-hidden className={cn(corner, 'bottom-0 right-0 border-b-3 border-r-3')} />
-        <span aria-hidden className={cn(corner, 'bottom-0 left-0 border-b-3 border-l-3')} />
-        {image ? (
-          <img src={image} alt="صورة الشيك" className={cn('block max-h-[200px] w-full object-contain', reading && 'motion-safe:animate-pulse')} />
-        ) : (
-          <button type="button" disabled={reading} onClick={() => cam.current?.click()}
-            className="flex h-[164px] w-full flex-col items-center justify-center gap-2 bg-hero-raised text-lg font-bold text-white active:bg-press-on-dark">
-            <Camera aria-hidden className="size-9" strokeWidth={1.6} />صوّر الشيك
-          </button>
-        )}
-      </div>
-      <div className="flex w-full items-center justify-between gap-2">
-        <span aria-live="polite" className="flex min-w-0 items-start gap-2 text-sm">
-          <span aria-hidden className={cn('mt-2 size-2 flex-none', reading ? 'bg-white' : readNote?.tone === 'ok' ? 'bg-success' : readNote?.tone === 'warn' ? 'bg-warning' : 'bg-on-dark-muted')} />
-          <span className="min-w-0">{readNote ? readNote.text : 'صوّره مسطّحاً في ضوء جيد، فيقرأ التطبيق المبلغ والرقم.'}</span>
-        </span>
-        <span className="flex flex-none gap-1">
-          {image ? <button type="button" disabled={reading} onClick={() => cam.current?.click()} className="min-h-11 px-2 text-sm font-semibold text-white active:bg-press-on-dark"><Camera aria-hidden className="me-1 inline size-4" />إعادة</button> : null}
-          <button type="button" disabled={reading} onClick={() => gal.current?.click()} className="min-h-11 px-2 text-sm font-semibold text-white active:bg-press-on-dark"><ImageIcon aria-hidden className="me-1 inline size-4" />المعرض</button>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-// صف بتسمية جانبية قصيرة: «الوجهة» و«الموقع» (ميداني 2.0)
-function SideRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="w-14 flex-none text-sm font-bold">{label}</span>
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
-  );
-}
 
 export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => void; onClose: () => void }) {
   const [opts, setOpts] = useState<Options | null>(null);
@@ -232,17 +122,13 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
   const kindSwitch = kinds.length > 1 ? <KindSwitch value={kind} onChange={setKind} options={kinds} /> : null;
   if (kind === 'transfer' && opts.transfer_banks?.length) {
     return (
-      <RegisterShell onClose={onClose} kindSwitch={kindSwitch}>
-        <TransferForm opts={opts} customer={customer} setCustomer={setCustomer} location={location} setLocation={setLocation}
-          onDone={onDone} />
-      </RegisterShell>
+      <TransferForm shell={{ onClose, kindSwitch }} opts={opts} customer={customer} setCustomer={setCustomer} location={location} setLocation={setLocation}
+        onDone={onDone} />
     );
   }
   if (kind === 'out' && opts.out_banks) {
     return (
-      <RegisterShell onClose={onClose} kindSwitch={kindSwitch}>
-        <OutChequeForm key={outKey} opts={opts} onDone={() => { setOutKey((k) => k + 1); scrollTo({ top: 0 }); }} />
-      </RegisterShell>
+      <OutChequeForm key={outKey} shell={{ onClose, kindSwitch }} opts={opts} onDone={() => { setOutKey((k) => k + 1); scrollTo({ top: 0 }); }} />
     );
   }
 
@@ -286,19 +172,12 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
   };
 
   const amt = parseAmount(amount);
-  const underline = 'num w-full border-0 border-b-2 border-foreground bg-transparent px-0 pb-1 pt-0.5 text-right font-semibold text-foreground outline-offset-4 placeholder:text-soft placeholder:font-normal';
   return (
     <RegisterShell onClose={onClose} kindSwitch={kindSwitch} top={<ShotArea image={image} reading={reading} readNote={readNote} onFile={onFile} />}>
       {/* المبلغ والرقم كبيران بخط سفلي: يطابقهما الموظف مع الصورة فوقهما */}
       <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
-        <label className="flex flex-col gap-0.5 text-sm text-muted">المبلغ (دج)
-          <input inputMode="decimal" dir="ltr" placeholder="0.00" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)}
-            className={cn(underline, 'h-12 text-2xl')} />
-        </label>
-        <label className="flex flex-col gap-0.5 text-sm text-muted">رقم الشيك
-          <input inputMode="numeric" dir="ltr" maxLength={7} placeholder="7 أرقام" autoComplete="off" value={number} onChange={(e) => setNumber(e.target.value)}
-            className={cn(underline, 'h-12 text-xl tracking-[0.12em]')} />
-        </label>
+        <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
+        <BigInput label="رقم الشيك" inputMode="numeric" maxLength={7} placeholder="0000000" value={number} onChange={(e) => setNumber(e.target.value)} className="text-xl tracking-[0.12em]" />
       </div>
 
       <div><span className="mb-2 block text-sm font-bold">العميل</span><PartyPicker kind="customer" value={customer} onChange={setCustomer} suggest={suggest} /></div>
@@ -315,16 +194,7 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
 
       <div ref={errRef}>{error ? <FormError>{error}</FormError> : null}</div>
 
-      {/* الزر الثابت «سجّل الشيك» بمبلغه، وفوقه ما ينقص. الباهت حتى تكتمل البيانات، والتأكيد بعده يعرض التوزيع */}
-      <div className="formbar fixed inset-x-0 bottom-0 z-[21] flex flex-col gap-2 border-t border-line bg-surface px-4 pb-[calc(10px+env(safe-area-inset-bottom))] pt-2">
-        <div aria-live="polite" className={cn('min-w-0 text-sm leading-snug', loud && missing.length ? 'font-semibold text-danger' : 'text-muted')}>
-          {missing.length ? 'ينقص: ' + missing.join('، ') : 'البيانات كاملة. راجعها ثم سجّل.'}
-        </div>
-        <Button variant="primary" size="lg" className="cut-md w-full justify-between" blocked={missing.length > 0} disabled={checking} onClick={submit}>
-          <span>{checking ? 'جارٍ حساب التوزيع…' : 'سجّل الشيك'}</span>
-          {amt ? <Amount value={amt} className="font-display font-semibold" /> : null}
-        </Button>
-      </div>
+      <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label="سجّل الشيك" amount={amt} onSubmit={submit} />
 
       {confirm ? (
         <RegisterConfirm form={form} preview={confirm} onClose={(res, cut) => {
@@ -371,7 +241,7 @@ function RegisterConfirm({ form, preview, onClose }: { form: any; preview: Previ
 
   return (
     <Modal open={open} onClose={() => finish(null)} busy={busy} title="تأكيد تسجيل الشيك">
-      {form.image ? <img src={form.image} alt="صورة الشيك" className="mt-1 block max-h-[260px] w-full border border-line bg-surface-alt object-contain" />
+      {form.image ? <img src={form.image} alt="صورة الشيك" className="mt-1 block max-h-[260px] w-full bg-surface-alt object-contain" />
         : <div className="flex items-center justify-center bg-surface-alt p-4 text-sm text-soft">دون صورة</div>}
       <dl className="m-0 mt-2 flex flex-col">
         <KV label="العميل">{form.customer.name}</KV>

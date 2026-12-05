@@ -3,22 +3,16 @@ import { Fingerprint } from 'lucide-react';
 import { loginWithPasskey, passkeyOnDevice, passkeySupported } from '@/lib/passkey';
 import { Button } from '@/components/ui/button';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
-import { Footer, FormError, TopBar } from '@/components/shell';
+import { Footer, FormError, PageTop } from '@/components/shell';
 import { api, errText } from '@/lib/api';
 import { clearCaches } from '@/lib/cache';
 
 export function AuthCard({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
-      <TopBar bare />
-      {/* اللوح الأحمر الملاصق للشريط العلوي باسم التطبيق، ثم النموذج مباشرة على الصفحة دون صندوق */}
-      <div className="cut-br bg-brand px-4 pb-8 pt-4 text-white">
-        <div className="mx-auto max-w-[400px]">
-          <h1 className="m-0 text-2xl font-bold">{title}</h1>
-          <p className="mb-0 mt-1 text-base">{sub}</p>
-        </div>
-      </div>
-      <main className="mx-auto w-[calc(100%-32px)] max-w-[400px] flex-1 pt-4">
+      {/* ميداني 2.0: الشعار والعنوان على لوح أسود بزاوية مقطوعة، ثم النموذج مباشرة على الصفحة دون صندوق */}
+      <PageTop bare title={title} sub={sub} />
+      <main className="mx-auto w-[calc(100%-32px)] max-w-[400px] flex-1 pt-6">
         {children}
       </main>
       <Footer />

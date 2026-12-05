@@ -3,21 +3,22 @@ import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
-// ثلاثة أنواع فقط (مهارة واجهة شيكاتي): الرئيسي الأحمر واحد في كل شاشة، والعادي بإطار رمادي،
-// والخطير بإطار ونص أحمرين دون تعبئة. أصغر مساحة لمس 44 بكسل.
+// ثلاثة أنواع فقط (مهارة واجهة شيكاتي): الرئيسي الأحمر واحد في كل شاشة، والعادي مملوء برمادي،
+// والخطير بنص أحمر على خلفية وردية فاتحة، لا أحمر مملوءاً. أصغر مساحة لمس 44 بكسل.
+// ميداني 2.0 (بطلب ZEKRI يوم 3/12/2026): كل الأزرار مقطوعة الزوايا، 8 بكسل، و12 للكبيرة. لا إطار، لأن القطع يُخفي إطار الزاوية
 export const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 min-h-11 px-3 py-2 text-base font-semibold leading-snug border transition-colors duration-150 select-none disabled:opacity-55 disabled:pointer-events-none no-underline text-center',
+  'cut-sm inline-flex items-center justify-center gap-2 min-h-11 px-3 py-2 text-base font-semibold leading-snug border border-transparent transition-colors duration-150 select-none disabled:opacity-55 disabled:pointer-events-none no-underline text-center',
   {
     variants: {
       variant: {
-        primary: 'bg-brand text-white border-transparent active:bg-brand-pressed hover:bg-brand-pressed',
-        plain: 'bg-surface text-foreground border-line-strong active:bg-surface-alt hover:bg-surface-alt',
-        danger: 'bg-surface text-danger border-danger active:bg-brand-tint hover:bg-brand-tint',
-        ghost: 'bg-transparent text-foreground border-transparent active:bg-surface-alt hover:bg-surface-alt',
+        primary: 'bg-brand text-white active:bg-brand-pressed hover:bg-brand-pressed',
+        plain: 'bg-chip-off text-foreground active:bg-line-strong hover:bg-line-strong',
+        danger: 'bg-brand-tint text-danger active:bg-line-strong hover:bg-line-strong',
+        ghost: 'cut-none bg-transparent text-foreground active:bg-surface-alt hover:bg-surface-alt',
       },
       size: {
         default: '',
-        lg: 'w-full py-3 text-lg',
+        lg: 'cut-md w-full py-3 text-lg',
         sm: 'min-h-9 px-2 py-1 text-sm',
       },
     },

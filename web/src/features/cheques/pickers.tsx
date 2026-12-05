@@ -111,13 +111,13 @@ export function KV({ label, children, after }: { label: string; children: React.
   );
 }
 
-// قسم بعنوان: كل أقسام صفحات التفاصيل والنماذج. العنوان صغير فوق مجموعة مسطحة بإطار رفيع،
+// قسم بعنوان: كل أقسام صفحات التفاصيل والنماذج. ميداني 2.0: عنوان عريض فوق بطاقة مقطوعة الزوايا دون إطار،
 // لا عنوان داخل صندوق بخط فاصل. strong: عنوان بارز لخطوات النموذج. innerRef لمن يحتاج التمرير إليه
 export function Block({ title, children, className, id, innerRef, strong }: { title: React.ReactNode; children: React.ReactNode; className?: string; id?: string; innerRef?: React.Ref<HTMLElement>; strong?: boolean }) {
   return (
     <section id={id} ref={innerRef} className={'scroll-mt-16 ' + (className || '')}>
-      <h2 className={cn('mb-2 mt-0 flex items-center gap-2', strong ? 'text-lg font-bold' : 'text-sm font-semibold text-muted')}>{title}</h2>
-      <div className="border border-line bg-surface px-4 py-2">{children}</div>
+      <h2 className={cn('mb-2 mt-0 flex items-center gap-2', strong ? 'text-lg font-bold' : 'text-base font-bold')}>{title}</h2>
+      <div className="cut-sm bg-surface px-4 py-2">{children}</div>
     </section>
   );
 }

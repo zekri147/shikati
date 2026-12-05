@@ -39,6 +39,9 @@ const SCREENS = [
   }, full: false },
   { name: 'alerts', path: '/#cheques/alerts' },
   { name: 'register', path: '/#cheques/new' },
+  // التحويل البنكي وشيك المورد بشكل التسجيل نفسه (3/12/2026)
+  { name: 'register-transfer', path: '/#cheques/new', act: async (p) => { await p.getByRole('radio', { name: 'تحويل بنكي' }).click(); } },
+  { name: 'register-out', path: '/#cheques/new', act: async (p) => { await p.getByRole('radio', { name: 'شيك لمورد' }).click(); } },
   { name: 'detail', path: '/#cheques/c/7418400000000001' },
   { name: 'detail-endorsed', path: '/#cheques/c/7418400000000029' },
   // قسم التحصيل: المدير يرى الكل (للمندوب: SHOTS_USER=amine أو zakaria)
@@ -55,8 +58,9 @@ const SCREENS = [
   { name: 'ack', path: '/#coll/ack', full: false },
   { name: 'admin-verify', path: '/admin', act: async (p) => { await p.getByRole('radio', { name: /التحقق/ }).click(); } },
   { name: 'menu', path: '/#cheques/today', act: async (p) => { await p.locator('#menu-btn').click(); }, full: false },
-  { name: 'admin', path: '/admin' },
-  { name: 'admin-user-sheet', path: '/admin', act: async (p) => { await p.locator('.user-row').first().click(); }, full: false },
+  // التبويب المختار يُحفظ على الهاتف، و«admin-verify» قبلها يختار «التحقق»: فتُختار «المستخدمون» أولاً
+  { name: 'admin', path: '/admin', act: async (p) => { await p.getByRole('radio', { name: 'المستخدمون' }).click(); } },
+  { name: 'admin-user-sheet', path: '/admin', act: async (p) => { await p.getByRole('radio', { name: 'المستخدمون' }).click(); await p.locator('.user-row').first().click(); }, full: false },
   { name: 'help', path: '/help' },
 ];
 

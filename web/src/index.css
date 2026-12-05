@@ -157,6 +157,9 @@
 @utility cut-xs {
   clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
 }
+@utility cut-none {
+  clip-path: none;
+}
 @utility cut-sm {
   clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
 }
@@ -198,13 +201,14 @@
 /* ——— صفحة المساعدة: نص ثابت في web/help.html ——— */
 @layer components {
   .help h1 { font-size: 28px; font-weight: 700; margin: 8px 0 4px; line-height: 1.3; }
-  .help h2 { font-size: 17px; font-weight: 700; margin: 0 -16px 12px; padding: 10px 16px 8px; border-bottom: 1px solid var(--line); }
+  .help h2 { font-size: 18px; font-weight: 700; margin: 0 0 8px; padding: 12px 0 0; }
   .help h3 { font-size: 15px; font-weight: 600; margin: 14px 0 4px; }
   .help ol, .help ul { padding-inline-start: 22px; margin: 6px 0; }
   .help li { margin: 5px 0; }
   .help-muted { color: var(--ink-muted); }
-  .help-block { background: var(--surface); border: 1px solid var(--line); padding: 4px 16px 16px; margin-top: 16px; }
-  .help-summary { border-top: 3px solid var(--brand); }
+  /* ميداني 2.0: كل قسم بطاقة منفصلة دون إطار، و«باختصار» بزاوية مقطوعة وخط أحمر على البداية */
+  .help-block { background: var(--surface); padding: 4px 16px 16px; margin-top: 12px; }
+  .help-summary { border-inline-start: 4px solid var(--brand); clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); }
   .help-note { font-size: 13px; padding: 8px 12px; margin: 10px 0 0; color: var(--ink-muted); background: var(--surface-alt); border-inline-start: 3px solid var(--line-strong); }
   .help-table { overflow-x: auto; margin-inline: -16px; }
   .help-table table { border-collapse: collapse; width: 100%; font-size: 15px; }
