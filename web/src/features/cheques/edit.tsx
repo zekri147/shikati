@@ -1,9 +1,8 @@
 // تعديل الشيك بعد تسجيله: الرقم والمبلغ والتاريخ والموقع والوجهة والصورة.
 // المعاينة تعرض الفروق والتوزيع الجديد على الفواتير، ولا يُكتب شيء في زوهو قبل «حفظ التعديل».
 import { useEffect, useRef, useState } from 'react';
-import { Camera } from 'lucide-react';
+import { Camera, ImageIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/datefield';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
@@ -16,24 +15,23 @@ import { DEST_LABELS } from './ui';
 import { rotateDataUrl, shrink } from './media';
 import { AllocList, Block } from './pickers';
 import type { Detail } from './detail';
+import { BigInput, SideRow } from './regkit';
 
 export function GroupField({ label, children }: { label: string; children: React.ReactNode }) {
   return <div className="py-2"><span className="mb-2 block text-base font-semibold">{label}</span>{children}</div>;
 }
 
-// أزرار الصورة: الكاميرا والمعرض. onImage يستقبل الصورة مصغّرة
-export function PhotoButtons({ onFile, first, disabled, shootLabel }: { onFile: (f: File) => void; first?: boolean; disabled?: boolean; shootLabel: string }) {
+// أزرار الصورة: الكاميرا والمعرض متجاوران
+function PhotoButtons({ onFile }: { onFile: (f: File) => void }) {
   const cam = useRef<HTMLInputElement>(null);
   const gal = useRef<HTMLInputElement>(null);
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
   return (
-    <div className={first ? 'mt-2 flex flex-col gap-2' : 'mt-2 flex gap-2 [&>button]:flex-1'}>
+    <div className="flex gap-2 [&>button]:flex-1">
       <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
       <input ref={gal} type="file" accept="image/*" hidden onChange={pick} />
-      <Button disabled={disabled} className={first ? 'border-muted py-4 text-lg' : 'py-2'} onClick={() => cam.current?.click()}>
-        <Camera aria-hidden className={first ? 'size-6.5' : 'size-5'} /><span>{shootLabel}</span>
-      </Button>
-      <Button disabled={disabled} className="py-2" onClick={() => gal.current?.click()}>من المعرض</Button>
+      <Button className="py-2" onClick={() => cam.current?.click()}><Camera aria-hidden className="size-5" /><span>الكاميرا</span></Button>
+      <Button className="py-2" onClick={() => gal.current?.click()}><ImageIcon aria-hidden className="size-5" /><span>المعرض</span></Button>
     </div>
   );
 }
@@ -89,22 +87,27 @@ export function EditPanel({ d, onSaved, onCancel }: { d: Detail; onSaved: () => 
   }
 
   return (
-    <Block title="تعديل الشيك" innerRef={box}>
-      <Field label="رقم الشيك"><Input ref={first} inputMode="numeric" dir="ltr" maxLength={7} autoComplete="off" value={num} onChange={(x) => setNum(x.target.value)} /></Field>
-      <Field label="المبلغ" hint="إن تغيّر المبلغ يُعاد توزيعه آلياً على أقدم فواتير العميل.">
-        <Input inputMode="decimal" dir="ltr" autoComplete="off" value={amount} onChange={(x) => setAmount(x.target.value)} />
-      </Field>
-      <DateField label="تاريخ الاستلام" value={date} max={todayIso()} onChange={setDate} />
-      <GroupField label="الموقع">
-        <Segmented label="الموقع" value={location} onChange={setLocation} options={[{ value: 'ALGER', label: 'الجزائر' }, { value: 'EL EULMA', label: 'العلمة' }]} />
-      </GroupField>
-      <GroupField label="الوجهة">
-        <Segmented label="الوجهة" value={destination} onChange={setDestination} options={(e?.destinations || Object.keys(DEST_LABELS)).map((value: string) => ({ value, label: DEST_LABELS[value] || value }))} />
-      </GroupField>
-      <GroupField label="الصورة">
-        <PhotoButtons onFile={onFile} shootLabel="الكاميرا" />
-        {image ? <img src={image} alt="الصورة الجديدة" className="mt-1 block max-h-[260px] w-full border border-line bg-surface-alt object-contain" /> : null}
-      </GroupField>
+    <Block strong title="تعديل الشيك" innerRef={box}>
+      {/* ميداني 2.0: الرقم والمبلغ كبيران بخط سفلي كما في التسجيل، والموقع والوجهة بتسمية جانبية */}
+      <div className="flex flex-col gap-4 py-2">
+        <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
+          <BigInput label="المبلغ (دج)" inputMode="decimal" value={amount} onChange={(x) => setAmount(x.target.value)} className="text-2xl" />
+          <BigInput ref={first} label="رقم الشيك" inputMode="numeric" maxLength={7} value={num} onChange={(x) => setNum(x.target.value)} className="text-xl tracking-[0.12em]" />
+        </div>
+        <p className="m-0 -mt-2 text-sm text-muted">إن تغيّر المبلغ يُعاد توزيعه آلياً على أقدم فواتير العميل.</p>
+        <DateField label="تاريخ الاستلام" value={date} max={todayIso()} onChange={setDate} />
+        <SideRow label="الوجهة">
+          <Segmented label="الوجهة" value={destination} onChange={setDestination} options={(e?.destinations || Object.keys(DEST_LABELS)).map((value: string) => ({ value, label: DEST_LABELS[value] || value }))} />
+        </SideRow>
+        <SideRow label="الموقع">
+          <Segmented label="الموقع" value={location} onChange={setLocation} options={[{ value: 'ALGER', label: 'الجزائر' }, { value: 'EL EULMA', label: 'العلمة' }]} />
+        </SideRow>
+        <div>
+          <span className="mb-2 block text-sm font-bold">صورة جديدة (اختياري)</span>
+          <PhotoButtons onFile={onFile} />
+          {image ? <img src={image} alt="الصورة الجديدة" className="mt-2 block max-h-[260px] w-full bg-surface-alt object-contain" /> : null}
+        </div>
+      </div>
       {error ? <FormError>{error}</FormError> : null}
       <Button variant="primary" size="lg" className="mt-2" disabled={checking} onClick={review}>{checking ? 'جارٍ التحقق…' : 'مراجعة التعديل'}</Button>
       <Button size="lg" className="mt-2" onClick={onCancel}>إلغاء</Button>
@@ -159,7 +162,7 @@ function EditConfirm({ d, b, p, onClose }: { d: Detail; b: any; p: any; onClose:
           {p.allocation.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={p.allocation.unused} className="font-semibold" /> رصيداً للعميل.</Note> : null}
         </>
       ) : null}
-      {b.image ? <img src={b.image} alt="الصورة الجديدة" className="mt-3 block max-h-[260px] w-full border border-line bg-surface-alt object-contain" /> : null}
+      {b.image ? <img src={b.image} alt="الصورة الجديدة" className="mt-3 block max-h-[260px] w-full bg-surface-alt object-contain" /> : null}
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
         {!failed ? <Button variant="primary" disabled={busy} onClick={save}>{busy ? 'جارٍ الحفظ…' : 'حفظ التعديل'}</Button> : null}

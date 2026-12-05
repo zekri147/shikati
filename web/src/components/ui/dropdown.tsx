@@ -17,7 +17,7 @@ export function MenuContent({ className, children, side = 'bottom', align = 'end
         sideOffset={side === 'top' ? 8 : 0}
         collisionPadding={8}
         // لا تتجاوز القائمة عرض الشاشة: النص الطويل (سبب منع التراجع مثلاً) ينكسر سطراً جديداً بدل أن يُقطع
-        className={cn('z-50 flex min-w-60 max-w-[calc(100vw-16px)] flex-col border border-line-strong bg-surface py-1 text-foreground data-[state=open]:animate-menu-in',
+        className={cn('cut-sm z-50 flex min-w-60 max-w-[calc(100vw-16px)] flex-col bg-surface py-1 outline outline-1 -outline-offset-1 outline-line-strong text-foreground data-[state=open]:animate-menu-in',
           side === 'top' ? 'border-b-3 border-b-brand' : 'border-t-3 border-t-brand', className)}
       >
         {children}

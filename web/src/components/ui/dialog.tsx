@@ -19,10 +19,11 @@ export function Modal({ open, onClose, title, busy, children, className, labelle
           aria-describedby={undefined}
           onPointerDownOutside={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}
-          className={cn('fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[calc(100dvh-24px)] w-full max-w-[480px] overflow-y-auto bg-surface pb-[env(safe-area-inset-bottom)] text-foreground focus:outline-none data-[state=open]:animate-sheet-in data-[state=closed]:animate-sheet-out', className)}
+          className={cn('cut-tl fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[calc(100dvh-24px)] w-full max-w-[480px] overflow-y-auto bg-surface pb-[env(safe-area-inset-bottom)] text-foreground focus:outline-none data-[state=open]:animate-sheet-in data-[state=closed]:animate-sheet-out', className)}
           dir="rtl"
         >
-          <D.Title className="m-0 bg-brand px-4 py-3 text-lg font-bold text-white" aria-label={labelledTitle}>{title}</D.Title>
+          {/* ميداني 2.0: رأس أسود، فيبقى الزر الرئيسي الأحمر وحده الأحمر في البطاقة */}
+          <D.Title className="m-0 bg-hero px-4 pb-3 pt-4 text-lg font-bold text-white" aria-label={labelledTitle}>{title}</D.Title>
           <div className="px-4 pb-4 pt-2">{children}</div>
         </D.Content>
       </D.Portal>
@@ -47,9 +48,9 @@ export function Sheet({ open, onClose, title, children, action }: {
         <D.Content
           aria-describedby={undefined}
           dir="rtl"
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[80dvh] w-full max-w-[480px] flex-col border-t border-line-strong bg-surface pb-[env(safe-area-inset-bottom)] text-foreground focus:outline-none data-[state=open]:animate-sheet-in data-[state=closed]:animate-sheet-out"
+          className="cut-tl fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[80dvh] w-full max-w-[480px] flex-col bg-surface pb-[env(safe-area-inset-bottom)] text-foreground focus:outline-none data-[state=open]:animate-sheet-in data-[state=closed]:animate-sheet-out"
         >
-          <div className="flex flex-none items-center justify-between gap-3 border-b border-line px-4 py-2">
+          <div className="flex flex-none items-center justify-between gap-3 border-b border-line px-4 pb-2 pt-4">
             <D.Title className="m-0 text-lg font-bold">{title}</D.Title>
             {action}
           </div>

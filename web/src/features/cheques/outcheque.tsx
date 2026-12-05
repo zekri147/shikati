@@ -3,7 +3,6 @@
 // لا يُكتب شيء في زوهو قبل «سجّل دفعة المورد» في بطاقة التأكيد، ولا إعادة بعد انقطاع الرد.
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/datefield';
 import { Modal, ModalActions } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
@@ -13,10 +12,9 @@ import { toast } from '@/components/toast';
 import { api, errText, isCutOff } from '@/lib/api';
 import { load as loadKey } from '@/lib/storage';
 import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import { AllocList, KV, PartyPicker, type Party, type Suggest } from './pickers';
-import { GroupField, PhotoButtons } from './edit';
-import { LOC_FROM_LABEL, Step, StepsProgress, useChequePhoto, type Options } from './register';
+import { LOC_FROM_LABEL, useChequePhoto, type Options } from './register';
+import { BigInput, FormBar, RegisterShell, ShotArea, SideRow, type Shell } from './regkit';
 import type { Line } from './types';
 
 type Preview = { lines: Line[]; unused: number; balance: number | null };
@@ -25,7 +23,7 @@ type Form = {
   bank: string; bankLabel: string; location: string; locationLabel: string; date: string;
 };
 
-export function OutChequeForm({ opts, onDone }: { opts: Options; onDone: () => void }) {
+export function OutChequeForm({ shell, opts, onDone }: { shell: Shell; opts: Options; onDone: () => void }) {
   const banks = opts.out_banks || [];
   const [vendor, setVendor] = useState<Party | null>(null);
   const [suggest, setSuggest] = useState<Suggest | null>(null);
@@ -79,45 +77,27 @@ export function OutChequeForm({ opts, onDone }: { opts: Options; onDone: () => v
   } : null;
 
   return (
-    <>
-      <StepsProgress done={[!!image, !!vendor, !!parseAmount(amount) && digits.length === 7 && !!date, !!bank && !!location]} />
-      <Step n={1} title="صورة الشيك" done={!!image}>
-        {image ? <img src={image} alt="صورة الشيك" className="mt-1 block max-h-[260px] w-full border border-line bg-surface-alt object-contain" /> : null}
-        <PhotoButtons first={!image} disabled={reading} onFile={onFile} shootLabel={image ? 'إعادة التصوير' : 'تصوير الشيك'} />
-        {readNote ? <Note tone={readNote.tone} className="mt-2">{readNote.text}</Note> : null}
-      </Step>
+    <RegisterShell {...shell} top={<ShotArea image={image} reading={reading} readNote={readNote} onFile={onFile} />}>
+      {/* كشيك العميل: المبلغ والرقم كبيران تحت الصورة */}
+      <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
+        <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
+        <BigInput label="رقم الشيك" inputMode="numeric" maxLength={7} placeholder="0000000" value={number} onChange={(e) => setNumber(e.target.value)} className="text-xl tracking-[0.12em]" />
+      </div>
 
-      <Step n={2} title="المورد" done={!!vendor}>
-        <div className="py-2"><PartyPicker kind="vendor" value={vendor} onChange={setVendor} suggest={suggest} /></div>
-      </Step>
+      <div><span className="mb-2 block text-sm font-bold">المورد</span><PartyPicker kind="vendor" value={vendor} onChange={setVendor} suggest={suggest} /></div>
 
-      <Step n={3} title="المبلغ والرقم والتاريخ" done={!!parseAmount(amount) && digits.length === 7 && !!date}>
-        <div className="grid grid-cols-2 gap-x-3">
-          <Field label="المبلغ (دج)"><Input inputMode="decimal" dir="ltr" placeholder="0.00" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-          <Field label="رقم الشيك"><Input inputMode="numeric" dir="ltr" maxLength={7} placeholder="7 أرقام" autoComplete="off" value={number} onChange={(e) => setNumber(e.target.value)} /></Field>
-        </div>
-        <DateField label="تاريخ تسليم الشيك" value={date} max={today} onChange={setDate} hint="تاريخ الدفعة في زوهو." />
-      </Step>
+      <DateField label="تاريخ تسليم الشيك" value={date} max={today} onChange={setDate} hint="تاريخ الدفعة في زوهو." />
 
-      <Step n={4} title="البنك والموقع" done={!!bank && !!location}>
-        <GroupField label="البنك المسحوب عليه">
-          <Segmented label="البنك المسحوب عليه" value={bank} onChange={setBank} options={banks.map((b) => ({ value: b.key, label: b.label }))} />
-        </GroupField>
-        <GroupField label="الموقع">
-          <Segmented label="الموقع" value={location} onChange={setLocation} options={opts.locations.map((l) => ({ value: l.key, label: l.label }))} />
-        </GroupField>
-      </Step>
+      <SideRow label="البنك">
+        <Segmented label="البنك المسحوب عليه" value={bank} onChange={setBank} options={banks.map((b) => ({ value: b.key, label: b.label }))} />
+      </SideRow>
+      <SideRow label="الموقع">
+        <Segmented label="الموقع" value={location} onChange={setLocation} options={opts.locations.map((l) => ({ value: l.key, label: l.label }))} />
+      </SideRow>
 
       <div ref={errRef}>{error ? <FormError>{error}</FormError> : null}</div>
 
-      <div className="formbar fixed inset-x-0 z-[21] flex flex-col gap-2 border-t border-line-strong bg-surface px-4 py-2 bottom-[calc(var(--nav-h,60px)+env(safe-area-inset-bottom))]">
-        <div aria-live="polite" className={cn('min-w-0 text-sm leading-snug', loud && missing.length ? 'font-semibold text-danger' : 'text-muted')}>
-          {missing.length ? 'ينقص: ' + missing.join('، ') : 'البيانات كاملة. راجعها ثم سجّل.'}
-        </div>
-        <Button variant="primary" className="w-full py-2" blocked={missing.length > 0} disabled={checking} onClick={submit}>
-          {checking ? 'جارٍ حساب التوزيع…' : 'مراجعة وتسجيل'}
-        </Button>
-      </div>
+      <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label="سجّل شيك المورد" amount={parseAmount(amount)} onSubmit={submit} />
 
       {confirm && form ? (
         <OutConfirm form={form} preview={confirm} onClose={(res, cut) => {
@@ -129,7 +109,7 @@ export function OutChequeForm({ opts, onDone }: { opts: Options; onDone: () => v
           }
         }} />
       ) : null}
-    </>
+    </RegisterShell>
   );
 }
 
@@ -163,7 +143,7 @@ function OutConfirm({ form, preview, onClose }: { form: Form; preview: Preview; 
 
   return (
     <Modal open={open} onClose={() => finish(null)} busy={busy} title="تأكيد شيك صادر لمورد">
-      {form.image ? <img src={form.image} alt="صورة الشيك" className="mt-1 block max-h-[260px] w-full border border-line bg-surface-alt object-contain" />
+      {form.image ? <img src={form.image} alt="صورة الشيك" className="mt-1 block max-h-[260px] w-full bg-surface-alt object-contain" />
         : <div className="flex items-center justify-center bg-surface-alt p-4 text-sm text-soft">دون صورة</div>}
       <dl className="m-0 mt-2 flex flex-col">
         <KV label="المورد">{form.vendor.name}</KV>

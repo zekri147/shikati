@@ -7,7 +7,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Field, Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/datefield';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
@@ -16,12 +15,11 @@ import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff } from '@/lib/api';
 import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
-import { cn } from '@/lib/utils';
-import { AllocList, Block, KV, PartyPicker, type Party } from './pickers';
-import { GroupField, PhotoButtons } from './edit';
+import { AllocList, KV, PartyPicker, type Party } from './pickers';
 import { shrink } from './media';
 import { CardList, detailHash } from './ui';
-import { Step, StepsProgress, type Options } from './register';
+import type { Options } from './register';
+import { BigInput, FormBar, RegisterShell, ShotArea, SideRow, type Shell } from './regkit';
 import type { Line } from './types';
 
 type Preview = { lines: Line[]; unused: number };
@@ -31,8 +29,8 @@ type Form = {
 };
 
 // العميل والموقع من الشاشة الأم، فيبقيان عند التبديل بين الشيك والتحويل
-export function TransferForm({ opts, customer, setCustomer, location, setLocation, onDone }: {
-  opts: Options; customer: Party | null; setCustomer: (p: Party | null) => void;
+export function TransferForm({ shell, opts, customer, setCustomer, location, setLocation, onDone }: {
+  shell: Shell; opts: Options; customer: Party | null; setCustomer: (p: Party | null) => void;
   location: string; setLocation: (v: string) => void; onDone: (pid: string) => void;
 }) {
   const banks = opts.transfer_banks || [];
@@ -117,51 +115,31 @@ export function TransferForm({ opts, customer, setCustomer, location, setLocatio
   }
 
   return (
-    <>
-      <StepsProgress done={[!!image, !!customer, !!parseAmount(amount) && !!date, !!bank && !!location]} />
-      <Step n={1} title="صورة إشعار التحويل" done={!!image}>
-        {image ? <img src={image} alt="صورة إشعار التحويل" className="mt-1 block max-h-[260px] w-full border border-line bg-surface-alt object-contain" /> : null}
-        <PhotoButtons first={!image} disabled={reading} onFile={onFile} shootLabel={image ? 'إعادة التصوير' : 'تصوير الإشعار'} />
-        {readNote ? <Note tone={readNote.tone} className="mt-2">{readNote.text}</Note> : null}
-      </Step>
+    <RegisterShell {...shell} top={<ShotArea what="الإشعار" image={image} reading={reading} readNote={readNote} onFile={onFile}
+      hint="صوّر إشعار التحويل، فيقرأ التطبيق المبلغ والتاريخ والمرجع." />}>
+      {/* كالشيك: المبلغ والرقم (هنا المرجع) كبيران متجاوران تحت الصورة */}
+      <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
+        <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
+        <BigInput label="المرجع (اختياري)" maxLength={50} placeholder="من الإشعار" value={reference} onChange={(e) => setReference(e.target.value)} className="text-lg" />
+      </div>
 
-      <Step n={2} title="العميل" done={!!customer}>
-        <div className="py-2"><PartyPicker kind="customer" value={customer} onChange={setCustomer} /></div>
-      </Step>
+      <div><span className="mb-2 block text-sm font-bold">العميل</span><PartyPicker kind="customer" value={customer} onChange={setCustomer} /></div>
 
-      {/* كالشيك: المبلغ والرقم (هنا المرجع) متجاوران، ثم التاريخ */}
-      <Step n={3} title="المبلغ والمرجع والتاريخ" done={!!parseAmount(amount) && !!date}>
-        <div className="grid grid-cols-2 gap-x-3">
-          <Field label="المبلغ (دج)"><Input inputMode="decimal" dir="ltr" placeholder="0.00" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
-          <Field label="رقم المرجع (اختياري)">
-            <Input dir="ltr" maxLength={50} placeholder="من الإشعار" autoComplete="off" value={reference} onChange={(e) => setReference(e.target.value)} />
-          </Field>
-        </div>
-        <DateField label="تاريخ التحويل" value={date} max={today} onChange={setDate} hint="يوم وصول المبلغ إلى البنك، وهو تاريخ الدفعة في زوهو." />
-      </Step>
+      <DateField label="تاريخ التحويل" value={date} max={today} onChange={setDate} hint="يوم وصول المبلغ إلى البنك، وهو تاريخ الدفعة في زوهو." />
 
       {/* كالشيك: الوجهة ثم الموقع. وجهة التحويل هي البنك الذي استلمه */}
-      <Step n={4} title="الوجهة والموقع" done={!!bank && !!location}>
-        <GroupField label="الوجهة: البنك الذي استلم التحويل">
-          <Segmented label="الوجهة: البنك الذي استلم التحويل" value={bank} onChange={setBank} options={banks.map((b) => ({ value: b.key, label: b.label }))} />
-        </GroupField>
-        <GroupField label="الموقع">
-          <Segmented label="الموقع" value={location} onChange={setLocation} options={opts.locations.map((l) => ({ value: l.key, label: l.label }))} />
-        </GroupField>
-      </Step>
+      <SideRow label="البنك">
+        <Segmented label="الوجهة: البنك الذي استلم التحويل" value={bank} onChange={setBank} options={banks.map((b) => ({ value: b.key, label: b.label }))} />
+      </SideRow>
+      <SideRow label="الموقع">
+        <Segmented label="الموقع" value={location} onChange={setLocation} options={opts.locations.map((l) => ({ value: l.key, label: l.label }))} />
+      </SideRow>
 
       <div ref={errRef}>{error ? <FormError>{error}</FormError> : null}</div>
 
       <TransfersList key={listKey} />
 
-      <div className="formbar fixed inset-x-0 z-[21] flex flex-col gap-2 border-t border-line-strong bg-surface px-4 py-2 bottom-[calc(var(--nav-h,60px)+env(safe-area-inset-bottom))]">
-        <div aria-live="polite" className={cn('min-w-0 text-sm leading-snug', loud && missing.length ? 'font-semibold text-danger' : 'text-muted')}>
-          {missing.length ? 'ينقص: ' + missing.join('، ') : 'البيانات كاملة. راجعها ثم سجّل.'}
-        </div>
-        <Button variant="primary" className="w-full py-2" blocked={missing.length > 0} disabled={checking} onClick={submit}>
-          {checking ? 'جارٍ حساب التوزيع…' : 'مراجعة وتسجيل'}
-        </Button>
-      </div>
+      <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label="سجّل التحويل" amount={parseAmount(amount)} onSubmit={submit} />
 
       {confirm && form ? (
         <TransferConfirm form={form} preview={confirm} onClose={(res, cut) => {
@@ -176,7 +154,7 @@ export function TransferForm({ opts, customer, setCustomer, location, setLocatio
           }
         }} />
       ) : null}
-    </>
+    </RegisterShell>
   );
 }
 
@@ -210,7 +188,7 @@ function TransferConfirm({ form, preview, onClose }: { form: Form; preview: Prev
 
   return (
     <Modal open={open} onClose={() => finish(null)} busy={busy} title="تأكيد تسجيل التحويل">
-      {form.image ? <img src={form.image} alt="صورة إشعار التحويل" className="mt-1 block max-h-[200px] w-full border border-line bg-surface-alt object-contain" /> : null}
+      {form.image ? <img src={form.image} alt="صورة إشعار التحويل" className="mt-1 block max-h-[200px] w-full bg-surface-alt object-contain" /> : null}
       <dl className="m-0 mt-2 flex flex-col">
         <KV label="العميل">{form.customer.name}</KV>
         <KV label="المبلغ"><Amount value={form.amount} /></KV>

@@ -605,7 +605,7 @@ function AckFlow({ me, onChanged }: { me: Me; onChanged: () => void }) {
   const rows = list?.rows || [];
   const r = pos < rows.length ? rows[pos] : null;
   const done = rows.filter((x) => x.answer).length;
-  useFixedBottom(68, !!list && list.state === 'ready');
+  useFixedBottom(80, !!list && list.state === 'ready');
 
   // التالي: أول من لم يُجب بعد الحالي، ثم أول من لم يُجب، ثم النهاية
   const nextFrom = (i: number, arr: AckRow[]) => {
@@ -706,7 +706,7 @@ function AckFlow({ me, onChanged }: { me: Me; onChanged: () => void }) {
       ) : null}
     </>
   );
-  const bar = 'detailbar fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-line-strong bg-surface px-4 pb-[calc(10px+env(safe-area-inset-bottom))] pt-2 [&>*]:flex-1';
+  const bar = 'detailbar fixed inset-x-0 bottom-0 z-20 flex gap-2 bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 [&>*]:flex-1';
 
   if (error && !list) {
     return <><Slab>{head}</Slab><ErrorBox>{error}</ErrorBox><Button className="mt-3 w-full" onClick={load}>أعد المحاولة</Button></>;
@@ -836,10 +836,10 @@ function AckFlow({ me, onChanged }: { me: Me; onChanged: () => void }) {
       </div>
 
       <div className={bar}>
-        {fixed(r) ? <Button variant="primary" className="!flex-[2] py-2" disabled={cool} onClick={() => go(nextFrom(pos, rows))}>التالي</Button> : (
+        {fixed(r) ? <Button variant="primary" size="lg" className="!flex-[2]" disabled={cool} onClick={() => go(nextFrom(pos, rows))}>التالي</Button> : (
           <>
-            <Button variant="primary" className="ack-ok !flex-[2] py-2 disabled:opacity-100" disabled={cool} onClick={confirm}><Check aria-hidden className="size-5" strokeWidth={3} />الدين صحيح</Button>
-            <Button className="ack-no py-2 disabled:opacity-100" disabled={cool} onClick={() => setDispute(true)}>فيه خطأ</Button>
+            <Button variant="primary" size="lg" className="ack-ok !flex-[2] disabled:opacity-100" disabled={cool} onClick={confirm}><Check aria-hidden className="size-5" strokeWidth={3} />الدين صحيح</Button>
+            <Button size="lg" className="ack-no disabled:opacity-100" disabled={cool} onClick={() => setDispute(true)}>فيه خطأ</Button>
           </>
         )}
       </div>
@@ -922,7 +922,7 @@ function DisputeSheet({ open, row, cycle, rep, takenAt, onClose, onSaved }: {
 // ——— بطاقة العميل ———
 function CustomerPage({ data, id, me, onBack, onChanged }: { data: CollData | null; id: string; me: Me; onBack: () => void; onChanged: () => void }) {
   const c = data?.customers.find((x) => x.id === id);
-  useFixedBottom(68, !!c);
+  useFixedBottom(80, !!c);
   const [undoing, setUndoing] = useState(false);
   // رأس الصفحة: لوح أحمر ملاصق للشريط العلوي، كما في صفحة الشيك
   const top = <Slab><SlabTop onBack={onBack} /><h1 className="m-0 text-lg font-bold">رصيد العميل</h1></Slab>;
@@ -1020,11 +1020,11 @@ function CustomerPage({ data, id, me, onBack, onChanged }: { data: CollData | nu
         ) : null}
       </div>
 
-      <div className="detailbar fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-line-strong bg-surface px-4 pb-[calc(10px+env(safe-area-inset-bottom))] pt-2 [&>*]:flex-1">
-        {c.phone ? <Button asChild variant="primary" className="py-2"><a href={'tel:+' + c.phone}>اتصال</a></Button>
-          : <Button variant="primary" blocked className="py-2" onClick={() => toast('لا رقم هاتف لهذا العميل في زوهو.', 'warn')}>اتصال</Button>}
-        {c.phone ? <Button asChild className="py-2"><a href={`https://wa.me/${c.phone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener">واتساب</a></Button>
-          : <Button blocked className="py-2" onClick={() => toast('لا رقم هاتف لهذا العميل في زوهو.', 'warn')}>واتساب</Button>}
+      <div className="detailbar fixed inset-x-0 bottom-0 z-20 flex gap-2 bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 [&>*]:flex-1">
+        {c.phone ? <Button asChild variant="primary" size="lg"><a href={'tel:+' + c.phone}>اتصال</a></Button>
+          : <Button variant="primary" blocked size="lg" onClick={() => toast('لا رقم هاتف لهذا العميل في زوهو.', 'warn')}>اتصال</Button>}
+        {c.phone ? <Button asChild size="lg"><a href={`https://wa.me/${c.phone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener">واتساب</a></Button>
+          : <Button blocked size="lg" onClick={() => toast('لا رقم هاتف لهذا العميل في زوهو.', 'warn')}>واتساب</Button>}
       </div>
     </>
   );

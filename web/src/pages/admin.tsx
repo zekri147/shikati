@@ -10,7 +10,7 @@ import { LIST_BOX } from '@/features/cheques/ui';
 import { load, save } from '@/lib/storage';
 import { afterOverlay } from '@/lib/back';
 import { Amount, Ltr, Num } from '@/components/ltr';
-import { ErrorBox, Footer, FormError, Main, Note, TopBar } from '@/components/shell';
+import { ErrorBox, Footer, FormError, Main, Note, PageTop } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
@@ -66,8 +66,9 @@ function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
 
 function Section({ title, meta, children, className }: { title: string; meta?: string; children: React.ReactNode; className?: string }) {
   return (
-    <section className={cn('mt-4 border border-line bg-surface px-4 pb-4 pt-1', className)}>
-      <div className="mb-3 flex items-center justify-between gap-3 border-b border-line pb-2 pt-2">
+    // ميداني 2.0: بطاقة دون إطار، والعنوان دون خط تحته
+    <section className={cn('cut-sm mt-4 bg-surface px-4 pb-4 pt-1', className)}>
+      <div className="mb-2 flex items-center justify-between gap-3 pb-1 pt-3">
         <h2 className="m-0 text-lg font-bold">{title}</h2>{meta ? <span className="text-sm text-muted">{meta}</span> : null}
       </div>
       {children}
@@ -223,11 +224,18 @@ export function AdminPage() {
 
   return (
     <>
-      <TopBar name={me?.user.display_name} links={[{ href: '/', label: 'التطبيق' }, { href: '/help', label: 'المساعدة وطريقة الاستعمال' }]} />
+      {/* ميداني 2.0: العنوان على اللوح الأسود، ومعه رقمان: المستخدمون النشطون وما ينتظر التحقق */}
+      <PageTop title="الإدارة" name={me?.user.display_name} links={[{ href: '/', label: 'التطبيق' }, { href: '/help', label: 'المساعدة وطريقة الاستعمال' }]}>
+        <dl className="m-0 mt-4 flex gap-8">
+          <div className="flex flex-col"><dt className="text-sm text-on-dark-muted">مستخدمون نشطون</dt>
+            <dd className="num m-0 font-display text-3xl font-semibold">{users ? users.filter((u) => u.active).length : '—'}</dd></div>
+          <div className="flex flex-col"><dt className="text-sm text-on-dark-muted">بانتظار التحقق</dt>
+            <dd className={cn('num m-0 font-display text-3xl font-semibold', attention && 'text-brand')}>{stuck ? stuck.length : '—'}</dd></div>
+        </dl>
+      </PageTop>
       <Main>
-        <h1 className="m-0 text-2xl font-bold">الإدارة</h1>
         {/* تبويبات بدل صفحة طويلة: يفتح المدير ما يريده مباشرة، وتنبيه الإيداعات المعلّقة على تبويبها. ثلاثة في كل صف حتى لا تتجاوز عرض الهاتف */}
-        <Segmented label="أقسام الإدارة" className="mt-3 grid grid-cols-3" value={tab} onChange={(v) => { setTab(v); save(TAB_KEY, v); }}
+        <Segmented label="أقسام الإدارة" className="grid grid-cols-3" value={tab} onChange={(v) => { setTab(v); save(TAB_KEY, v); }}
           options={[{ value: 'users', label: 'المستخدمون' }, { value: 'deposits', label: attention ? `⚠ التحقق ${stuck!.length}` : 'التحقق' }, { value: 'audit', label: 'السجل' }, { value: 'reconcile', label: 'المطابقة' }, { value: 'notify', label: 'الإشعارات' }, { value: 'ack', label: 'الإقرار' }]} />
 
         {tab === 'ack' ? <Section title="إقرار الدين" meta="تقرير لكل دورة" className="border-0 bg-transparent px-0"><AckTab /></Section> : null}

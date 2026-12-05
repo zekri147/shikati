@@ -83,7 +83,7 @@ export function AckTab() {
       {error ? <ErrorBox>{error}</ErrorBox> : null}
 
       {/* الخلاصة: الإقرار سطراً، والمال سطراً */}
-      <div className={cn('mt-3 border border-line bg-surface px-4 py-3', busy && 'opacity-55')}>
+      <div className={cn('cut-sm mt-3 bg-surface px-4 py-3', busy && 'opacity-55')}>
         <p className="m-0 text-base font-bold">أجاب عن <Num>{`${t.ok + t.disputes}/${t.total}`}</Num> عميلاً{t.left ? '' : ' ✓'}</p>
         <p className="m-0 mt-1 text-sm text-muted">
           أقرّ <Num>{t.ok}</Num> · اعترض <Num>{t.disputes}</Num>{t.open ? <> (مفتوح <Num>{t.open}</Num>)</> : null}
