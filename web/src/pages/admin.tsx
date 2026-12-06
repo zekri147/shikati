@@ -17,6 +17,7 @@ import { fmtDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { NotifyTab } from './admin-notify';
 import { AckTab } from './admin-ack';
+import { BankSection, bankNeeds, type BankData } from './admin-bank';
 
 // دوران فقط منذ 7/11/2026: كل مستخدم غير المدير مندوب، يرى كل الشيكات ويسجّل ويودع
 const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
@@ -25,6 +26,7 @@ const ACTION: Record<string, string> = {
   'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
   'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
   deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
+  collect: 'تحصيل يدوي', 'collect.bank': 'تحصيل من إشعار البنك', 'bank.ingest': 'استقبال إشعارات البنك', 'bank.recheck': 'إعادة فحص إشعار البنك', 'bank.close': 'إغلاق إشعار البنك',
   'coll.ack.undo': 'تراجع عن إقرار دين', 'coll.dispute': 'اعتراض على دين', 'coll.dispute.comment': 'تعليق اعتراض في زوهو', 'coll.dispute.resolve': 'حسم تعليق اعتراض', 'coll.dispute.close': 'إغلاق اعتراض',
   'push.subscribe': 'تفعيل الإشعارات', 'push.unsubscribe': 'إيقاف الإشعارات', 'push.clear': 'حذف الإشعارات', 'notify.settings': 'إعدادات الإشعارات', 'notify.send': 'إشعار يدوي',
 };
@@ -148,6 +150,7 @@ export function AdminPage() {
   const [users, setUsers] = useState<any[] | null>(null);
   const [deposits, setDeposits] = useState<any[] | null>(null);
   const [stuck, setStuck] = useState<any[] | null>(null);
+  const [bank, setBank] = useState<BankData | null>(null);
   const [audit, setAudit] = useState<any[] | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [tab, setTab] = useState(() => load(TAB_KEY) || 'users');
@@ -165,8 +168,8 @@ export function AdminPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const [u, d, a, k] = await Promise.all([api('/api/admin/users'), api('/api/admin/deposits'), api('/api/admin/audit'), api('/api/admin/stuck')]);
-      setUsers(u.users); setDeposits(d.deposits); setAudit(a.entries); setStuck(k.items);
+      const [u, d, a, k, b] = await Promise.all([api('/api/admin/users'), api('/api/admin/deposits'), api('/api/admin/audit'), api('/api/admin/stuck'), api<BankData>('/api/admin/bank')]);
+      setUsers(u.users); setDeposits(d.deposits); setAudit(a.entries); setStuck(k.items); setBank(b);
     } catch (e) { toast(errText(e), 'err'); }
   }, []);
   useEffect(() => { api<Me>('/api/me').then(setMe).catch(() => {}); refresh(); }, [refresh]);
@@ -207,7 +210,9 @@ export function AdminPage() {
   };
 
   // كل العمليات المنقطعة أو العالقة من كل الأنواع (الإيداع والتسجيل والتظهير وشيك المورد والتحويل)
-  const attention = (stuck || []).length > 0;
+  // ومعها إشعارات البنك التي لم تُحصَّل آلياً (admin-bank.tsx)
+  const needs = stuck ? stuck.length + bankNeeds(bank) : null;
+  const attention = !!needs;
   const resolve = (k: any, outcome: 'failed' | 'done') => setAsk({
     title: outcome === 'done' ? `${k.label}: وُجد في زوهو` : `${k.label}: لم يُنشأ في زوهو`,
     danger: outcome === 'failed',
@@ -230,13 +235,13 @@ export function AdminPage() {
           <div className="flex flex-col"><dt className="text-sm text-on-dark-muted">مستخدمون نشطون</dt>
             <dd className="num m-0 font-display text-3xl font-semibold">{users ? users.filter((u) => u.active).length : '—'}</dd></div>
           <div className="flex flex-col"><dt className="text-sm text-on-dark-muted">بانتظار التحقق</dt>
-            <dd className={cn('num m-0 font-display text-3xl font-semibold', attention && 'text-brand')}>{stuck ? stuck.length : '—'}</dd></div>
+            <dd className={cn('num m-0 font-display text-3xl font-semibold', attention && 'text-brand')}>{needs ?? '—'}</dd></div>
         </dl>
       </PageTop>
       <Main>
         {/* تبويبات بدل صفحة طويلة: يفتح المدير ما يريده مباشرة، وتنبيه الإيداعات المعلّقة على تبويبها. ثلاثة في كل صف حتى لا تتجاوز عرض الهاتف */}
         <Segmented label="أقسام الإدارة" className="grid grid-cols-3" value={tab} onChange={(v) => { setTab(v); save(TAB_KEY, v); }}
-          options={[{ value: 'users', label: 'المستخدمون' }, { value: 'deposits', label: attention ? `⚠ التحقق ${stuck!.length}` : 'التحقق' }, { value: 'audit', label: 'السجل' }, { value: 'reconcile', label: 'المطابقة' }, { value: 'notify', label: 'الإشعارات' }, { value: 'ack', label: 'الإقرار' }]} />
+          options={[{ value: 'users', label: 'المستخدمون' }, { value: 'deposits', label: attention ? `⚠ التحقق ${needs}` : 'التحقق' }, { value: 'audit', label: 'السجل' }, { value: 'reconcile', label: 'المطابقة' }, { value: 'notify', label: 'الإشعارات' }, { value: 'ack', label: 'الإقرار' }]} />
 
         {tab === 'ack' ? <Section title="إقرار الدين" meta="تقرير لكل دورة" className="border-0 bg-transparent px-0"><AckTab /></Section> : null}
 
@@ -335,6 +340,9 @@ export function AdminPage() {
                 ))}
               </ul>
             )}
+          </Section>
+          <Section title="إشعارات بنك AGB" meta="من البريد">
+            <BankSection data={bank} onChanged={refresh} />
           </Section>
           <Section title="الإيداعات" meta="آخر 100 محاولة">
             <Table cols={7} head={['الوقت', 'الموظف', 'العميل', 'الشيك', 'المبلغ', 'الحالة', 'الرسالة']} empty={!deposits ? 'جارٍ التحميل…' : deposits.length ? null : 'لا محاولات إيداع بعد.'}>

@@ -8,6 +8,7 @@ import { handleSetup, setupAvailable } from './setup';
 import { loginOptions, loginVerify, registerOptions, registerVerify } from './passkey';
 import { handlePush } from './push';
 import { runScheduled } from './notify';
+import { handleBankIngest } from './modules/bankmail';
 
 async function handleApi(req: Request, env: Env, path: string): Promise<Response> {
   assertSameOrigin(req);
@@ -61,6 +62,8 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     try {
+      // إشعارات بنك AGB من سكربت غوغل: برمز سري لا بجلسة، فلا يمر بفحص الموقع نفسه (relay/agb-bank-mail.gs)
+      if (url.pathname === '/api/bank/agb' && req.method === 'POST') return await handleBankIngest(req, env);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, env, url.pathname);
 
       // الصفحات: من لم يسجّل الدخول يُحوَّل إلى صفحة الدخول

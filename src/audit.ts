@@ -2,7 +2,8 @@ import type { Env, User } from './env';
 
 export async function audit(
   env: Env,
-  user: Pick<User, 'id' | 'username'> | null,
+  // المستخدم، أو عملية آلية دون حساب (id فارغ)، مثل التحصيل من إشعار البنك
+  user: (Pick<User, 'username'> & { id: number | null }) | null,
   action: string,
   result: 'ok' | 'denied' | 'error',
   target?: string | null,

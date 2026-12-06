@@ -38,4 +38,5 @@ DEPOSIT_ROLES = "admin,rep"
 #   npx wrangler secret put ZOHO_REFRESH_TOKEN
 #   npx wrangler secret put SETUP_TOKEN   (مؤقت، لصفحة /setup فقط)
 #   npx wrangler secret put ANTHROPIC_API_KEY   (قراءة صورة الشيك بكلود)
+#   npx wrangler secret put BANK_MAIL_KEY   (إشعارات بريد AGB، نفسه في سكربت غوغل relay/agb-bank-mail.gs)
 # من يستطيع تسجيل شيك جديد: REGISTER_ROLES، والافتراضي في الشيفرة "admin,rep"

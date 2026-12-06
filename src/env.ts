@@ -24,6 +24,8 @@ export interface Env {
   SETUP_TOKEN?: string;
   // للتجربة المحلية فقط: "1" يقبل خدمة إشعارات وهمية على 127.0.0.1
   PUSH_ALLOW_LOCAL?: string;
+  // رمز سكربت غوغل الذي يرسل إشعارات بنك AGB بالبريد (relay/agb-bank-mail.gs). سر يُضاف بـ wrangler secret put
+  BANK_MAIL_KEY?: string;
 }
 
 // دوران فقط منذ 7/11/2026 (بطلب ZEKRI): كل مستخدم غير المدير مندوب (rep). يرى كل الشيكات ويسجّل ويودع،

@@ -6,6 +6,7 @@ import { handleDiag } from './diag';
 import { listDeposits, releaseDeposit } from './modules/deposit';
 import { handleReconcile } from './modules/reconcile';
 import { listStuck, resolveStuck } from './modules/stuck';
+import { actOnBankNotice, listBankNotices } from './modules/bankmail';
 import { ackReport, ackReportXlsx } from './modules/ackreport';
 import { probeImage } from './modules/image';
 import { handleNotifyAdmin } from './notifysettings';
@@ -172,6 +173,9 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
   // العمليات بانتظار التحقق من كل الأنواع، وحسمها بعد التحقق في زوهو (في قاعدة التطبيق وحدها)
   if (req.method === 'GET' && path === '/stuck') return listStuck(env);
   if (req.method === 'POST' && path === '/stuck/resolve') return resolveStuck(req, env, admin);
+  // إشعارات بنك AGB بالبريد: ما يحتاج المراجعة وآخر ما حُصّل
+  if (req.method === 'GET' && path === '/bank') return listBankNotices(env);
+  if (req.method === 'POST' && path === '/bank') return actOnBankNotice(req, env, admin);
 
   // GET /api/admin/reconcile
   if (req.method === 'GET' && path === '/reconcile') return handleReconcile(env);

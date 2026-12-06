@@ -1,5 +1,6 @@
 // بطاقة تأكيد التحصيل اليدوي لشيكات ELONAC المودعة في بنك AGB وللتحويلات البنكية، للمدير وحده (بطلب ZEKRI يوم 24/11/2026):
-// تحصيلها الآلي من رسائل البنك لا يعمل حالياً. من قسم «بانتظار التحصيل» لعدة شيكات، ومن صفحة الشيك لشيك واحد.
+// الشيكات تُحصَّل آلياً من إشعارات بريد AGB منذ 6/12/2026 (bankmail.ts)، وهذا لما لم يطابق، وللتحويلات.
+// من قسم «بانتظار التحصيل» لعدة شيكات، ومن صفحة الشيك لشيك واحد.
 // يُرسل كل شيك مرة واحدة، وإن انقطع الرد يتوقف ولا يُحاوَل أي شيك آخر (لا إعادة تلقائية).
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,9 @@ export function CollectDialog({ items, onClosed }: { items: Cheque[]; onClosed: 
   const today = todayIso();
   // لا تحصيل قبل الإيداع: أحدث تاريخ إيداع بين المحدد
   const minDate = items.map((c) => String(c.deposit_date || c.date || '').slice(0, 10)).sort().pop() || '';
-  const [date, setDate] = useState(today);
+  // ذكرها كلها إشعار البنك: تاريخ التحصيل أحدث تاريخ إشعار، وإلا اليوم
+  const seen = items.every((c) => c.bank_seen) ? items.map((c) => String(c.bank_seen)).sort().pop() || '' : '';
+  const [date, setDate] = useState(seen && seen <= today && (!minDate || seen >= minDate) ? seen : today);
   const [rows, setRows] = useState<Record<string, RowState>>({});
   const [phase, setPhase] = useState<'ready' | 'busy' | 'finished'>('ready');
   const [message, setMessage] = useState<{ tone: 'err' | 'warn'; text: string } | null>(null);
