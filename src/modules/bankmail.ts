@@ -145,6 +145,10 @@ function decideCheque(r: Row, view: ChequesView, collectedNow: Set<string>): Dec
   const exact = withNum.filter((c) => same(c.amount, r.amount));
   if (!exact.length) {
     const c = withNum[0];
+    // المحصّل من قبل بمبلغ مختلف (فرق سنتيمات مثلاً): لا شيء يُحصَّل، لكن المبلغ في زوهو قد يكون خطأ
+    if (c.status === STATUS.COLLECTED) {
+      return { act: 'set', state: 'review', reason: 'mismatch', c, message: `شيك ${c.customer} محصّل من قبل، لكن مبلغه في زوهو ${fmt(c.amount)} والبنك حصّل ${fmt(r.amount)}. صحّح المبلغ في زوهو إن كان خطأ، ثم أغلقه.` };
+    }
     return { act: 'set', state: 'review', reason: 'mismatch', c, message: `الرقم يطابق شيك ${c.customer} لكن مبلغه ${fmt(c.amount)}، والبنك حصّل ${fmt(r.amount)}. لم يُحصَّل.` };
   }
   const dep = exact.filter((c) => c.status === STATUS.DEPOSITED && c.destination === DEST.AGB && !collectedNow.has(c.id));
