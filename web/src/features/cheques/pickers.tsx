@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Amount, Ltr, Num } from '@/components/ltr';
@@ -17,6 +17,7 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
   kind: 'customer' | 'vendor'; value: Party | null; onChange: (p: Party | null) => void; autoFocus?: boolean; suggest?: Suggest | null; underline?: boolean;
 }) {
   const isVendor = kind === 'vendor';
+  const errId = useId();
   const [q, setQ] = useState('');
   const [list, setList] = useState<Party[] | null>(null);
   const [error, setError] = useState('');
@@ -49,11 +50,13 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
   }
   return (
     <div>
+      {/* الاسم للقارئ الصوتي: العنوان فوق الحقل نص منفصل، والنص التوضيحي ليس عنواناً */}
       <Input ref={input} type="search" autoComplete="off" enterKeyHint="search" autoFocus={autoFocus}
+        aria-label={isVendor ? 'المورد' : 'العميل'} aria-invalid={error ? true : undefined} aria-describedby={error ? errId : undefined}
         placeholder={isVendor ? 'اكتب جزءاً من اسم المورد' : 'اكتب جزءاً من اسم العميل'}
         value={q} onChange={(e) => setQ(e.target.value)}
         className={underline ? 'min-h-12 border-0 border-b-2 border-foreground bg-transparent px-0 text-base focus:border-foreground' : undefined} />
-      {error ? <p className="mt-1 text-base text-danger">{error}</p> : null}
+      {error ? <p id={errId} role="alert" className="mt-1 text-base text-danger">{error}</p> : null}
       {!list && suggest ? (
         <div className="mt-2">
           <p className="mb-1 text-sm text-muted">الاسم على الشيك: <Ltr className="font-semibold text-foreground">{suggest.name}</Ltr></p>

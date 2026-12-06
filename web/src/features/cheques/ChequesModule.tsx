@@ -63,7 +63,8 @@ const REASONS: Record<AlertKind, { rank: number; tier: Tier; text: (t: string | 
   late: { rank: 4, tier: 'follow', text: () => null },
   wrong_account: { rank: 5, tier: 'follow', text: (t, admin) => admin && t ? t + '.' : 'سُجّل في حساب خطأ في زوهو. أبلغ المدير ليصحّحه.' },
   box: { rank: 6, tier: 'follow', text: (t, admin) => admin && t ? 'الصندوق غير مطابق: ' + t.replace(/\s*\|\s*/g, ' · ') : 'الصندوق المسجّل لا يطابق من استلم الشيك. أبلغ المدير.' },
-  fiscal: { rank: 7, tier: 'info', text: (t) => 'الملف الجبائي للعميل ناقص' + (t ? ': ' + t : '.'), quiet: true },
+  // نص زوهو يبدأ بـ«ينقص:»، فلا تتكرر الكلمة بعد «ناقص»
+  fiscal: { rank: 7, tier: 'info', text: (t) => { const rest = (t || '').replace(/^\s*(ينقص|ناقص)\s*:?\s*/, ''); return 'الملف الجبائي للعميل ناقص' + (rest ? ': ' + rest : '.'); }, quiet: true },
 };
 // التأخر بعد 14 يوماً عاجل، كما يرسمه شريط البطاقة الأحمر
 function reasonOf(kind: AlertKind, c: Cheque): { rank: number; tier: Tier } {
@@ -380,7 +381,7 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
     summary = (
       <>
         <ScreenHead title="الإيداع" end={
-          <Segmented label="الوجهة" className="flex-none [&>*]:min-h-10 [&>*]:whitespace-nowrap [&>*]:px-3 [&>*]:text-sm" value={dest} onChange={pickDest}
+          <Segmented label="الوجهة" className="flex-none [&>*]:min-h-11 [&>*]:whitespace-nowrap [&>*]:px-3 [&>*]:text-sm" value={dest} onChange={pickDest}
             options={[{ value: '' as const, label: 'بنك AGB' }, { value: 'rost' as const, label: <>الرستمية{rost.length ? <> <Num>{String(rost.length)}</Num></> : null}</> }]} />
         } />
         <section aria-live="polite" className="mt-4 flex flex-col">
@@ -479,7 +480,7 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
     summary = (
       <>
         <ScreenHead title="التنبيهات" onBack={backToToday} />
-        <div className="cut mt-4 flex items-center justify-between gap-3 bg-hero px-4 py-3 text-white">
+        <div className="cut mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-hero px-4 py-3 text-white">
           <div className="text-sm font-semibold">في البنك بانتظار التحصيل<span className="block font-normal text-on-dark-muted">{bankItems.length ? itemsWord(bankItems) : 'لا شيء'}</span></div>
           <BigAmount value={sum(bankItems)} className="whitespace-nowrap text-2xl" unitClassName="text-on-dark-muted opacity-100" />
         </div>

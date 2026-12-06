@@ -47,8 +47,16 @@ export function parseAmount(s: string): number | null {
 }
 
 // ——— صيغ العدد بالعربية ———
+// من 3 فأكثر: 3–10 جمع (شيكات)، و11–99 مفرد منصوب (شيكاً)، والمئات والألوف وما بعدها بواحد أو اثنين
+// مفرد مجرور (100 شيك، 201 يوم)، وما بعدها بـ3–10 جمع (103 شيكات). المفرد المجرور هو المنصوب دون تنوينه
+export function countNoun(n: number, few: string, many: string): string {
+  const r = n % 100;
+  if (n <= 10 || (r >= 3 && r <= 10)) return `${n} ${few}`;
+  if (n >= 100 && r <= 2) return `${n} ${many.replace(/(اً|ًا)$/, '')}`;
+  return `${n} ${many}`;
+}
 const word = (n: number, one: string, two: string, few: string, many: string) =>
-  n === 1 ? one : n === 2 ? two : n <= 10 ? `${n} ${few}` : `${n} ${many}`;
+  n === 1 ? one : n === 2 ? two : countNoun(n, few, many);
 
 // عدد الشيكات: رفعاً (شيكان) أو جرّاً بعد «إيداع» (شيكين)
 export const chequeWord = (n: number, gen = false) => word(n, 'شيك واحد', gen ? 'شيكين' : 'شيكان', 'شيكات', 'شيكاً');
@@ -69,16 +77,14 @@ export function daysText(n: number): string {
   if (n === 0) return 'اليوم';
   if (n === 1) return 'منذ يوم';
   if (n === 2) return 'منذ يومين';
-  if (n <= 10) return `منذ ${n} أيام`;
-  return `منذ ${n} يوماً`;
+  return 'منذ ' + countNoun(n, 'أيام', 'يوماً');
 }
 
 // مدة بالأيام دون «منذ»: يوم واحد، يومان، 9 أيام، 17 يوماً
 export function daysCount(n: number): string {
   if (n === 1) return 'يوم واحد';
   if (n === 2) return 'يومان';
-  if (n <= 10) return `${n} أيام`;
-  return `${n} يوماً`;
+  return countNoun(n, 'أيام', 'يوماً');
 }
 
 export function relTime(ts: number): string {

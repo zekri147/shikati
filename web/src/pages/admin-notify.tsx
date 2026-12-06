@@ -11,7 +11,7 @@ import { FormError, Note } from '@/components/shell';
 import { Num } from '@/components/ltr';
 import { toast } from '@/components/toast';
 import { api, errText } from '@/lib/api';
-import { fmtDateTime } from '@/lib/format';
+import { countNoun, fmtDateTime } from '@/lib/format';
 
 type Settings = {
   handover: boolean; rejected: boolean; late: boolean; review: boolean; admin_daily: boolean; handover_remind: boolean;
@@ -34,9 +34,9 @@ const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
 const LATE = [3, 4, 5, 6, 7, 8, 10, 12, 14, 21, 30];
 const BODY_MAX = 200;
 
-const dayCount = (n: number) => (n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : n <= 10 ? `${n} أيام` : `${n} يوماً`);
-const deviceCount = (n: number) => (n === 0 ? 'لا أجهزة مفعّلة' : n === 1 ? 'جهاز واحد' : n === 2 ? 'جهازان' : `${n} ${n <= 10 ? 'أجهزة' : 'جهازاً'}`);
-const devicesText = (n: number) => (n === 0 ? 'لم يصل إلى أي جهاز' : n === 1 ? 'وصل إلى جهاز واحد' : n === 2 ? 'وصل إلى جهازين' : `وصل إلى ${n} ${n <= 10 ? 'أجهزة' : 'جهازاً'}`);
+const dayCount = (n: number) => (n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : countNoun(n, 'أيام', 'يوماً'));
+const deviceCount = (n: number) => (n === 0 ? 'لا أجهزة مفعّلة' : n === 1 ? 'جهاز واحد' : n === 2 ? 'جهازان' : countNoun(n, 'أجهزة', 'جهازاً'));
+const devicesText = (n: number) => (n === 0 ? 'لم يصل إلى أي جهاز' : n === 1 ? 'وصل إلى جهاز واحد' : n === 2 ? 'وصل إلى جهازين' : 'وصل إلى ' + countNoun(n, 'أجهزة', 'جهازاً'));
 
 function Select({ value, onChange, children, label }: { value: string; onChange: (v: string) => void; children: React.ReactNode; label: string }) {
   return (

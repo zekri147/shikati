@@ -156,7 +156,7 @@ export function CardList({ children, className }: { children: React.ReactNode; c
 export function SectionHead({ title, count, total, primary, inTrigger, meta }: { title: string; count: number; total?: number | null; primary?: boolean; inTrigger?: boolean; meta?: React.ReactNode }) {
   const H: any = inTrigger ? 'span' : 'h2';
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
       <H className={cn('m-0 flex items-center gap-2 font-bold', inTrigger ? 'text-base' : 'text-lg')}>
         <span>{title}</span>
         <span className={cn('num min-w-[22px] px-2 py-1 text-center text-sm font-semibold leading-none', primary ? 'bg-foreground text-background' : 'bg-surface-alt text-muted')}>{count}</span>

@@ -47,7 +47,8 @@ export function TodayPage({ me, data, links, ack, hasAck }: { me: Me; data: Cheq
               </button>
             </UserMenu>
             <div className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-lg font-bold leading-snug">{greeting()}، {firstName(name)}</span>
+              {/* لا قصّ بالنقاط: الاسم اللاتيني في آخر السطر العربي كان يُقصّ من أوله («RI…»)، فينزل إلى سطر ثانٍ */}
+              <span className="text-lg font-bold leading-snug [overflow-wrap:anywhere]">{greeting()}، <bdi>{firstName(name)}</bdi></span>
               <span className="text-sm text-on-dark-muted">{longDate(todayIso())}{loc ? ' · ' + loc : ''}</span>
             </div>
             <a href="#cheques/alerts" aria-label={alerts ? `التنبيهات، ${chequeWord(alerts)} تحتاج متابعة` : 'التنبيهات'}
@@ -93,7 +94,7 @@ export function TodayPage({ me, data, links, ack, hasAck }: { me: Me; data: Cheq
         </div>
       </div>
 
-      <div className="mt-4 grid animate-rise grid-cols-[1.15fr_1fr] gap-3 [animation-delay:160ms]">
+      <div className="mt-4 grid animate-rise grid-cols-1 gap-3 [animation-delay:160ms] min-[340px]:grid-cols-[1.15fr_1fr]">
         <a href="#cheques" className="cut-md flex min-h-16 items-center gap-3 bg-hero px-4 py-2 text-white no-underline active:bg-hero-raised dark:bg-surface-alt">
           <Landmark aria-hidden className="size-5.5 flex-none" strokeWidth={1.7} />
           <span className="flex min-w-0 flex-col leading-snug">
@@ -103,7 +104,7 @@ export function TodayPage({ me, data, links, ack, hasAck }: { me: Me; data: Cheq
         </a>
         <a href="#cheques" className="cut-md flex min-h-16 items-center gap-3 bg-surface px-4 py-2 text-foreground no-underline active:bg-surface-alt">
           <Send aria-hidden className="size-5.5 flex-none rtl:-scale-x-100" strokeWidth={1.7} />
-          <span className="text-base font-bold">سلّم لزميل</span>
+          <span className="min-w-0 text-base font-bold">سلّم لزميل</span>
         </a>
       </div>
 
@@ -246,10 +247,10 @@ function NeedsYou({ data, ack, isAdmin, alerts }: { data: ChequesData | null; ac
         {alerts ? <a href="#cheques/alerts" className="flex min-h-11 items-center gap-1 text-sm font-semibold text-danger no-underline">كل التنبيهات <Num>{String(alerts)}</Num><ChevronLeft aria-hidden className="size-4" /></a> : null}
       </div>
       {needs.length ? (
-        <ul className="m-0 mt-2 grid list-none grid-cols-2 gap-3 p-0">
+        <ul className="m-0 mt-2 grid list-none grid-cols-1 gap-3 p-0 min-[300px]:grid-cols-2">
           {/* البطاقة الأخيرة وحدها في صفها تأخذ العرض كاملاً، فلا يبقى نصف الصف فارغاً */}
           {needs.map((n, i) => (
-            <li key={n.key} className={cn('flex', needs.length % 2 === 1 && i === needs.length - 1 && 'col-span-2')}>
+            <li key={n.key} className={cn('flex', needs.length % 2 === 1 && i === needs.length - 1 && 'min-[300px]:col-span-2')}>
               <a href={n.href} className="cut flex min-h-[132px] w-full flex-col bg-surface p-3 text-foreground no-underline active:bg-surface-alt">{n.node}</a>
             </li>
           ))}

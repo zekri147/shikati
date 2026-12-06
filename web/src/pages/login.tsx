@@ -77,7 +77,7 @@ export function LoginPage() {
         <FormError>{error}</FormError>
         <Button id="login-btn" type="submit" variant={bio ? "plain" : "primary"} size="lg" disabled={busy}>{busy ? "جارٍ الدخول…" : "دخول"}</Button>
       </form>
-      <a className="mt-4 block text-center text-base text-muted underline" href="/help">طريقة التثبيت على الهاتف والاستعمال</a>
+      <a className="mt-2 flex min-h-11 items-center justify-center text-center text-base text-muted underline" href="/help">طريقة التثبيت على الهاتف والاستعمال</a>
     </AuthCard>
   );
 }
