@@ -18,6 +18,7 @@ import { chequeNumber, wrongAccountText } from './fields';
 import { COLLECT_LATE_DAYS, fieldDate, fillDepositDates } from './depositdate';
 import { customerOwners, normRep } from './collect';
 import { requireAckDone } from './debtack';
+import { bankSeen } from './bankmail';
 
 export { ACCOUNT_CHEQUES_IN_HAND, DEST, STATUS, todayAlgiers };
 
@@ -90,6 +91,8 @@ export interface Cheque {
   deposit_days?: number;
   // تحويل بنكي من عميل بانتظار التحصيل: اسم البنك. ليس شيكاً، فلا يظهر إلا في «بانتظار التحصيل» وتنبيه تأخره
   transfer?: string;
+  // للمدير: تاريخ إشعار بنك AGB الذي ذكره ولم يُحصَّل به آلياً (تحويل مقترح، أو شيك يحتاج مراجعة)
+  bank_seen?: string;
 }
 
 interface Section {
@@ -335,6 +338,8 @@ export const chequesModule: AppModule = {
       if (user.role === 'admin') {
         const clocks = await collectLocks(env);
         for (const c of [...view.agb_pending_collection.items, ...view.all]) if (clocks[c.id]) c.clock = clocks[c.id];
+        const seen = await bankSeen(env);
+        for (const c of view.agb_pending_collection.items) { const d = seen.get(c.id); if (d) c.bank_seen = d; }
       }
       for (const [id, state] of Object.entries(locks)) {
         if (state === 'unknown' && byId.has(id)) view.alerts.push({ kind: 'unknown_lock', id });

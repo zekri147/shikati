@@ -7,6 +7,7 @@ import { lockStates } from './modules/deposit';
 import { normRep } from './modules/collect';
 import { ackLeftByRep, ensureSnapshot } from './modules/debtack';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
+import { processBankNotices } from './modules/bankmail';
 
 // ما يُرسل من إشعارات (8/11/2026، بطلب ZEKRI). النص يذكر اسم العميل والمبلغ (اختيار ZEKRI).
 // - فوراً، من الخادم عند العملية: شيك سُلّم إليك (وحين يؤكد المستلم أو يرفض، يصل من سلّمه). التسليم لعدة شيكات بإشعار واحد.
@@ -258,6 +259,8 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
   await step('snapshot', async () => { await ensureSnapshot(env, todayAlgiers(now)); });
   // سجل العمليات: يُحفظ سنة واحدة (24/11/2026)، حتى لا يكبر دون حد
   await step('audit', async () => { await env.DB.prepare("DELETE FROM audit_log WHERE at < datetime('now', '-365 days')").run(); });
+  // إشعارات بنك AGB: ما لم يُعالج بعد، وما ينتظر (شيك لم يُسجَّل إيداعه) يُعاد فحصه. لا طلب إلى زوهو إن لم يبقَ شيء
+  await step('bank', async () => { await processBankNotices(env); });
   // لا طلبات أخرى إلى زوهو ما دام لم يفعّل أحد الإشعارات
   if (!(await hasSubscribers(env))) return;
   const { hour, dow } = algiersClock(now);

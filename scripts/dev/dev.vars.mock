@@ -7,3 +7,5 @@ ANTHROPIC_API_KEY="mock-key"
 ANTHROPIC_BASE_URL="http://127.0.0.1:8788"
 # خدمة الإشعارات الوهمية في الخادم الوهمي نفسه (/push/<اسم>)
 PUSH_ALLOW_LOCAL=1
+# رمز تجربة لاستقبال إشعارات بنك AGB (‎/api/bank/agb). ليس سراً: للتجربة المحلية فقط
+BANK_MAIL_KEY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

@@ -20,7 +20,7 @@ import { readCache, writeCache } from '@/lib/cache';
 import { ackLeft, loadAckStatus, useAckStatus } from '@/lib/ack';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
-import { chequeWord, fmtAmount, isoAddDays, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
+import { chequeWord, fmtAmount, fmtDate, isoAddDays, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
 import { CardList, ChequeCard, ChequeSection, SectionHead, URGENT_DAYS } from './ui';
 import { Fold } from '@/components/ui/collapsible';
 import { DetailPage } from './detail';
@@ -433,12 +433,14 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
             open={openFold('rejected', rejected.length > 0)} onOpenChange={setFold('rejected')} /> : null}
           {noDest.length ? <ChequeSection title="في الحوزة والوجهة غير محددة" items={noDest} opts={opts} collapsible noteTone="warn"
             note="لا تأخذها إلى البنك قبل أن يحدد المدير وجهتها." open={openFold('nodest', noDest.length > 0)} onOpenChange={setFold('nodest')} /> : null}
-          {/* التحصيل اليدوي للمدير: رسائل البنك لا تحصّل الشيكات آلياً الآن (بطلب ZEKRI يوم 24/11/2026)، ومعها التحويلات البنكية */}
+          {/* التحصيل اليدوي للمدير (24/11/2026)، ومعها التحويلات البنكية. ومنذ 6/12/2026 تُحصَّل الشيكات آلياً من إشعارات بريد AGB،
+              وما ذكره إشعار ولم يُحصَّل به (تحويل مقترح، أو شيك للمراجعة) عليه سطر بتاريخه */}
           <ChequeSection title="في البنك بانتظار التحصيل" items={bankItems} opts={opts} collapsible
             note={isAdmin && bankItems.length ? 'المس ما تأكدت من تحصيله في كشف البنك، ثم «حصّلت المحدد».' : undefined}
             optsFor={isAdmin ? (c) => ({
               selectable: !c.clock, link: !!c.clock, selected: selected.has(c.id), leaving: leaving.has(c.id),
-              note: c.clock === 'unknown' ? 'تحصيل لم تُعرف نتيجته: تحقق في زوهو، ثم احسمه في الإدارة من تبويب «التحقق».' : c.clock ? 'تحصيله قيد التنفيذ.' : undefined,
+              note: c.clock === 'unknown' ? 'تحصيل لم تُعرف نتيجته: تحقق في زوهو، ثم احسمه في الإدارة من تبويب «التحقق».' : c.clock ? 'تحصيله قيد التنفيذ.'
+                : c.bank_seen ? `ذكره إشعار البنك يوم ${fmtDate(c.bank_seen)} فتأكد منه ثم حصّله.` : undefined,
             }) : undefined}
             open={openFold('pending', bankItems.length > 0)} onOpenChange={setFold('pending')} />
           {dest === 'rost'
