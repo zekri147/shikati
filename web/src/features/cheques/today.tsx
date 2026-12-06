@@ -22,6 +22,7 @@ const firstName = (n: string) => n.trim().split(/\s+/)[0] || n;
 export function TodayPage({ me, data, links, ack, hasAck }: { me: Me; data: ChequesData | null; links: MenuLink[]; ack: AckStatus | null; hasAck: boolean }) {
   const alerts = useAlertCount();
   const name = me.user.display_name || me.user.username;
+  const isAdmin = me.user.role === 'admin';
   const loc = loadKey('shikati-location');
 
   // في عهدتي: الشيكات في الحوزة التي أحملها، دون ما سلّمته وينتظر تأكيد المستلم
@@ -34,8 +35,9 @@ export function TodayPage({ me, data, links, ack, hasAck }: { me: Me; data: Cheq
 
   return (
     <>
-      <div className="relative -mx-4 -mt-[calc(16px+env(safe-area-inset-top))] px-4 pt-[calc(12px+env(safe-area-inset-top))] text-white">
-        <div aria-hidden className="cut-hero absolute inset-x-0 top-0 bottom-20 bg-hero" />
+      <div className={cn('relative -mx-4 -mt-[calc(16px+env(safe-area-inset-top))] px-4 pt-[calc(12px+env(safe-area-inset-top))] text-white', !held.length && 'pb-6')}>
+        {/* اللوح الأسود: يمتد تحت نصف بطاقة الشيك إن وُجدت، وإلا يحيط بالمحتوى كله */}
+        <div aria-hidden className={cn('cut-hero absolute inset-x-0 top-0 bg-hero', held.length ? 'bottom-20' : 'bottom-0')} />
         <div className="relative">
           <header className="flex items-center gap-3">
             <UserMenu name={name} links={links}>
@@ -55,27 +57,39 @@ export function TodayPage({ me, data, links, ack, hasAck }: { me: Me; data: Cheq
             </a>
           </header>
 
-          <section aria-label="ما في عهدتك" className="mt-6 flex animate-rise flex-col gap-1">
-            <span className="text-sm text-on-dark-muted">في عهدتك الآن</span>
-            {data ? <BigAmount value={sum(held)} className="text-4xl max-[360px]:text-3xl" unitClassName="text-on-dark-muted opacity-100" />
-              : <span aria-hidden className="block h-12 w-56 bg-hero-raised" />}
-            <span className="mt-1 flex flex-wrap gap-x-4 text-sm text-white">
-              <span>{held.length ? chequeWord(held.length) : 'لا شيكات'}</span>
-              {late ? <span className="flex items-center gap-2"><span aria-hidden className="size-2 bg-brand" />{late === 1 ? 'واحد' : <Num>{late}</Num>} تجاوز 14 يوماً</span> : null}
-              {near ? <span className="flex items-center gap-2"><span aria-hidden className="size-2 bg-warning" />{near === 1 ? 'واحد يقترب' : <><Num>{near}</Num> تقترب</>} من 14 يوماً</span> : null}
-            </span>
-          </section>
-
-          <div className="mt-5 animate-rise [animation-delay:80ms]">
-            {held.length ? <ChequeStack c={held[0]} more={held.length - 1} />
-              : (
-                <a href="#cheques/new" className="cut flex h-[150px] flex-col items-center justify-center gap-2 border-2 border-dashed border-line-strong bg-surface text-center text-foreground no-underline active:bg-surface-alt">
-                  <ScanLine aria-hidden className="size-7 text-brand" strokeWidth={1.8} />
-                  <span className="text-base font-semibold">لا شيك في عهدتك الآن</span>
-                  <span className="text-sm text-muted">صوّر الشيك الذي تستلمه، فيدخل عهدتك</span>
-                </a>
-              )}
-          </div>
+          {/* ما في العهدة: المجموع وأقدم شيك، أو حالة فارغة واحدة صغيرة (6/12/2026) فيصعد «يحتاجك الآن» */}
+          {!data ? (
+            <section aria-label="ما في عهدتك" className="mt-6 flex flex-col gap-2">
+              <span className="text-sm text-on-dark-muted">في عهدتك الآن</span>
+              <span aria-hidden className="block h-12 w-56 bg-hero-raised" />
+            </section>
+          ) : held.length ? (
+            <>
+              <section aria-label="ما في عهدتك" className="mt-6 flex animate-rise flex-col gap-1">
+                <span className="text-sm text-on-dark-muted">في عهدتك الآن</span>
+                <BigAmount value={sum(held)} className="text-4xl max-[360px]:text-3xl" unitClassName="text-on-dark-muted opacity-100" />
+                <span className="mt-1 flex flex-wrap gap-x-4 text-sm text-white">
+                  <span>{chequeWord(held.length)}</span>
+                  {late ? <span className="flex items-center gap-2"><span aria-hidden className="size-2 bg-brand" />{late === 1 ? 'واحد' : <Num>{late}</Num>} تجاوز 14 يوماً</span> : null}
+                  {near ? <span className="flex items-center gap-2"><span aria-hidden className="size-2 bg-warning" />{near === 1 ? 'واحد يقترب' : <><Num>{near}</Num> تقترب</>} من 14 يوماً</span> : null}
+                </span>
+              </section>
+              <TodayDone data={data} isAdmin={isAdmin} />
+              <div className="mt-5 animate-rise [animation-delay:80ms]"><ChequeStack c={held[0]} more={held.length - 1} /></div>
+            </>
+          ) : (
+            <>
+              <a href="#cheques/new" className="cut-md mt-6 flex min-h-[72px] animate-rise items-center gap-3 bg-hero-raised px-4 py-3 text-white no-underline active:bg-press-on-dark">
+                <span aria-hidden className="cut-sm flex size-11 flex-none items-center justify-center bg-brand"><ScanLine className="size-5.5" strokeWidth={1.8} /></span>
+                <span className="flex min-w-0 flex-1 flex-col leading-snug">
+                  <span className="text-base font-bold">لا شيك في عهدتك الآن</span>
+                  <span className="text-sm text-on-dark-muted">صوّر الشيك الذي تستلمه، فيدخل عهدتك</span>
+                </span>
+                <ChevronLeft aria-hidden className="size-5 flex-none text-on-dark-muted" />
+              </a>
+              <TodayDone data={data} isAdmin={isAdmin} />
+            </>
+          )}
         </div>
       </div>
 
@@ -93,8 +107,31 @@ export function TodayPage({ me, data, links, ack, hasAck }: { me: Me; data: Cheq
         </a>
       </div>
 
-      <NeedsYou data={data} ack={hasAck ? ack : null} isAdmin={me.user.role === 'admin'} alerts={alerts} />
+      <NeedsYou data={data} ack={hasAck ? ack : null} isAdmin={isAdmin} alerts={alerts} />
     </>
+  );
+}
+
+// عمل اليوم (6/12/2026، بطلب ZEKRI): ما استُلم اليوم (تاريخ الاستلام) وما أُودع اليوم (تاريخ الإيداع في زوهو، فيشمل
+// ما أودعته دالة رسائل البنك). للمدير كل الشيكات، وللمندوب شيكاته (عهدته أو عملاؤه). قراءة فقط من قائمة الشيكات
+function TodayDone({ data, isAdmin }: { data: ChequesData; isAdmin: boolean }) {
+  const today = todayIso();
+  const mine = data.all.filter((c) => !c.transfer && (isAdmin || c.own));
+  const got = mine.filter((c) => (c.date || '').slice(0, 10) === today);
+  const dep = mine.filter((c) => (c.deposit_date || '').slice(0, 10) === today);
+  const cell = (label: string, list: Cheque[]) => (
+    <div className="flex min-w-0 flex-col">
+      <dt className="text-sm text-on-dark-muted">{label}</dt>
+      <dd className="m-0 truncate text-base font-semibold text-white">
+        {list.length ? <>{chequeWord(list.length)} <span className="text-sm font-normal text-on-dark-muted">· <Amount value={sum(list)} /></span></> : 'لا شيء بعد'}
+      </dd>
+    </div>
+  );
+  return (
+    <dl aria-label="عمل اليوم" className="m-0 mt-4 grid animate-rise grid-cols-2 gap-3 border-t border-line-on-dark pt-3 [animation-delay:40ms]">
+      {cell('استُلم اليوم', got)}
+      {cell('أُودع اليوم', dep)}
+    </dl>
   );
 }
 
@@ -128,7 +165,7 @@ function ChequeStack({ c, more }: { c: Cheque; more: number }) {
 
 type Need = { key: string; href: string; node: React.ReactNode };
 
-// «يحتاجك الآن»: بطاقات في شبكة من عمودين، أعجلها أولاً. لا تمرير أفقي
+// «يحتاجك الآن»: بطاقات في شبكة من عمودين، أعجلها أولاً. لا تمرير أفقي. اسم العميل في سطرين على الأكثر
 function NeedsYou({ data, ack, isAdmin, alerts }: { data: ChequesData | null; ack: AckStatus | null; isAdmin: boolean; alerts: number }) {
   if (!data) return null;
   const needs: Need[] = [];
@@ -174,8 +211,8 @@ function NeedsYou({ data, ack, isAdmin, alerts }: { data: ChequesData | null; ac
     const urgent = c.days > URGENT_DAYS;
     needs.push({ key: 'late-' + c.id, href: detailHash(c.id), node: (
       <>
-        <span className="flex items-center justify-between gap-2">
-          <Ltr className="min-w-0 truncate text-sm text-muted">{c.customer}</Ltr>
+        <span className="flex items-start justify-between gap-2">
+          <Ltr className="line-clamp-2 min-w-0 text-sm text-muted [overflow-wrap:anywhere]">{c.customer}</Ltr>
           <span className={cn('flex-none px-2 text-sm font-semibold', urgent ? 'bg-brand-tint text-danger' : 'bg-warning-tint text-warning')}>{urgent ? 'عاجل' : 'متأخر'}</span>
         </span>
         <span className="mt-2 text-base font-bold">شيك معك منذ {daysCount(c.days)}</span>
@@ -191,8 +228,8 @@ function NeedsYou({ data, ack, isAdmin, alerts }: { data: ChequesData | null; ac
   for (const c of rejected) {
     needs.push({ key: 'rej-' + c.id, href: detailHash(c.id), node: (
       <>
-        <span className="flex items-center justify-between gap-2">
-          <Ltr className="min-w-0 truncate text-sm text-muted">{c.customer}</Ltr>
+        <span className="flex items-start justify-between gap-2">
+          <Ltr className="line-clamp-2 min-w-0 text-sm text-muted [overflow-wrap:anywhere]">{c.customer}</Ltr>
           <span className="flex-none bg-brand-tint px-2 text-sm font-semibold text-danger">مرفوض</span>
         </span>
         <span className="mt-2 text-base font-bold">شيك رفضه البنك</span>
@@ -210,8 +247,9 @@ function NeedsYou({ data, ack, isAdmin, alerts }: { data: ChequesData | null; ac
       </div>
       {needs.length ? (
         <ul className="m-0 mt-2 grid list-none grid-cols-2 gap-3 p-0">
-          {needs.map((n) => (
-            <li key={n.key} className="flex">
+          {/* البطاقة الأخيرة وحدها في صفها تأخذ العرض كاملاً، فلا يبقى نصف الصف فارغاً */}
+          {needs.map((n, i) => (
+            <li key={n.key} className={cn('flex', needs.length % 2 === 1 && i === needs.length - 1 && 'col-span-2')}>
               <a href={n.href} className="cut flex min-h-[132px] w-full flex-col bg-surface p-3 text-foreground no-underline active:bg-surface-alt">{n.node}</a>
             </li>
           ))}

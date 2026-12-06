@@ -12,8 +12,9 @@ export type Party = { id: string; name: string };
 export type Suggest = { name: string; list: Party[] };
 
 // بحث واختيار جهة اتصال: عميل أو مورد. البحث في الخادم يستبعد النوع الآخر.
-export function PartyPicker({ kind, value, onChange, autoFocus, suggest }: {
-  kind: 'customer' | 'vendor'; value: Party | null; onChange: (p: Party | null) => void; autoFocus?: boolean; suggest?: Suggest | null;
+// underline: حقل بخط سفلي كالمبلغ والرقم، في نماذج التسجيل الثلاثة (6/12/2026)
+export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underline }: {
+  kind: 'customer' | 'vendor'; value: Party | null; onChange: (p: Party | null) => void; autoFocus?: boolean; suggest?: Suggest | null; underline?: boolean;
 }) {
   const isVendor = kind === 'vendor';
   const [q, setQ] = useState('');
@@ -50,7 +51,8 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest }: {
     <div>
       <Input ref={input} type="search" autoComplete="off" enterKeyHint="search" autoFocus={autoFocus}
         placeholder={isVendor ? 'اكتب جزءاً من اسم المورد' : 'اكتب جزءاً من اسم العميل'}
-        value={q} onChange={(e) => setQ(e.target.value)} />
+        value={q} onChange={(e) => setQ(e.target.value)}
+        className={underline ? 'min-h-12 border-0 border-b-2 border-foreground bg-transparent px-0 text-base focus:border-foreground' : undefined} />
       {error ? <p className="mt-1 text-base text-danger">{error}</p> : null}
       {!list && suggest ? (
         <div className="mt-2">

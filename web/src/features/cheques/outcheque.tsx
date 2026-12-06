@@ -84,7 +84,7 @@ export function OutChequeForm({ shell, opts, onDone }: { shell: Shell; opts: Opt
         <BigInput label="رقم الشيك" inputMode="numeric" maxLength={7} placeholder="0000000" value={number} onChange={(e) => setNumber(e.target.value)} className="text-xl tracking-[0.12em]" />
       </div>
 
-      <div><span className="mb-2 block text-sm font-bold">المورد</span><PartyPicker kind="vendor" value={vendor} onChange={setVendor} suggest={suggest} /></div>
+      <div><span className="block text-sm text-muted">المورد</span><PartyPicker kind="vendor" value={vendor} onChange={setVendor} suggest={suggest} underline /></div>
 
       <DateField label="تاريخ تسليم الشيك" value={date} max={today} onChange={setDate} hint="تاريخ الدفعة في زوهو." />
 

@@ -123,7 +123,7 @@ export function TransferForm({ shell, opts, customer, setCustomer, location, set
         <BigInput label="المرجع (اختياري)" maxLength={50} placeholder="من الإشعار" value={reference} onChange={(e) => setReference(e.target.value)} className="text-lg" />
       </div>
 
-      <div><span className="mb-2 block text-sm font-bold">العميل</span><PartyPicker kind="customer" value={customer} onChange={setCustomer} /></div>
+      <div><span className="block text-sm text-muted">العميل</span><PartyPicker kind="customer" value={customer} onChange={setCustomer} underline /></div>
 
       <DateField label="تاريخ التحويل" value={date} max={today} onChange={setDate} hint="يوم وصول المبلغ إلى البنك، وهو تاريخ الدفعة في زوهو." />
 

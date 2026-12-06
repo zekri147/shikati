@@ -26,6 +26,9 @@ export const buttonVariants = cva(
   },
 );
 
+// الرئيسي غير المسموح بعد (6/12/2026): رمادي مملوء بنص واضح، لا أحمر باهت يبدو عطلاً. يصير أحمر حين يُسمح
+const BLOCKED_PRIMARY = 'bg-chip-off text-muted hover:bg-chip-off active:bg-line-strong';
+
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   // الزر غير المسموح: باهت، ولمسه يشرح السبب بدل أن يكون معطّلاً بلا تفسير
@@ -40,7 +43,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         type={asChild ? undefined : type || 'button'}
         aria-disabled={blocked || undefined}
-        className={cn(buttonVariants({ variant, size }), blocked && 'opacity-60', className)}
+        className={cn(buttonVariants({ variant, size }), blocked && (variant === 'primary' ? BLOCKED_PRIMARY : 'opacity-60'), className)}
         {...props}
       />
     );
