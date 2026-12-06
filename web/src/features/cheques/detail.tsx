@@ -1,7 +1,7 @@
 // صفحة تفاصيل الشيك: كل ما في زوهو عن الشيك دون فتح زوهو. وفي أسفلها شريط العمليات:
 // العمل الأنسب لحالة الشيك، ثم «تعديل»، ثم «المزيد» (التراجع ببطاقة تأكيد).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, Image as ImageIcon, MoreHorizontal } from 'lucide-react';
+import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdown';
@@ -54,7 +54,6 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
   const [undoOpen, setUndoOpen] = useState(false);
   const [deletingTransfer, setDeletingTransfer] = useState(false);
   const endorseRef = useRef<HTMLElement>(null);
-  const imageRef = useRef<HTMLElement>(null);
 
   const reload = useCallback(async () => {
     setEditing(false);
@@ -138,10 +137,8 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
             </MenuContent>
           </Menu>
         ) : undefined} />
-        <ChequeFace c={d} onImage={d.has_image ? () => {
-          imageRef.current?.scrollIntoView({ block: 'center' });
-          imageRef.current?.querySelector('button')?.focus({ preventScroll: true });
-        } : undefined} />
+        {/* زر «الصورة» حُذف (6/12/2026): الصورة نفسها تحت البطاقة مباشرة */}
+        <ChequeFace c={d} />
       </Slab>
       <div className="mt-4 flex flex-col gap-3" aria-live="polite">
         {editing && d.edit ? <EditPanel d={d} onSaved={reload} onCancel={() => setEditing(false)} /> : null}
@@ -153,7 +150,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
 
         {/* الصورة أولاً وكبيرة: هي الدليل الذي يطابقه الموظف مع الشيك في يده. تُكبَّر باللمس */}
         {d.has_image ? (
-          <figure ref={imageRef} className="m-0">
+          <figure className="m-0">
             <ChequeImage id={d.id} hasImage v={d.edit ? d.edit.version : ''} size="big" />
             <figcaption className="mt-1 text-sm text-muted">اضغط الصورة لتكبيرها{d.captured_at ? <> · صُوّرت <Num>{d.captured_at}</Num></> : null}</figcaption>
           </figure>
@@ -209,16 +206,15 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
           ) : <p className="text-sm text-muted">الدفعة غير موزّعة على أي فاتورة.</p>}
         </Block>
 
-        {tr ? null : <Block title="الإيداع في البنك">
-          {d.deposits.length ? (
-            <ul className="m-0 list-none p-0">
-              {d.deposits.map((x: any, i: number) => (
-                <li key={i} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line py-2 text-base last:border-b-0">
-                  <span className="font-semibold">{x.account || 'حساب غير معروف'}</span>{x.date ? <Num>{fmtDate(x.date)}</Num> : null}
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-sm text-muted">لم يُودَع هذا الشيك بعد.</p>}
+        {/* قسم الإيداع لما أُودع فقط: «لم يُودَع بعد» يظهر في مسار الشيك (6/12/2026) */}
+        {tr || !d.deposits.length ? null : <Block title="الإيداع في البنك">
+          <ul className="m-0 list-none p-0">
+            {d.deposits.map((x: any, i: number) => (
+              <li key={i} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line py-2 text-base last:border-b-0">
+                <span className="font-semibold">{x.account || 'حساب غير معروف'}</span>{x.date ? <Num>{fmtDate(x.date)}</Num> : null}
+              </li>
+            ))}
+          </ul>
         </Block>}
 
         <Block title="سجل العمليات">
@@ -280,18 +276,11 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
 }
 
 // بطاقة الشيك الحمراء في رأس الصفحة: الوجهة والموقع والحالة، والعميل، والمبلغ كبيراً، ثم الرقم وتاريخ الاستلام
-function ChequeFace({ c, onImage }: { c: { customer: string; amount: number; cheque_number?: string; status?: string; destination?: string | null; location?: string; date?: string; transfer?: string | null }; onImage?: () => void }) {
+function ChequeFace({ c }: { c: { customer: string; amount: number; cheque_number?: string; status?: string; destination?: string | null; location?: string; date?: string; transfer?: string | null } }) {
   const where = [c.transfer ? 'تحويل بنكي' : c.destination ? DEST_LABELS[c.destination] || c.destination : 'الوجهة غير محددة', c.location].filter(Boolean).join(' · ');
   return (
     <div className="cut mt-5 flex min-h-[176px] animate-rise flex-col bg-brand px-5 pb-3 pt-4 text-white">
-      <div className="flex items-start justify-between gap-3 text-sm">
-        <span className="min-w-0">{where}{c.status ? <> · <span className="font-semibold">{c.status}</span></> : null}</span>
-        {onImage ? (
-          <button type="button" onClick={onImage} className="-mt-1 flex min-h-8 flex-none items-center gap-1 bg-brand-pressed px-2 text-sm text-white active:bg-ink-black">
-            <ImageIcon aria-hidden className="size-4" />الصورة
-          </button>
-        ) : null}
-      </div>
+      <div className="text-sm">{where}{c.status ? <> · <span className="font-semibold">{c.status}</span></> : null}</div>
       <h1 className="m-0 mt-2 text-base font-semibold leading-snug [overflow-wrap:anywhere]" style={sharedStyle(true, 'cust')}>{c.customer}</h1>
       <BigAmount value={c.amount} className="text-right text-4xl max-[360px]:text-3xl" unitClassName="opacity-100" style={sharedStyle(true, 'amt')} />
       <div className="mt-auto flex justify-between gap-3 border-t border-dashed border-line-on-dark pt-2 text-sm">

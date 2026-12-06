@@ -12,7 +12,6 @@ import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { Fold } from '@/components/ui/collapsible';
 import { FilterButton, ListTools } from '@/components/search';
 import { AnimatedAmount, Amount, Ltr, Num } from '@/components/ltr';
-import { Segmented } from '@/components/ui/segmented';
 import { Ring } from '@/features/cheques/today';
 import { PullToRefresh } from '@/components/pull';
 import { Empty, ErrorBox, FormError, Note, RefreshButton, ScreenHead, SkeletonList, Slab, SlabBack, SlabTop } from '@/components/shell';
@@ -199,9 +198,15 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      {/* ميداني 2.0: العنوان، ثم لوح أسود فيه حلقة تحصيل الدورة ومجموع الديون */}
-      <ScreenHead title={title} end={<RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />} />
-      <section className="cut mt-3 flex items-center gap-4 bg-hero px-4 py-4 text-white">
+      {/* ميداني 2.0: العنوان، ثم سطر الحالة بزر التحديث كباقي القوائم (6/12/2026)، ثم لوح أسود فيه حلقة تحصيل الدورة ومجموع الديون */}
+      <ScreenHead title={title} />
+      <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
+        <div className="min-w-0 text-sm text-muted" aria-live="polite">
+          {list.length ? <><span className="font-semibold text-foreground">{customersWord(list.length)}</span>{old.length ? <> · <Num>{String(old.length)}</Num> تجاوز 90 يوماً</> : null}</> : 'لا رصيد مفتوح'}
+        </div>
+        <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
+      </div>
+      <section className="cut mt-2 flex items-center gap-4 bg-hero px-4 py-4 text-white">
         {cyc ? <Ring pct={cyc.got / cyc.snap} label={cyc.pct + '%'} size={64} onDark /> : null}
         <div className="min-w-0 flex-1">
           <div className="text-sm text-on-dark-muted">{who ? `مجموع ديون ${who}` : <>مجموع ديون عملاء <Ltr>{rep}</Ltr></>}</div>
@@ -215,15 +220,8 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
 
       <AckBlock data={data} list={list} rep={rep} cat={cat} setCat={(v) => { setCat(v); setLimit(PAGE); }} onOpen={() => setSheet('ack')} />
 
-      {/* شريط الأدوات الموحّد: المندوب (للمدير) والفئة في لوحتين سفليتين، ثم العدسة */}
-      {/* تصفية سريعة: الكل، والقديم، وما ينتظر الإقرار. باقي الفئات في زر «الفئة» */}
-      <Segmented label="تصفية العملاء" className="mt-3" value={(['', 'old', 'ack'].includes(cat) ? cat : 'x') as string}
-        onChange={(v) => { setCat(v); setLimit(PAGE); }}
-        options={[
-          { value: '', label: <>الكل <Num>{String(list.length)}</Num></> },
-          { value: 'old', label: <><Ltr>+90</Ltr> يوماً <Num>{String(old.length)}</Num></> },
-          ...(list.some(waiting) ? [{ value: 'ack', label: <>إقرار ناقص <Num>{String(list.filter(waiting).length)}</Num></> }] : []),
-        ]} />
+      {/* شريط الأدوات الموحّد في صف واحد (6/12/2026): المندوب (للمدير) والفئة في لوحتين سفليتين، ثم العدسة.
+          «أكثر من 90 يوماً» و«بانتظار الإقرار» في لوحة الفئة بأعدادها */}
       <ListTools className="mt-3" placeholder="بحث باسم العميل أو رقم الفاتورة" onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
         {data.is_admin ? <FilterButton className="rep-btn" label="اختيار المندوب" value={repLabel} active={!!rep} onClick={() => setSheet('rep')} /> : null}
         <FilterButton className="cat-btn" label="الفئة حسب التأخر" value={catLabel} active={!!cat} onClick={() => setSheet('cat')} />

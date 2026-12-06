@@ -180,7 +180,7 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
         <BigInput label="رقم الشيك" inputMode="numeric" maxLength={7} placeholder="0000000" value={number} onChange={(e) => setNumber(e.target.value)} className="text-xl tracking-[0.12em]" />
       </div>
 
-      <div><span className="mb-2 block text-sm font-bold">العميل</span><PartyPicker kind="customer" value={customer} onChange={setCustomer} suggest={suggest} /></div>
+      <div><span className="block text-sm text-muted">العميل</span><PartyPicker kind="customer" value={customer} onChange={setCustomer} suggest={suggest} underline /></div>
 
       <DateField label="متى استلمته؟" value={date} max={today} onChange={setDate} hint="لا يُقبل إيداع الشيك قبل هذا التاريخ." />
 
