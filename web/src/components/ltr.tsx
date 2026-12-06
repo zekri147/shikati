@@ -41,7 +41,7 @@ export function AnimatedAmount({ value, className }: { value: number; className?
 export function BigAmount({ value, className, unitClassName, style }: { value: number; className?: string; unitClassName?: string; style?: React.CSSProperties }) {
   const n = fmtAmount(value).replace(/ DA$/, '');
   return (
-    <bdi dir="ltr" style={style} className={cn('ltr num block font-display font-semibold tracking-tight', className)}>
+    <bdi dir="ltr" style={style} className={cn('ltr num block font-display font-semibold tracking-tight max-[300px]:text-2xl', className)}>
       {n}<span className={cn('ms-2 text-lg font-semibold opacity-70', unitClassName)}>DA</span>
     </bdi>
   );

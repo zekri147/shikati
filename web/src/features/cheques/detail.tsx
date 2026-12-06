@@ -291,12 +291,18 @@ function ChequeFace({ c }: { c: { customer: string; amount: number; cheque_numbe
   );
 }
 
+// التواريخ داخل النص («بتاريخ 2026-12-03») بصيغة التطبيق يوم/شهر/سنة، معزولة حتى لا ينقلب ترتيبها
+function withDates(text: string): React.ReactNode {
+  const parts = text.split(/(\d{4}-\d{2}-\d{2})/);
+  return parts.length === 1 ? text : parts.map((x, i) => (i % 2 ? <Num key={i}>{fmtDate(x)}</Num> : x));
+}
+
 // سطر من سجل الدفعة في زوهو: «2026-11-01 — نص». التاريخ يُعرض يوم/شهر/سنة في سطر صغير فوق النص
 function LogLine({ line }: { line: string }) {
   const m = line.match(/^(\d{4}-\d{2}-\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2})?)?\s*[—–-]\s*(.*)$/);
   return (
     <li className="border-b border-line py-2 text-base last:border-b-0 [overflow-wrap:anywhere]">
-      {m ? <><Num className="block text-sm text-muted">{fmtDate(m[1])}</Num><span>{m[2]}</span></> : line}
+      {m ? <><Num className="block text-sm text-muted">{fmtDate(m[1])}</Num><span>{withDates(m[2])}</span></> : withDates(line)}
     </li>
   );
 }

@@ -38,7 +38,7 @@ export function KindSwitch<T extends string>({ value, onChange, options }: { val
     <div role="radiogroup" aria-label="نوع التسجيل" className="flex gap-1 bg-hero-raised p-1">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}
-          className={cn('min-h-10 flex-1 px-2 text-sm', o.value === value ? 'bg-white font-bold text-ink-black' : 'text-white active:bg-press-on-dark')}>
+          className={cn('min-h-11 flex-1 px-2 text-sm', o.value === value ? 'bg-white font-bold text-ink-black' : 'text-white active:bg-press-on-dark')}>
           {o.label}
         </button>
       ))}
@@ -90,9 +90,10 @@ export function ShotArea({ image, reading, readNote, onFile, what = 'الشيك'
 // صف بتسمية جانبية قصيرة: «الوجهة» و«الموقع» و«البنك»
 export function SideRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-3">
+    // الشاشة الضيقة (تكبير الخط): تنزل الأزرار تحت التسمية بدل أن تخرج عن الشاشة
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span className="w-14 flex-none text-sm font-bold">{label}</span>
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-[min(13.75rem,100%)] flex-1 [&>*]:flex-wrap">{children}</div>
     </div>
   );
 }

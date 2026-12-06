@@ -83,7 +83,8 @@ export function AppNav({ hash, modules, locked, left }: { hash: string; modules:
             <a key={id} href={href} data-view={id} aria-current={on ? 'page' : undefined} aria-label={on ? undefined : label}
               className={cn('tab flex h-12 min-w-0 items-center justify-center gap-2 text-base font-bold no-underline transition-colors duration-150',
                 on ? 'cut-sm bg-white text-ink-black' : 'text-on-dark-muted active:bg-press-on-dark')}>
-              <Icon aria-hidden className="size-5.5 flex-none" strokeWidth={on ? 2 : 1.7} />
+              {/* الشاشة الضيقة (تكبير الخط 150%): اسم الشاشة الحالية وحده، حتى لا يُقصّ */}
+              <Icon aria-hidden className={cn('size-5.5 flex-none', on && 'max-[340px]:hidden')} strokeWidth={on ? 2 : 1.7} />
               {on ? <span className="truncate">{label}</span> : null}
             </a>
           );
