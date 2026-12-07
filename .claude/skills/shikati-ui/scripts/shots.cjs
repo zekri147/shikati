@@ -37,6 +37,13 @@ const SCREENS = [
     await p.locator('.status-btn').click();
     await p.locator('.sheet-opt', { hasText: 'في الحوزة' }).click();
   }, full: false },
+  // الشيك المظهّر باسم المورد على بطاقته، والشيكات الصادرة لموردين (7/12/2026)
+  { name: 'all-endorsed', path: '/#cheques/all', act: async (p) => {
+    await p.locator('.status-btn').click();
+    await p.locator('.sheet-opt', { hasText: 'مظهّر' }).click();
+  }, full: false },
+  { name: 'out', path: '/#cheques/out' },
+  { name: 'out-sheet', path: '/#cheques/out', act: async (p) => { await p.locator('.kind-btn').click(); }, full: false },
   { name: 'alerts', path: '/#cheques/alerts' },
   { name: 'register', path: '/#cheques/new' },
   // التحويل البنكي وشيك المورد بشكل التسجيل نفسه (3/12/2026)

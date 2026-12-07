@@ -40,7 +40,7 @@ export function AppNav({ hash, modules, locked, left }: { hash: string; modules:
   const detail = /\/c\//.test(h) || h.startsWith('coll/ack') || h === 'cheques/new';
   const strip = locked && !detail;
   const shown = (tabs.length > 1 || strip) && !detail;
-  const current = h.startsWith('coll') ? 'coll' : h === 'cheques/all' ? 'all' : h === 'cheques/today' ? 'today'
+  const current = h.startsWith('coll') ? 'coll' : h === 'cheques/all' || h === 'cheques/out' ? 'all' : h === 'cheques/today' ? 'today'
     : h === 'cheques/alerts' ? '' : h.startsWith('cheques') ? 'deposit' : modules[0] === 'coll' ? 'coll' : 'today';
   const height = strip ? STRIP_H : NAV_H;
   useFixedBottom(height, shown);

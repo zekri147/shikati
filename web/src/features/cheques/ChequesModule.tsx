@@ -1,5 +1,5 @@
 // قسم «الشيكات»: ثلاث شاشات (الإيداع، كل الشيكات، التنبيهات)، والتسجيل، وصفحة تفاصيل لكل شيك.
-// العنوان بعد # يحدد الشاشة: #cheques و#cheques/all و#cheques/alerts و#cheques/new و#cheques/c/<معرّف الدفعة>
+// العنوان بعد # يحدد الشاشة: #cheques و#cheques/all و#cheques/out (الصادرة، outlist.tsx) و#cheques/alerts و#cheques/new و#cheques/c/<معرّف الدفعة>
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FilterButton, ListTools } from '@/components/search';
 import { Button } from '@/components/ui/button';
@@ -20,8 +20,9 @@ import { readCache, writeCache } from '@/lib/cache';
 import { ackLeft, loadAckStatus, useAckStatus } from '@/lib/ack';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
-import { chequeWord, fmtAmount, fmtDate, isoAddDays, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
-import { CardList, ChequeCard, ChequeSection, SectionHead, URGENT_DAYS } from './ui';
+import { chequeWord, fmtAmount, fmtDate, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
+import { CardList, ChequeCard, ChequeSection, SectionHead, URGENT_DAYS, weekGroups } from './ui';
+import { InOutSwitch, OutPage } from './outlist';
 import { Fold } from '@/components/ui/collapsible';
 import { DetailPage } from './detail';
 import { RegisterPage } from './register';
@@ -77,31 +78,17 @@ const TIERS: { id: Tier; title: string; tone: 'alert' | 'warn' | 'info' }[] = [
   { id: 'info', title: 'للعلم', tone: 'info' },
 ];
 
-type View = 'today' | 'deposit' | 'all' | 'alerts' | 'new' | 'detail';
+type View = 'today' | 'deposit' | 'all' | 'out' | 'alerts' | 'new' | 'detail';
 function parseRoute(hash: string): { view: View; id?: string } {
   const h = decodeURIComponent(hash.replace(/^#/, ''));
   const m = h.match(/^cheques\/c\/(\d{10,25})$/);
   if (m) return { view: 'detail', id: m[1] };
   if (h === 'cheques/today') return { view: 'today' };
   if (h === 'cheques/all') return { view: 'all' };
+  if (h === 'cheques/out') return { view: 'out' };
   if (h === 'cheques/alerts') return { view: 'alerts' };
   if (h === 'cheques/new') return { view: 'new' };
   return { view: 'deposit' };
-}
-
-// فواصل زمنية في «كل الشيكات» بتاريخ الاستلام (القائمة مرتبة من الأحدث). الأسبوع يبدأ السبت
-function weekGroups(items: Cheque[]): { title: string; items: Cheque[] }[] {
-  const today = todayIso();
-  const [y, m, d] = today.split('-').map(Number);
-  const sinceSat = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 1) % 7;
-  const thisWeek = isoAddDays(today, -sinceSat);
-  const lastWeek = isoAddDays(thisWeek, -7);
-  const groups = [{ title: 'هذا الأسبوع', items: [] as Cheque[] }, { title: 'الأسبوع الماضي', items: [] as Cheque[] }, { title: 'أقدم', items: [] as Cheque[] }];
-  for (const c of items) {
-    const day = String(c.date || '').slice(0, 10);
-    groups[day >= thisWeek ? 0 : day >= lastWeek ? 1 : 2].items.push(c);
-  }
-  return groups.filter((g) => g.items.length);
 }
 
 const byStatus = (c: Cheque, s: string) => !s || (s === 'other' ? !MAIN_STATUSES.includes(c.status) : c.status === s);
@@ -230,7 +217,7 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
 
   const matches = (c: Cheque) =>
     (!loc || c.location === loc) &&
-    (!q || norm(c.customer).includes(q) || norm(c.cheque_number).includes(q) || norm(c.invoices).includes(q) || norm(c.number) === q);
+    (!q || norm(c.customer).includes(q) || norm(c.cheque_number).includes(q) || norm(c.invoices).includes(q) || norm(c.number) === q || norm(c.vendor).includes(q));
   const pick = (items: Cheque[]) => items.filter(matches);
 
   // عدد التنبيهات في التبويب: الشيكات لا الأسباب، ودون التنبيهات الهادئة
@@ -458,7 +445,7 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
     const items = data.all.filter((c) => !c.transfer && byStatus(c, status) && matches(c));
     const shown = items.slice(0, limit);
     const more = items.length - shown.length;
-    summary = <ScreenHead title="الشيكات" />;
+    summary = <><ScreenHead title="الشيكات" />{data.can_out ? <InOutSwitch current="in" /> : null}</>;
     statusText = items.length ? <><span className="font-semibold text-foreground">{chequeWord(items.length)}</span> · <Amount value={sum(items)} /></> : 'لا نتائج';
     body = (
       <>
@@ -591,6 +578,11 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
           </ListTools>
           {error && !data ? <ErrorBox>{error}</ErrorBox> : !data ? <SkeletonList rows={route.view === 'deposit' ? 5 : 8} /> : <div aria-live="polite">{body}</div>}
         </>
+      ) : route.view === 'out' ? (
+        // الصادرة لمن لا يحق له: تعود إلى كل الشيكات بعد وصول البيانات (الخادم يرفضها أيضاً)
+        data && !data.can_out ? <><ScreenHead title="الشيكات" /><div className="mt-4"><Empty>قائمة الشيكات الصادرة للمدير ولمن أذن له بدفعات الموردين.</Empty></div>
+          <Button asChild className="mt-4 w-full"><a href="#cheques/all">إلى كل الشيكات</a></Button></>
+          : <OutPage me={me} loc={loc} locOptions={LOCATIONS} onLoc={(v) => { setLoc(v); saveKey(LOC_KEY, v); }} />
       ) : route.view === 'detail' && route.id ? (
         <DetailPage id={route.id} isAdmin={isAdmin} preview={data?.all.find((c) => c.id === route.id)}
           // «أودِع هذا الشيك» في صفحته: لشيك في الحوزة لبنك AGB، دون قفل، وبعد وصول البيانات الجديدة

@@ -66,6 +66,8 @@
 | `src/modules/register.ts` | تسجيل شيك جديد، كتابة في زوهو |
 | `src/modules/endorse.ts` | التظهير لمورد ودفعة المورد، كتابة في زوهو |
 | `src/modules/outcheque.ts` | شيك الشركة الصادر لمورد، للمدير، كتابة في زوهو |
+| `src/modules/outgoing.ts` | الشيكات الصادرة لموردين واسم المورد على الشيك المظهّر، قراءة فقط |
+| `web/src/features/cheques/outlist.tsx` | قائمة «صادرة» في شاشة الشيكات وتبديل «واردة أو صادرة» |
 | `web/src/features/cheques/outcheque.tsx` | نموذج «شيك منّا لمورد» في شاشة التسجيل وبطاقة تأكيده |
 | `src/modules/transfer.ts` | التحويل البنكي من عميل وحذفه، كتابة في زوهو |
 | `web/src/features/cheques/transfer.tsx` | نموذج «تحويل بنكي» في شاشة التسجيل، و«تحويلات سجّلتها» والحذف |

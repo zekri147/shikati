@@ -8,7 +8,7 @@ import { handleChequeImage, handleImageRotation } from './image';
 import { handleChequeDetail } from './detail';
 import { canRegister, handleOrient, handlePreview, handleRead, handleRegister, registerOptions, searchCustomers } from './register';
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DEST, STATUS, todayAlgiers } from './constants';
-import { handleBillsPreview, handleEndorse, searchVendors } from './endorse';
+import { canEndorse, handleBillsPreview, handleEndorse, searchVendors } from './endorse';
 import { handleOutCheque, handleOutPreview } from './outcheque';
 import { handleUndo } from './undo';
 import { handleTransfer, handleTransferUndo, listTransfers, TRANSFER_BANKS } from './transfer';
@@ -19,6 +19,7 @@ import { COLLECT_LATE_DAYS, fieldDate, fillDepositDates } from './depositdate';
 import { customerOwners, normRep } from './collect';
 import { requireAckDone } from './debtack';
 import { bankSeen } from './bankmail';
+import { appEndorsements, handleOutList, matchEndorsed, vendorCheques } from './outgoing';
 
 export { ACCOUNT_CHEQUES_IN_HAND, DEST, STATUS, todayAlgiers };
 
@@ -50,6 +51,8 @@ interface ZohoPayment {
   cf_51a7f5?: string;
   cf_46404d?: string;
   cf_46404d_unformatted?: string;
+  // معرّف سجل الشيك الوارد (Factures Chèques): يربط الشيك المظهّر بدفعة المورد (cf_c3f811 فيها)
+  cf_a1dfce_unformatted?: string;
   check_details?: { check_number?: string };
   // بنك التحويل في الحوزة، من جدول التحويلات (لا من زوهو)
   transfer_bank?: string;
@@ -93,6 +96,9 @@ export interface Cheque {
   transfer?: string;
   // للمدير: تاريخ إشعار بنك AGB الذي ذكره ولم يُحصَّل به آلياً (تحويل مقترح، أو شيك يحتاج مراجعة)
   bank_seen?: string;
+  // الشيك المظهّر: اسم المورد الذي سُلّم له، ومعرّف دفعة المورد إن عُرفت (منذ 7/12/2026، بطلب ZEKRI)
+  vendor?: string;
+  vp?: string;
 }
 
 interface Section {
@@ -290,13 +296,35 @@ export function buildView(payments: ZohoPayment[], today: string, transfers: Zoh
   };
 }
 
+// اسم المورد على الشيك المظهّر: من دفعة المورد في زوهو، وإلا من تظهير التطبيق.
+// تعذّر قراءة دفعات الموردين لا يوقف قسم الشيكات: تبقى البطاقات دون اسم المورد
+async function fillVendors(env: Env, all: Cheque[], payments: ZohoPayment[]): Promise<void> {
+  const endorsed = all.filter((c) => c.status === STATUS.ENDORSED);
+  if (!endorsed.length) return;
+  const links = new Map(payments.map((p) => [p.payment_id, String(p.cf_a1dfce_unformatted || '').trim()]));
+  try {
+    const found = matchEndorsed(endorsed.map((c) => ({ id: c.id, amount: c.amount, cheque_number: c.cheque_number, link: links.get(c.id) || undefined })),
+      await vendorCheques(env));
+    for (const c of endorsed) {
+      const o = found.get(c.id);
+      if (o) { c.vendor = o.vendor || undefined; c.vp = o.id; }
+    }
+  } catch (e) {
+    console.error('vendor cheques read failed', e instanceof HttpError ? e.status : e);
+  }
+  const app = await appEndorsements(env);
+  for (const c of endorsed) if (!c.vendor && app.get(c.id)) c.vendor = app.get(c.id);
+}
+
 export async function getView(env: Env, refresh: boolean): Promise<ChequesView> {
   if (!refresh) {
     const cached = await cacheGet(env, CACHE_KEY);
     if (cached) return JSON.parse(cached) as ChequesView;
   }
   const today = todayAlgiers();
-  const view = buildView(await fetchAllChequePayments(env), today, await fetchTransferPayments(env));
+  const payments = await fetchAllChequePayments(env);
+  const view = buildView(payments, today, await fetchTransferPayments(env));
+  await fillVendors(env, view.all, payments);
   // تحصيل متأخر: مودع منذ أكثر من 7 أيام ولم يُحصَّل. لبنك AGB وحده بطلب ZEKRI،
   // لأن تحصيله يُسجَّل آلياً من رسائل البنك، أما الرستمية فلا تتحوّل إلى «محصّل».
   const deposited = view.all.filter((c) => c.status === STATUS.DEPOSITED);
@@ -363,7 +391,7 @@ export const chequesModule: AppModule = {
         }
       }
       const alerts = user.role === 'admin' ? view.alerts : view.alerts.filter((a) => !ADMIN_ONLY.includes(a.kind));
-      return json({ ...view, alerts, role: user.role, can_deposit: canDeposit(env, user), can_register: canRegister(env, user) });
+      return json({ ...view, alerts, role: user.role, can_deposit: canDeposit(env, user), can_register: canRegister(env, user), can_out: canEndorse(user) });
     }
     // قفل الإقرار في الخادم: الإيداع والعهدة (عدا الاستلام والرفض والإلغاء) والتعديل والتراجع، كما في الواجهة
     if (req.method === 'POST' && ['/deposit', '/edit', '/undo'].includes(subpath)) await requireAckDone(env, user);
@@ -388,6 +416,8 @@ export const chequesModule: AppModule = {
       return searchVendors(env, user, new URL(req.url).searchParams.get('q') || '');
     }
     if (req.method === 'POST' && subpath === '/endorse') return handleEndorse(req, env, user);
+    // الشيكات الصادرة لموردين: قراءة فقط، للمدير ولمن أذن له
+    if (req.method === 'GET' && subpath === '/out') return handleOutList(req, env, user, async () => (await getView(env, false)).all);
     if (req.method === 'POST' && subpath === '/undo') return handleUndo(req, env, user);
     if (req.method === 'POST' && subpath === '/edit/preview') return handleEditPreview(req, env, user);
     if (req.method === 'POST' && subpath === '/edit') return handleEdit(req, env, user);
