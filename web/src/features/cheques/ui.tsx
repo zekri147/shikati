@@ -10,7 +10,7 @@ import { Empty, Note } from '@/components/shell';
 import { useBackClose } from '@/lib/back';
 import { cn } from '@/lib/utils';
 import { isShared, markShared, sharedStyle } from '@/lib/motion';
-import { daysCount, daysText, fmtDate, shortDate, sum } from '@/lib/format';
+import { daysCount, daysText, fmtDate, isoAddDays, shortDate, sum, todayIso } from '@/lib/format';
 import type { Cheque, Line } from './types';
 import { custodyShort } from './custody';
 
@@ -21,7 +21,7 @@ export const URGENT_DAYS = 14;
 export const DEST_LABELS: Record<string, string> = { ELONAC: 'بنك AGB', ROSTOMIA: 'بنك الرستمية', 'Autre Fournisseur': 'مورد آخر' };
 const LOCK_LABELS: Record<string, string> = { pending: 'الإيداع قيد التنفيذ', unknown: 'بانتظار التحقق', done: 'سُجّل إيداعه' };
 const STATUS_TONE: Record<string, 'outline' | 'bank' | 'done' | 'dashed' | 'urgent' | 'neutral'> = {
-  'في الحوزة': 'outline', 'مودع في البنك': 'bank', 'محصّل': 'done', 'مظهّر لمورد': 'dashed', 'مرفوض': 'urgent',
+  'في الحوزة': 'outline', 'مودع في البنك': 'bank', 'محصّل': 'done', 'مظهّر لمورد': 'dashed', 'مرفوض': 'urgent', 'مظهّر': 'dashed',
 };
 
 export const detailHash = (id: string) => '#cheques/c/' + encodeURIComponent(id);
@@ -51,6 +51,8 @@ export type CardOpts = {
   leaving?: boolean;
   // أسباب التنبيه تحت البطاقة: سطر لكل سبب، بخط ملوّن على طرفه (alert عاجل، warn متابعة، info للعلم)
   reasons?: { tone: 'alert' | 'warn' | 'info'; text: string }[];
+  // معلومة إضافية في السطر الثاني بعد الموقع، مثل بنك الشيك الصادر أو العميل صاحب الشيك المظهّر
+  meta?: React.ReactNode;
 };
 
 // بطاقة الشيك في سطرين: العميل والمبلغ، ثم الرقم والتاريخ والموقع وشارة واحدة.
@@ -120,6 +122,9 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
               ? <span>إيداع <Num>{shortDate(c.deposit_date)}</Num></span>
               : <Num>{shortDate(c.date)}</Num>}
             {c.location ? <><Dot /><span>{c.location}</span></> : null}
+            {/* الشيك المظهّر: لمن سُلّم (منذ 7/12/2026، بطلب ZEKRI) */}
+            {c.vendor && c.status === 'مظهّر لمورد' ? <><Dot /><span className="[overflow-wrap:anywhere]">للمورد {c.vendor}</span></> : null}
+            {o.meta ? <><Dot /><span className="[overflow-wrap:anywhere]">{o.meta}</span></> : null}
             {custodyShort(c.custody) ? <><Dot /><span className={cn(c.custody?.incoming && 'font-semibold text-warning')}>{custodyShort(c.custody)}</span></> : null}
           </div>
           {(lock || status || age) ? <div className="ms-auto flex flex-none flex-wrap items-center gap-2">{lock}{status}{age}</div> : null}
@@ -142,6 +147,21 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
       ) : null}
     </li>
   );
+}
+
+// فواصل زمنية في القوائم بتاريخ الاستلام أو الإصدار (القائمة مرتبة من الأحدث). الأسبوع يبدأ السبت
+export function weekGroups<T extends { date: string }>(items: T[]): { title: string; items: T[] }[] {
+  const today = todayIso();
+  const [y, m, d] = today.split('-').map(Number);
+  const sinceSat = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 1) % 7;
+  const thisWeek = isoAddDays(today, -sinceSat);
+  const lastWeek = isoAddDays(thisWeek, -7);
+  const groups = [{ title: 'هذا الأسبوع', items: [] as T[] }, { title: 'الأسبوع الماضي', items: [] as T[] }, { title: 'أقدم', items: [] as T[] }];
+  for (const c of items) {
+    const day = String(c.date || '').slice(0, 10);
+    groups[day >= thisWeek ? 0 : day >= lastWeek ? 1 : 2].items.push(c);
+  }
+  return groups.filter((g) => g.items.length);
 }
 
 // قائمة متصلة بفواصل رفيعة بدل بطاقات منفصلة: أهدأ للعين، وتتسع لشيكات أكثر

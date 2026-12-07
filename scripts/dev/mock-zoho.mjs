@@ -40,6 +40,7 @@
 //   «#قطع» ينقطع الرد بعد الإرسال    «#رفض» زوهو يرفض بالرمز 57 (صلاحية ناقصة)    غير ذلك: نجاح
 // ودفعة المورد عند التظهير وشيك الشركة الصادر (POST /vendorpayments) حسب آخر رقم في رقم الشيك:
 //   8 زوهو يرفض دفعة المورد     6 ينقطع الرد بعد الإرسال
+// وقائمة «صادرة» (GET /vendorpayments?filter_by=PaymentMode.Check): شيكان من الشركة (AGB وCPA)، ودفعة المورد القديمة للمظهّر ..29
 // ورصيد البنك (GET /bankaccounts/<id>): AGB فيه 1 297 175.87، وCPA فيه 120 000، والرستمية تفشل قراءته.
 // وخدمة إشعارات وهمية: POST /push/<اسم> يحفظ الإشعار المشفّر، وGET /__push يعرض ما وصل
 // (PUSH_ALLOW_LOCAL=1 في .dev.vars يسمح بهذا العنوان المحلي).
@@ -208,6 +209,22 @@ txns['7418400000077020'] = { date: day(-20), line_items: [{ transaction_id: '741
 vendorPayments['7418400000990029'] = {
   payment_id: '7418400000990029', payment_number: '278', vendor_name: 'BADR', amount: 835400,
   paid_through_account_id: '7418406000009849106', reference_number: 'cheque house fix', cf_n_cheque: '499308',
+  payment_mode: 'Check', date: day(-3), location_name: 'EL EULMA', cf_5d7197: 'سُلّم للمورد', cf_c3f811: 'CHQ-0499308 - EURL HOUSE FIX',
+};
+// شيكات الشركة الصادرة لموردين (قائمة «صادرة»): من AGB ومن CPA، وتحويل لا يظهر فيها
+vendorPayments['7418400000990031'] = {
+  payment_id: '7418400000990031', payment_number: '301', vendor_id: '7418400000100091', vendor_name: 'SARL COMINOX', amount: 345000,
+  paid_through_account_id: '7418406000000261404', reference_number: '7250408', cf_n_cheque: '7250408', payment_mode: 'Check',
+  date: day(-1), location_name: 'ALGER', cf_5d7197: 'سُلّم للمورد', cf_0370c8: 'Bank – AGB',
+};
+vendorPayments['7418400000990032'] = {
+  payment_id: '7418400000990032', payment_number: '302', vendor_id: '7418400000100092', vendor_name: 'SARL ACIER FOURNISSEUR', amount: 811900.59,
+  paid_through_account_id: '7418406000000261410', reference_number: '0120044', cf_n_cheque: '120044', payment_mode: 'Check',
+  date: day(-12), location_name: 'EL EULMA', cf_5d7197: 'سُلّم للمورد', cf_0370c8: 'Bank – CPA',
+};
+vendorPayments['7418400000990033'] = {
+  payment_id: '7418400000990033', payment_number: '303', vendor_id: '7418400000100092', vendor_name: 'SARL ACIER FOURNISSEUR', amount: 50000,
+  paid_through_account_id: '7418406000000261404', reference_number: 'VIR', payment_mode: 'Bank Transfer', date: day(-2), location_name: 'ALGER',
 };
 let txnSeq = 0;
 
@@ -314,7 +331,10 @@ http.createServer((req, res) => {
     if (path === '/books/v3/vendorpayments' && req.method === 'GET') {
       const amt = Number(url.searchParams.get('amount'));
       const ven = url.searchParams.get('vendor_id');
-      return send({ code: 0, vendorpayments: Object.values(vendorPayments).filter((v) => (!amt || Number(v.amount) === amt) && (!ven || v.vendor_id === ven)) });
+      const mode = { 'PaymentMode.Check': 'Check' }[url.searchParams.get('filter_by')];
+      const list = Object.values(vendorPayments).filter((v) => (!amt || Number(v.amount) === amt) && (!ven || v.vendor_id === ven) && (!mode || (v.payment_mode || 'Check') === mode))
+        .map((v) => ({ ...v, location_name: v.location_name || 'ALGER', date: v.date || day(0) }));
+      return send({ code: 0, vendorpayments: list, page_context: { has_more_page: false } });
     }
     if ((m = path.match(/^\/books\/v3\/vendorpayments\/(\d+)$/)) && req.method === 'DELETE') {
       if (!vendorPayments[m[1]]) return send({ code: 1002, message: 'not found' }, 404);

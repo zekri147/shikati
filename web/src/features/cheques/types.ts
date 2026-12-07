@@ -10,6 +10,8 @@ export type Cheque = {
   transfer?: string;
   // للمدير: تاريخ إشعار بنك AGB الذي ذكره ولم يُحصَّل به آلياً (تحويل مقترح، أو شيك للمراجعة)
   bank_seen?: string;
+  // الشيك المظهّر: اسم المورد الذي سُلّم له (منذ 7/12/2026)، ومعرّف دفعة المورد
+  vendor?: string; vp?: string;
 };
 // العهدة: من يحمل الشيك، بالنسبة إلى المستخدم الحالي (src/modules/custody.ts)
 export type Custody = { holder: string | null; mine: boolean; to: string | null; incoming: boolean; outgoing: boolean; from: string | null };
@@ -17,8 +19,15 @@ export type Section = { items: Cheque[]; count: number; total: number };
 export type AlertKind = 'rejected' | 'late' | 'collect_late' | 'endorse_incomplete' | 'wrong_account' | 'unknown_lock' | 'box' | 'fiscal' | 'handover';
 export type ChequesData = {
   generated_at: string; today: string; can_deposit: boolean;
+  // قائمة الشيكات الصادرة: للمدير ولمن أذن له بدفعات الموردين
+  can_out?: boolean;
   rejected: Section; agb_in_hand: Section; rostomia_in_hand: Section; no_destination: Section;
   agb_pending_collection: Section; agb_recent: Section; rostomia_recent?: Section; all: Cheque[];
   alerts: { kind: AlertKind; id: string; text?: string }[];
 };
 export type Line = { number: string; date: string; balance: number; applied: number };
+// شيك صادر لمورد (src/modules/outgoing.ts): شيك الشركة من حساب البنك، أو شيك عميل مظهّر
+export type OutCheque = {
+  id: string; vendor: string; amount: number; date: string; cheque_number: string; kind: 'company' | 'endorsed';
+  bank: string; status: string; location: string; customer?: string; cheque_id?: string;
+};
