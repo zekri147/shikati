@@ -49,6 +49,10 @@ export function transferBankLabel(p: {
   return deps.length === 1 ? BANK_LABELS.get(str(deps[0].deposit_bank_id)) || '' : '';
 }
 
+// تحويل سُجّل في زوهو مباشرة ولا يُعرف بنكه: اسمه من الوجهة إن وُجدت
+export const transferFallback = (dest: string) => (dest === DEST.ROSTOMIA ? 'الرستمية' : 'البنك');
+export const isBankTransfer = (p: { payment_mode?: string }) => str(p.payment_mode) === MODE;
+
 export const transferBankOptions = () => Object.entries(TRANSFER_BANKS).map(([key, b]) => ({ key, label: b.label }));
 
 const str = (v: unknown) => String(v ?? '').trim();

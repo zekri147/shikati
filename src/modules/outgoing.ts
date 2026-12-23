@@ -7,9 +7,10 @@ import { OUT_BANKS } from './outcheque';
 
 // الشيكات الصادرة لموردين، قراءة فقط (بطلب ZEKRI يوم 7/12/2026): دفعات الموردين بطريقة «شيك»،
 // شيكات الشركة من حسابات البنوك، وشيكات العملاء المظهّرة من حساب الشيكات المظهّرة.
+// ومنذ 23/12/2026 (بطلب ZEKRI) دفعات الموردين بطريقة «تحويل بنكي» أيضاً، ما سجّله التطبيق وما سُجّل في زوهو.
 // منها أيضاً اسم المورد على بطاقة الشيك المظهّر، لأن قائمة دفعات العملاء في زوهو لا تحمل سجل الدفعة.
 
-export const VENDOR_CHEQUES_KEY = 'vendor_cheques_v1';
+export const VENDOR_CHEQUES_KEY = 'vendor_cheques_v2';
 const CACHE_TTL = 120;
 const MAX_PAGES = 20;
 
@@ -18,6 +19,9 @@ interface ZohoVendorPayment {
   vendor_id?: string;
   vendor_name?: string;
   amount?: number;
+  // المبلغ بالدينار، لدفعة مورد بعملة أجنبية
+  bcy_amount?: number;
+  currency_code?: string;
   date?: string;
   payment_mode?: string;
   reference_number?: string;
@@ -39,9 +43,9 @@ export interface OutCheque {
   amount: number;
   date: string;
   cheque_number: string;
-  // company: شيك الشركة من حساب البنك. endorsed: شيك عميل مظهّر
-  kind: 'company' | 'endorsed';
-  // اسم البنك لشيك الشركة
+  // company: شيك الشركة من حساب البنك. endorsed: شيك عميل مظهّر. transfer: تحويل بنكي إلى المورد
+  kind: 'company' | 'endorsed' | 'transfer';
+  // اسم البنك لشيك الشركة وللتحويل (أو اسم الحساب في زوهو إن لم يكن من البنوك الثلاثة)
   bank: string;
   status: string;
   location: string;
@@ -56,6 +60,23 @@ const LOCATIONS: Record<string, string> = { ALGER: 'الجزائر', 'EL EULMA':
 const BANK_BY_ACCOUNT = new Map(Object.values(OUT_BANKS).map((b) => [b.account, b.label]));
 const str = (v: unknown) => String(v ?? '').trim();
 export const chequeDigits = (v: unknown) => str(v).replace(/\D/g, '').replace(/^0+/, '');
+
+const TRANSFER_MODE = 'Bank Transfer';
+
+function toTransfer(p: ZohoVendorPayment): OutCheque {
+  const foreign = !!p.currency_code && p.currency_code !== 'DZD';
+  return {
+    id: str(p.payment_id),
+    vendor: str(p.vendor_name),
+    amount: Number(foreign ? p.bcy_amount : p.amount) || 0,
+    date: str(p.date),
+    cheque_number: '',
+    kind: 'transfer',
+    bank: BANK_BY_ACCOUNT.get(str(p.paid_through_account_id)) || str(p.paid_through_account_name),
+    status: '',
+    location: LOCATIONS[str(p.location_name).toUpperCase()] || str(p.location_name),
+  };
+}
 
 function toOut(p: ZohoVendorPayment): OutCheque | null {
   const account = str(p.paid_through_account_id);
@@ -81,28 +102,34 @@ function toOut(p: ZohoVendorPayment): OutCheque | null {
   };
 }
 
-// كل الشيكات الصادرة، الأحدث أولاً. تُخزَّن دقيقتين، ويشترك فيها قسم الشيكات (اسم المورد) وقائمة الصادرة
+async function fetchVendorPayments(env: Env, filter: string): Promise<ZohoVendorPayment[]> {
+  const all: ZohoVendorPayment[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const data = await zohoGet<{ vendorpayments?: ZohoVendorPayment[]; page_context?: { has_more_page?: boolean } }>(env, '/vendorpayments', {
+      filter_by: filter, per_page: 200, page,
+    });
+    all.push(...(data.vendorpayments || []));
+    if (!data.page_context?.has_more_page) return all;
+  }
+  throw new HttpError(502, 'عدد دفعات الموردين أكبر من المتوقع. راجع المطوّر.');
+}
+
+// كل الشيكات والتحويلات الصادرة، الأحدث أولاً. تُخزَّن دقيقتين، ويشترك فيها قسم الشيكات (اسم المورد) وقائمة الصادرة
 export async function vendorCheques(env: Env, refresh = false): Promise<OutCheque[]> {
   if (!refresh) {
     const cached = await cacheGet(env, VENDOR_CHEQUES_KEY);
     if (cached) return JSON.parse(cached) as OutCheque[];
   }
-  const all: OutCheque[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const data = await zohoGet<{ vendorpayments?: ZohoVendorPayment[]; page_context?: { has_more_page?: boolean } }>(env, '/vendorpayments', {
-      filter_by: 'PaymentMode.Check', per_page: 200, page,
-    });
-    for (const p of data.vendorpayments || []) {
-      const o = toOut(p);
-      if (o) all.push(o);
-    }
-    if (!data.page_context?.has_more_page) {
-      all.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-      await cachePut(env, VENDOR_CHEQUES_KEY, JSON.stringify(all), CACHE_TTL);
-      return all;
-    }
-  }
-  throw new HttpError(502, 'عدد الشيكات الصادرة أكبر من المتوقع. راجع المطوّر.');
+  const [cheques, transfers] = await Promise.all([
+    fetchVendorPayments(env, 'PaymentMode.Check'), fetchVendorPayments(env, 'PaymentMode.BankTransfer'),
+  ]);
+  const all = [
+    ...cheques.map(toOut).filter((o): o is OutCheque => !!o),
+    ...transfers.filter((p) => !p.payment_mode || p.payment_mode === TRANSFER_MODE).map(toTransfer),
+  ];
+  all.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  await cachePut(env, VENDOR_CHEQUES_KEY, JSON.stringify(all), CACHE_TTL);
+  return all;
 }
 
 // شيك العميل المظهّر ودفعة المورد التي سُلّم بها: بالربط بسجل الشيك الوارد، وإلا برقم الشيك والمبلغ معاً

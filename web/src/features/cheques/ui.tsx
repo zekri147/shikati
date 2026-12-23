@@ -54,6 +54,8 @@ export type CardOpts = {
   reasons?: { tone: 'alert' | 'warn' | 'info'; text: string }[];
   // معلومة إضافية في السطر الثاني بعد الموقع، مثل بنك الشيك الصادر أو العميل صاحب الشيك المظهّر
   meta?: React.ReactNode;
+  // نص أول السطر الثاني بدل «تحويل إلى …»، للتحويل الصادر «تحويل من …»
+  what?: React.ReactNode;
   // صفحة أخرى غير صفحة شيك العميل، مثل شيك الشركة الصادر
   href?: string;
 };
@@ -119,7 +121,7 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-sm text-muted">
-            {c.transfer ? <span>تحويل إلى {c.transfer}</span> : c.cheque_number ? <span>شيك <Num>{c.cheque_number}</Num></span> : <span>رقم غير مسجّل</span>}
+            {o.what ? <span className="[overflow-wrap:anywhere]">{o.what}</span> : c.transfer ? <span>تحويل إلى {c.transfer}</span> : c.cheque_number ? <span>شيك <Num>{c.cheque_number}</Num></span> : <span>رقم غير مسجّل</span>}
             <Dot />
             {c.deposit_date && c.status !== 'في الحوزة' && !c.transfer
               ? <span>إيداع <Num>{shortDate(c.deposit_date)}</Num></span>

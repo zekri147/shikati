@@ -8,7 +8,7 @@ import { editForDetail } from './edit';
 import { depositDateFor } from './depositdate';
 import { custodyForDetail } from './custody';
 import { STATUS } from './constants';
-import { transferBankLabel, transferDeleteForDetail } from './transfer';
+import { isBankTransfer, transferBankLabel, transferDeleteForDetail, transferFallback } from './transfer';
 
 // صفحة تفاصيل الشيك: قراءة فقط. تُقرأ الدفعة من زوهو مباشرة في كل مرة،
 // ثم يُضاف إليها ما سجّله التطبيق نفسه (قفل الإيداع وسجل العمليات).
@@ -107,7 +107,7 @@ export async function handleChequeDetail(env: Env, user: User, pid: string): Pro
 
   const isAdmin = user.role === 'admin';
   // التحويل البنكي من عميل: في الحوزة مع إيداعه (منذ 25/11/2026)، أو في حساب البنك مباشرة. لا «حساب خطأ» له
-  const transfer = transferBankLabel(p);
+  const transfer = transferBankLabel(p) || (isBankTransfer(p) ? transferFallback(str(cf.cf_d_pos_vers)) : '');
   const deposits = p.deposit_details || [];
   const depositDate = deposits.length
     ? await depositDateFor(env, pid, cf as Record<string, unknown>, str(deposits[0].deposit_id))
@@ -118,7 +118,7 @@ export async function handleChequeDetail(env: Env, user: User, pid: string): Pro
   const undo = transferDelete && undoPlanned?.kind === 'register' ? null : undoPlanned;
   const edit = await editForDetail(env, user, p as Parameters<typeof editForDetail>[2]);
   const rep = await customerRep(env, str(p.customer_id));
-  const custody = await custodyForDetail(env, user, pid, str(cf.cf_5d7197) === STATUS.IN_HAND);
+  const custody = await custodyForDetail(env, user, pid, !transfer && str(cf.cf_5d7197) === STATUS.IN_HAND);
   // من سجّله: كل ما يُسجَّل من التطبيق يصل زوهو باسم مستخدم الربط (admin)، فالاسم الصحيح
   // من قاعدة التطبيق (بطلب ZEKRI يوم 24/11/2026). الشيك المسجّل في زوهو مباشرة يبقى باسم زوهو.
   const registeredBy = await env.DB.prepare(

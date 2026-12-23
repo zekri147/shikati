@@ -22,7 +22,7 @@ import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { chequeWord, fmtAmount, fmtDate, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
 import { CardList, ChequeCard, ChequeSection, SectionHead, URGENT_DAYS, weekGroups } from './ui';
-import { InOutSwitch, OutPage } from './outlist';
+import { InOutSwitch, LIST_TITLE, OutPage } from './outlist';
 import { OutDetailPage } from './outdetail';
 import { Fold } from '@/components/ui/collapsible';
 import { DetailPage } from './detail';
@@ -47,7 +47,7 @@ const savedOr = (key: string, fallback: string) => { const v = loadKey(key, '\u0
 const LOCATIONS = [{ value: '', label: 'الكل' }, { value: 'الجزائر', label: 'الجزائر' }, { value: 'العلمة', label: 'العلمة' }];
 const MAIN_STATUSES = ['في الحوزة', 'مودع في البنك', 'محصّل', 'مظهّر لمورد', 'مرفوض'];
 const STATUS_FILTERS: [string, string][] = [['', 'كل الحالات'], ['في الحوزة', 'في الحوزة'], ['مودع في البنك', 'في البنك'], ['محصّل', 'محصّل'],
-  ['مظهّر لمورد', 'مظهّر'], ['مرفوض', 'مرفوض'], ['other', 'أخرى']];
+  ['مظهّر لمورد', 'مظهّر'], ['مرفوض', 'مرفوض'], ['other', 'أخرى'], ['transfer', 'تحويلات بنكية']];
 // أسباب التنبيه مرتبة من الأعجل. كل شيك يظهر مرة واحدة في مجموعة أعجل أسبابه، وتحته أسبابه كلها.
 // text: سطر السبب تحت البطاقة. «متأخر» و«تحصيل متأخر» تظهر في شارة البطاقة نفسها، فلا سطر لهما.
 // quiet: لا يُحسب في عدد التبويب.
@@ -94,7 +94,8 @@ function parseRoute(hash: string): { view: View; id?: string } {
   return { view: 'deposit' };
 }
 
-const byStatus = (c: Cheque, s: string) => !s || (s === 'other' ? !MAIN_STATUSES.includes(c.status) : c.status === s);
+// «تحويلات بنكية» نوع لا حالة، في اللوحة نفسها لأن شريط الأدوات صف واحد
+const byStatus = (c: Cheque, s: string) => !s || (s === 'transfer' ? !!c.transfer : s === 'other' ? !MAIN_STATUSES.includes(c.status) : c.status === s);
 // المندوب يودع ما في عهدته وحده (بطلب ZEKRI يوم 9/11/2026)، والخادم يرفض غيره. المدير يودع أي شيك (heldByMe في custody.tsx)
 const isRost = (c: Cheque | undefined) => c?.destination === 'ROSTOMIA';
 // مودع في AGB ينتظر التحصيل: يحصّله المدير يدوياً (بطلب ZEKRI يوم 24/11/2026)، فلا يجتمع مع الإيداع في تحديد واحد
@@ -225,6 +226,9 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
 
   // عدد التنبيهات في التبويب: الشيكات لا الأسباب، ودون التنبيهات الهادئة
   const inScope = (c: Cheque | undefined) => !scope || !!c?.own;
+  // قائمة «واردة»: كل الشيكات وكل التحويلات البنكية من العملاء، الأحدث أولاً (بطلب ZEKRI يوم 23/12/2026)
+  const incomingAll = useMemo(() => (data?.other_transfers?.length
+    ? [...data.all, ...data.other_transfers].sort((a, b) => (b.date || '').localeCompare(a.date || '')) : data?.all || []), [data]);
   const allById = useMemo(() => new Map((data?.all || []).map((c) => [c.id, c])), [data]);
   const alertCount = data ? new Set(data.alerts.filter((x) => REASONS[x.kind] && !REASONS[x.kind].quiet && inScope(allById.get(x.id))).map((x) => x.id)).size : 0;
   useEffect(() => { setAlertCount(alertCount); }, [alertCount]);
@@ -444,22 +448,21 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
       </>
     );
   } else if (data && route.view === 'all') {
-    // التحويلات البنكية ليست شيكات: تظهر في «بانتظار التحصيل» والتنبيهات وحدها
-    const items = data.all.filter((c) => !c.transfer && byStatus(c, status) && matches(c));
+    const items = incomingAll.filter((c) => byStatus(c, status) && matches(c));
     const shown = items.slice(0, limit);
     const more = items.length - shown.length;
-    summary = <><ScreenHead title="الشيكات" />{data.can_out ? <InOutSwitch current="in" /> : null}</>;
-    statusText = items.length ? <><span className="font-semibold text-foreground">{chequeWord(items.length)}</span> · <Amount value={sum(items)} /></> : 'لا نتائج';
+    summary = <><ScreenHead title={LIST_TITLE} />{data.can_out ? <InOutSwitch current="in" /> : null}</>;
+    statusText = items.length ? <><span className="font-semibold text-foreground">{itemsWord(items)}</span> · <Amount value={sum(items)} /></> : 'لا نتائج';
     body = (
       <>
         {items.length ? weekGroups(shown).map((g) => (
           <section key={g.title}>
-            <h2 className="mb-2 mt-4 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{chequeWord(g.items.length)}</span></h2>
+            <h2 className="mb-2 mt-4 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{itemsWord(g.items)}</span></h2>
             <CardList>
-              {g.items.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, showStatus: !status || status === 'other', ageInHandOnly: true, lateOnly: true }} />)}
+              {g.items.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, showStatus: !status || status === 'other' || status === 'transfer', ageInHandOnly: true, lateOnly: true }} />)}
             </CardList>
           </section>
-        )) : <div className="mt-3"><Empty>لا شيك يطابق البحث أو التصفية.</Empty></div>}
+        )) : <div className="mt-3"><Empty>لا شيك ولا تحويل يطابق البحث أو التصفية.</Empty></div>}
         {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض المزيد ({more})</Button> : null}
       </>
     );
@@ -576,20 +579,20 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
               <FilterButton className="scope-btn max-w-[38%]" label={'نطاق التنبيهات: ' + scopeDef[1]} value={scopeDef[2]} active={!!scope} onClick={() => { if (data) setScopeSheet(true); }} />
             ) : null}
             {route.view === 'all' ? (
-              <FilterButton className="status-btn max-w-[38%]" label={'تصفية بالحالة: ' + statusDef[1]} value={statusDef[1]} active={!!status} onClick={() => { if (data) setSheet(true); }} />
+              <FilterButton className="status-btn max-w-[38%]" label={'تصفية بالحالة أو النوع: ' + statusDef[1]} value={status === 'transfer' ? 'تحويلات' : statusDef[1]} active={!!status} onClick={() => { if (data) setSheet(true); }} />
             ) : null}
           </ListTools>
           {error && !data ? <ErrorBox>{error}</ErrorBox> : !data ? <SkeletonList rows={route.view === 'deposit' ? 5 : 8} /> : <div aria-live="polite">{body}</div>}
         </>
       ) : route.view === 'out' ? (
         // الصادرة لمن لا يحق له: تعود إلى كل الشيكات بعد وصول البيانات (الخادم يرفضها أيضاً)
-        data && !data.can_out ? <><ScreenHead title="الشيكات" /><div className="mt-4"><Empty>قائمة الشيكات الصادرة للمدير ولمن أذن له بدفعات الموردين.</Empty></div>
-          <Button asChild className="mt-4 w-full"><a href="#cheques/all">إلى كل الشيكات</a></Button></>
+        data && !data.can_out ? <><ScreenHead title={LIST_TITLE} /><div className="mt-4"><Empty>قائمة الشيكات والتحويلات الصادرة للمدير ولمن أذن له بدفعات الموردين.</Empty></div>
+          <Button asChild className="mt-4 w-full"><a href="#cheques/all">إلى الواردة</a></Button></>
           : <OutPage me={me} loc={loc} locOptions={LOCATIONS} onLoc={(v) => { setLoc(v); saveKey(LOC_KEY, v); }} />
       ) : route.view === 'outdetail' && route.id ? (
         <OutDetailPage key={route.id} id={route.id} me={me} onBack={() => { if (cameFrom()) history.back(); else location.hash = '#cheques/out'; }} />
       ) : route.view === 'detail' && route.id ? (
-        <DetailPage id={route.id} isAdmin={isAdmin} preview={data?.all.find((c) => c.id === route.id)}
+        <DetailPage id={route.id} isAdmin={isAdmin} preview={incomingAll.find((c) => c.id === route.id)}
           // «أودِع هذا الشيك» في صفحته: لشيك في الحوزة لبنك AGB، دون قفل، وبعد وصول البيانات الجديدة
           depositable={fresh && data?.can_deposit ? data.agb_in_hand.items.find((c) => c.id === route.id && !c.lock && canPick(c, isAdmin))
             || data.rostomia_in_hand.items.find((c) => c.id === route.id && !c.lock && !inTransit(c) && heldByMe(c)) || null : null}
@@ -662,13 +665,13 @@ export function ChequesModule({ me, hash, links }: { me: Me; hash: string; links
         </div>
       </Sheet>
 
-      <Sheet open={sheet} onClose={() => setSheet(false)} title="تصفية بالحالة" action={<Button onClick={() => setSheet(false)}>إغلاق</Button>}>
+      <Sheet open={sheet} onClose={() => setSheet(false)} title="تصفية بالحالة أو النوع" action={<Button onClick={() => setSheet(false)}>إغلاق</Button>}>
         {data ? STATUS_FILTERS.map(([value, label]) => {
-          const items = data.all.filter((c) => !c.transfer && matches(c) && byStatus(c, value));
+          const items = incomingAll.filter((c) => matches(c) && byStatus(c, value));
           const on = value === status;
           return (
             <SheetOption key={value || 'all'} selected={on} empty={!items.length} label={label}
-              meta={<><span>{items.length ? chequeWord(items.length) : 'لا شيكات'}</span>{items.length ? <Amount value={sum(items)} /> : null}</>}
+              meta={<><span>{items.length ? itemsWord(items) : 'لا شيء'}</span>{items.length ? <Amount value={sum(items)} /> : null}</>}
               onClick={() => { setSheet(false); if (value !== status) { setStatus(value); setLimit(PAGE); window.scrollTo(0, 0); } }} />
           );
         }) : null}

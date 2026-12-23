@@ -166,7 +166,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
         {/* بيانات الشيك: سطور «عنوان وقيمة» في مجموعة واحدة، لا مربع لكل معلومة */}
         <Block title={tr ? 'بيانات التحويل' : 'بيانات الشيك'}>
           <dl className="m-0 flex flex-col">
-            {tr ? <KV label="البنك">{tr}</KV> : <KV label="رقم الشيك">{d.cheque_number ? <Num>{d.cheque_number}</Num> : ''}</KV>}
+            {tr ? <KV label="البنك">{tr === 'البنك' ? 'غير محدد في زوهو' : tr}</KV> : <KV label="رقم الشيك">{d.cheque_number ? <Num>{d.cheque_number}</Num> : ''}</KV>}
             <KV label={tr ? 'تاريخ التحويل' : 'تاريخ الاستلام'}><Num>{fmtDate(d.date)}</Num></KV>
             {d.deposit_date && !tr ? <KV label="تاريخ الإيداع"><Num>{fmtDate(d.deposit_date)}</Num></KV> : null}
             {tr ? null : <KV label="الوجهة">{d.destination ? DEST_LABELS[d.destination] || d.destination : 'غير محددة'}</KV>}
@@ -318,9 +318,11 @@ function ChequePath({ d }: { d: Detail }) {
   // التحويل: سُجّل، ثم في البنك من يوم إيداعه (أو وصوله للتحويل القديم)، ثم حُصّل
   if (d.transfer) {
     const inBank = st === 'مودع في البنك';
+    // تحويل قديم سُجّل في زوهو في الحوزة، دون حالة ولا إيداع: لا نقول إنه في البنك
+    const notYet = !st && !d.deposits.length && d.account === 'Cheques in Hand';
     const tSteps: Step[] = [
       { label: 'سُجّل' + (d.created_by ? ' · ' + d.created_by : ''), when: '', state: 'done' },
-      { label: `في ${d.transfer}` + (inBank ? ' · ' + daysText(days) : ''), when: short(d.deposit_date || d.date), state: inBank ? 'now' : 'done' },
+      { label: `في ${d.transfer}` + (inBank ? ' · ' + daysText(days) : ''), when: notYet ? '' : short(d.deposit_date || d.date), state: notYet ? 'todo' : inBank ? 'now' : 'done' },
       { label: 'حُصّل', when: '', state: st === 'محصّل' ? 'now' : 'todo' },
     ];
     return <PathList title="مسار التحويل" steps={tSteps} />;
