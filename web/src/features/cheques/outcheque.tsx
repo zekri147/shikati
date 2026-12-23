@@ -184,7 +184,7 @@ export function BankBalance({ balance, amount, bankLabel, after: afterLabel, bef
         <KV label={afterLabel}><Amount value={after} className={after < 0 ? 'text-danger' : undefined} /></KV>
       </dl>
       {after < 0
-        ? <Note tone="warn" className="mb-2 mt-2">الرصيد في زوهو لا يكفي: ينقص <Amount value={-after} className="font-semibold" />. يمكنك التسجيل، لكن تأكد من الرصيد الفعلي {before}.</Note>
+        ? <Note tone="warn" className="mb-2 mt-2">الرصيد في زوهو لا يكفي: ينقص <Amount value={-after} className="font-semibold" />. يمكنك المتابعة، لكن تأكد من الرصيد الفعلي {before}.</Note>
         : <Note compact plain className="mt-1">رصيد الدفاتر في زوهو، وقد يختلف عن كشف البنك.</Note>}
     </>
   );

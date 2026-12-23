@@ -10,7 +10,7 @@ import { Amount, Num } from '@/components/ltr';
 import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff } from '@/lib/api';
-import { parseAmount, todayIso } from '@/lib/format';
+import { fmtDate, parseAmount, todayIso } from '@/lib/format';
 import { DEST_LABELS } from './ui';
 import { rotateDataUrl, shrink } from './media';
 import { AllocList, Block } from './pickers';
@@ -22,7 +22,7 @@ export function GroupField({ label, children }: { label: string; children: React
 }
 
 // أزرار الصورة: الكاميرا والمعرض متجاوران
-function PhotoButtons({ onFile }: { onFile: (f: File) => void }) {
+export function PhotoButtons({ onFile }: { onFile: (f: File) => void }) {
   const cam = useRef<HTMLInputElement>(null);
   const gal = useRef<HTMLInputElement>(null);
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
@@ -36,7 +36,38 @@ function PhotoButtons({ onFile }: { onFile: (f: File) => void }) {
   );
 }
 
-type Change = { label: string; from: string; to: string };
+export type Change = { label: string; from: string; to: string };
+
+// صورة جديدة للشيك: تُصغَّر، ثم يحدد كلود اتجاهها فتُدار قبل رفعها. مشتركة مع شيك الشركة الصادر
+export function useNewPhoto() {
+  const [image, setImage] = useState('');
+  async function onFile(f: File) {
+    let shot: string;
+    try { shot = await shrink(f); } catch (err) { toast(errText(err), 'err'); return; }
+    setImage(shot);
+    try {
+      const { rotation } = await api('/api/m/cheques/register/orient', { method: 'POST', body: { image: shot } });
+      if (rotation) { const r = await rotateDataUrl(shot, rotation); setImage((cur) => (cur === shot ? r : cur)); }
+    } catch { /* تُرفع كما هي */ }
+  }
+  return { image, onFile };
+}
+
+// الفروق قبل الحفظ. كل قيمة معزولة الاتجاه، فيبقى السهم من القديم (يميناً) إلى الجديد (يساراً) حتى مع النص اللاتيني
+export function ChangeList({ changes }: { changes: Change[] }) {
+  const show = (v: string, money: boolean) => (money ? <Amount value={Number(v)} />
+    : /^\d{4}-\d{2}-\d{2}$/.test(v) ? <Num>{fmtDate(v)}</Num> : /^[\d\s.-]+$/.test(v) ? <Num>{v}</Num> : <bdi>{v}</bdi>);
+  return (
+    <ul className="m-0 list-none p-0">
+      {changes.map((c) => (
+        <li key={c.label} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line py-2 text-base last:border-b-0">
+          <span className="font-semibold">{c.label}</span>
+          {c.from ? <span>{show(c.from, c.label === 'المبلغ')} ← {show(c.to, c.label === 'المبلغ')}</span> : <span>{c.to}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function EditPanel({ d, onSaved, onCancel }: { d: Detail; onSaved: () => void; onCancel: () => void }) {
   const e = d.edit;
@@ -45,7 +76,7 @@ export function EditPanel({ d, onSaved, onCancel }: { d: Detail; onSaved: () => 
   const [date, setDate] = useState<string>(d.date || '');
   const [location, setLocation] = useState<string>(d.location_key);
   const [destination, setDestination] = useState<string>(d.destination || 'ELONAC');
-  const [image, setImage] = useState('');
+  const { image, onFile } = useNewPhoto();
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
   const [preview, setPreview] = useState<{ body: any; p: any } | null>(null);
@@ -53,17 +84,6 @@ export function EditPanel({ d, onSaved, onCancel }: { d: Detail; onSaved: () => 
   const box = useRef<HTMLElement>(null);
 
   useEffect(() => { box.current?.scrollIntoView({ block: 'start' }); first.current?.focus({ preventScroll: true }); }, []);
-
-  async function onFile(f: File) {
-    let shot: string;
-    try { shot = await shrink(f); } catch (err) { toast(errText(err), 'err'); return; }
-    setImage(shot);
-    // كلود يحدد اتجاه الصورة، فتُدار قبل رفعها
-    try {
-      const { rotation } = await api('/api/m/cheques/register/orient', { method: 'POST', body: { image: shot } });
-      if (rotation) { const r = await rotateDataUrl(shot, rotation); setImage((cur) => (cur === shot ? r : cur)); }
-    } catch { /* تُرفع كما هي */ }
-  }
 
   const body = () => ({
     payment_id: d.id, version: e.version, cheque_number: num.trim(), amount: parseAmount(amount),
@@ -138,23 +158,10 @@ function EditConfirm({ d, b, p, onClose }: { d: Detail; b: any; p: any; onClose:
     }
   }
 
-  // كل قيمة معزولة الاتجاه، فيبقى السهم من القديم (يميناً) إلى الجديد (يساراً) حتى مع النص اللاتيني
-  const show = (v: string, money: boolean) => (money ? <Amount value={Number(v)} /> : /^[\d\s.-]+$/.test(v) ? <Num>{v}</Num> : <bdi>{v}</bdi>);
   return (
     <Modal open={open} onClose={() => finish(cut)} busy={busy} title="تأكيد تعديل الشيك">
       <p className="text-sm text-muted">{d.customer}</p>
-      <ul className="m-0 list-none p-0">
-        {(p.changes as Change[]).map((c0, i) => {
-          const c = c0.label === 'الوجهة' ? { ...c0, from: DEST_LABELS[c0.from] || c0.from, to: DEST_LABELS[c0.to] || c0.to } : c0;
-          const money = c.label === 'المبلغ';
-          return (
-            <li key={i} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line py-2 text-base last:border-b-0">
-              <span className="font-semibold">{c.label}</span>
-              {c.from ? <span>{show(c.from, money)} ← {show(c.to, money)}</span> : <span>{c.to}</span>}
-            </li>
-          );
-        })}
-      </ul>
+      <ChangeList changes={(p.changes as Change[]).map((c) => (c.label === 'الوجهة' ? { ...c, from: DEST_LABELS[c.from] || c.from, to: DEST_LABELS[c.to] || c.to } : c))} />
       {p.allocation ? (
         <>
           <h3 className="mb-1 mt-3 text-base">التوزيع الجديد على الفواتير</h3>

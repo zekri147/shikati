@@ -10,6 +10,7 @@ import { canRegister, handleOrient, handlePreview, handleRead, handleRegister, r
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DEST, STATUS, todayAlgiers } from './constants';
 import { canEndorse, handleBillsPreview, handleEndorse, searchVendors } from './endorse';
 import { handleOutCheque, handleOutPreview } from './outcheque';
+import { handleOutDelete, handleOutDetail, handleOutEdit, handleOutEditPreview } from './outedit';
 import { handleUndo } from './undo';
 import { handleTransfer, handleTransferUndo, listTransfers, TRANSFER_BANKS } from './transfer';
 import { handleVendorTransfer, handleVendorTransferPreview, handleVendorTransferUndo, listVendorTransfers } from './vendortransfer';
@@ -395,7 +396,7 @@ export const chequesModule: AppModule = {
       return json({ ...view, alerts, role: user.role, can_deposit: canDeposit(env, user), can_register: canRegister(env, user), can_out: canEndorse(user) });
     }
     // قفل الإقرار في الخادم: الإيداع والعهدة (عدا الاستلام والرفض والإلغاء) والتعديل والتراجع، كما في الواجهة
-    if (req.method === 'POST' && ['/deposit', '/edit', '/undo'].includes(subpath)) await requireAckDone(env, user);
+    if (req.method === 'POST' && ['/deposit', '/edit', '/undo', '/out/edit', '/out/delete'].includes(subpath)) await requireAckDone(env, user);
     if (req.method === 'POST' && (subpath === '/custody' || subpath === '/custody/batch')) {
       const action = String((await req.clone().json().catch(() => ({})) as { action?: unknown }).action || '');
       if (action === 'take' || action === 'give') await requireAckDone(env, user);
@@ -419,6 +420,17 @@ export const chequesModule: AppModule = {
     if (req.method === 'POST' && subpath === '/endorse') return handleEndorse(req, env, user);
     // الشيكات الصادرة لموردين: قراءة فقط، للمدير ولمن أذن له
     if (req.method === 'GET' && subpath === '/out') return handleOutList(req, env, user, async () => (await getView(env, false)).all);
+    // شيك الشركة الصادر بعد تسجيله: تفاصيله وتعديله وحذفه (outedit.ts)
+    if (req.method === 'POST' && subpath === '/out/edit/preview') return handleOutEditPreview(req, env, user);
+    if (req.method === 'POST' && subpath === '/out/edit') return handleOutEdit(req, env, user);
+    if (req.method === 'POST' && subpath === '/out/delete') return handleOutDelete(req, env, user);
+    const out = subpath.match(/^\/out\/(\d{10,25})$/);
+    if (req.method === 'GET' && out) return handleOutDetail(env, user, out[1]);
+    const outImg = subpath.match(/^\/out\/image\/(\d{10,25})(\/rotation)?$/);
+    if (req.method === 'GET' && outImg) {
+      if (!canEndorse(user)) throw new HttpError(403, 'شيكات الشركة للموردين تحتاج إذن المدير.');
+      return outImg[2] ? handleImageRotation(env, outImg[1], 'vendorpayments') : handleChequeImage(env, outImg[1], 'vendorpayments');
+    }
     if (req.method === 'POST' && subpath === '/undo') return handleUndo(req, env, user);
     if (req.method === 'POST' && subpath === '/edit/preview') return handleEditPreview(req, env, user);
     if (req.method === 'POST' && subpath === '/edit') return handleEdit(req, env, user);

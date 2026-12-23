@@ -44,6 +44,16 @@ const SCREENS = [
   }, full: false },
   { name: 'out', path: '/#cheques/out' },
   { name: 'out-sheet', path: '/#cheques/out', act: async (p) => { await p.locator('.kind-btn').click(); }, full: false },
+  // صفحة شيك الشركة الصادر، ونموذج تعديله، وبطاقة حذفه (23/12/2026)
+  { name: 'out-detail', path: '/#cheques/out/c/7418400000990031' },
+  { name: 'out-edit', path: '/#cheques/out/c/7418400000990031', act: async (p) => {
+    await p.getByRole('button', { name: 'المزيد: تعديل أو حذف' }).click();
+    await p.getByRole('menuitem', { name: 'تعديل الشيك' }).click();
+  } },
+  { name: 'out-delete', path: '/#cheques/out/c/7418400000990031', act: async (p) => {
+    await p.getByRole('button', { name: 'المزيد: تعديل أو حذف' }).click();
+    await p.getByRole('menuitem', { name: /حذف الشيك/ }).click();
+  }, full: false },
   { name: 'alerts', path: '/#cheques/alerts' },
   { name: 'register', path: '/#cheques/new' },
   // التحويل البنكي وشيك المورد بشكل التسجيل نفسه (3/12/2026)

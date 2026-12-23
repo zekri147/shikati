@@ -9,7 +9,7 @@ import { OUT_BANKS } from './outcheque';
 // شيكات الشركة من حسابات البنوك، وشيكات العملاء المظهّرة من حساب الشيكات المظهّرة.
 // منها أيضاً اسم المورد على بطاقة الشيك المظهّر، لأن قائمة دفعات العملاء في زوهو لا تحمل سجل الدفعة.
 
-const CACHE_KEY = 'vendor_cheques_v1';
+export const VENDOR_CHEQUES_KEY = 'vendor_cheques_v1';
 const CACHE_TTL = 120;
 const MAX_PAGES = 20;
 
@@ -84,7 +84,7 @@ function toOut(p: ZohoVendorPayment): OutCheque | null {
 // كل الشيكات الصادرة، الأحدث أولاً. تُخزَّن دقيقتين، ويشترك فيها قسم الشيكات (اسم المورد) وقائمة الصادرة
 export async function vendorCheques(env: Env, refresh = false): Promise<OutCheque[]> {
   if (!refresh) {
-    const cached = await cacheGet(env, CACHE_KEY);
+    const cached = await cacheGet(env, VENDOR_CHEQUES_KEY);
     if (cached) return JSON.parse(cached) as OutCheque[];
   }
   const all: OutCheque[] = [];
@@ -98,7 +98,7 @@ export async function vendorCheques(env: Env, refresh = false): Promise<OutChequ
     }
     if (!data.page_context?.has_more_page) {
       all.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-      await cachePut(env, CACHE_KEY, JSON.stringify(all), CACHE_TTL);
+      await cachePut(env, VENDOR_CHEQUES_KEY, JSON.stringify(all), CACHE_TTL);
       return all;
     }
   }

@@ -276,7 +276,8 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
 }
 
 // بطاقة الشيك الحمراء في رأس الصفحة: الوجهة والموقع والحالة، والعميل، والمبلغ كبيراً، ثم الرقم وتاريخ الاستلام
-function ChequeFace({ c }: { c: { customer: string; amount: number; cheque_number?: string; status?: string; destination?: string | null; location?: string; date?: string; transfer?: string | null } }) {
+// dateWord: فعل التاريخ، مثل «سُلّم» لشيك الشركة الصادر
+export function ChequeFace({ c, dateWord }: { dateWord?: string; c: { customer: string; amount: number; cheque_number?: string; status?: string; destination?: string | null; location?: string; date?: string; transfer?: string | null } }) {
   const where = [c.transfer ? 'تحويل بنكي' : c.destination ? DEST_LABELS[c.destination] || c.destination : 'الوجهة غير محددة', c.location].filter(Boolean).join(' · ');
   return (
     <div className="cut mt-5 flex min-h-[176px] animate-rise flex-col bg-brand px-5 pb-3 pt-4 text-white">
@@ -285,7 +286,7 @@ function ChequeFace({ c }: { c: { customer: string; amount: number; cheque_numbe
       <BigAmount value={c.amount} className="text-right text-4xl max-[360px]:text-3xl" unitClassName="opacity-100" style={sharedStyle(true, 'amt')} />
       <div className="mt-auto flex justify-between gap-3 border-t border-dashed border-line-on-dark pt-2 text-sm">
         <span>{c.cheque_number && !c.transfer ? <Num className="tracking-[0.18em]">{'N° ' + c.cheque_number}</Num> : null}</span>
-        {c.date ? <span>{c.transfer ? 'حُوّل' : 'استُلم'} <Num>{fmtDate(c.date).slice(0, 5)}</Num></span> : null}
+        {c.date ? <span>{dateWord || (c.transfer ? 'حُوّل' : 'استُلم')} <Num>{fmtDate(c.date).slice(0, 5)}</Num></span> : null}
       </div>
     </div>
   );

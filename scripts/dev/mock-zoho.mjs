@@ -40,8 +40,9 @@
 //   «#قطع» ينقطع الرد بعد الإرسال    «#رفض» زوهو يرفض بالرمز 57 (صلاحية ناقصة)    غير ذلك: نجاح
 // ودفعة المورد عند التظهير وشيك الشركة الصادر (POST /vendorpayments) حسب آخر رقم في رقم الشيك:
 //   8 زوهو يرفض دفعة المورد     6 ينقطع الرد بعد الإرسال
+// وتعديلها (PUT) بالأرقام نفسها. وحذف شيك الشركة حسب المبلغ: 13 زوهو يرفض، و14 يُحذف وينقطع الرد
 // والتحويل إلى مورد كذلك، حسب آخر رقم في المرجع. والمورد «ORWELD FOREIGN» حسابه بالدولار، فيرفضه التطبيق.
-// وقائمة «صادرة» (GET /vendorpayments?filter_by=PaymentMode.Check): شيكان من الشركة (AGB وCPA)، ودفعة المورد القديمة للمظهّر ..29
+// وقائمة «صادرة» (GET /vendorpayments?filter_by=PaymentMode.Check): شيكات من الشركة (AGB وCPA، ومنها ..34 مطابَق مع كشف البنك و..35 له استرداد)، ودفعة المورد القديمة للمظهّر ..29
 // ورصيد البنك (GET /bankaccounts/<id>): AGB فيه 1 297 175.87، وCPA فيه 120 000، والرستمية تفشل قراءته.
 // وخدمة إشعارات وهمية: POST /push/<اسم> يحفظ الإشعار المشفّر، وGET /__push يعرض ما وصل
 // (PUSH_ALLOW_LOCAL=1 في .dev.vars يسمح بهذا العنوان المحلي).
@@ -224,10 +225,37 @@ vendorPayments['7418400000990032'] = {
   paid_through_account_id: '7418406000000261410', reference_number: '0120044', cf_n_cheque: '120044', payment_mode: 'Check',
   date: day(-12), location_name: 'EL EULMA', cf_5d7197: 'سُلّم للمورد', cf_0370c8: 'Bank – CPA',
 };
+// دفعة مطابقة مع كشف البنك وأخرى لها استرداد: لا تعديل ولا حذف من التطبيق
+vendorPayments['7418400000990034'] = {
+  payment_id: '7418400000990034', payment_number: '304', vendor_id: '7418400000100091', vendor_name: 'SARL COMINOX', amount: 90000,
+  paid_through_account_id: '7418406000000261404', reference_number: '7250401', cf_n_cheque: '7250401', payment_mode: 'Check',
+  date: day(-20), location_name: 'ALGER', cf_5d7197: 'سُلّم للمورد', cf_0370c8: 'Bank – AGB', imported_transactions: [{ imported_transaction_id: '1' }],
+};
+vendorPayments['7418400000990035'] = {
+  payment_id: '7418400000990035', payment_number: '305', vendor_id: '7418400000100091', vendor_name: 'SARL COMINOX', amount: 70000,
+  paid_through_account_id: '7418406000000261404', reference_number: '7250402', cf_n_cheque: '7250402', payment_mode: 'Check',
+  date: day(-21), location_name: 'ALGER', cf_5d7197: 'سُلّم للمورد', cf_0370c8: 'Bank – AGB', vendorpayment_refunds: [{ refund_id: '1' }],
+};
 vendorPayments['7418400000990033'] = {
   payment_id: '7418400000990033', payment_number: '303', vendor_id: '7418400000100092', vendor_name: 'SARL ACIER FOURNISSEUR', amount: 50000,
   paid_through_account_id: '7418406000000261404', reference_number: 'VIR', payment_mode: 'Bank Transfer', date: day(-2), location_name: 'ALGER',
 };
+// باقي الفاتورة بعد كل ما طُبِّق عليها من دفعات الموردين
+const billLeft = (b) => Math.max(0, Math.round(((b.balance || 0) - Object.values(vendorPayments).flatMap((v) => v.bills || [])
+  .filter((x) => x.bill_id === b.bill_id).reduce((s, x) => s + x.amount_applied, 0)) * 100) / 100);
+// دفعة المورد كما في قراءتها المفردة من زوهو: الحقول المخصصة، والفواتير بمعرّف تطبيقها وباقيها
+function vendorDetail(v) {
+  const bills = (v.bills || []).map((b) => {
+    const src = (BILLS[v.vendor_id] || []).find((x) => x.bill_id === b.bill_id) || {};
+    return { bill_id: b.bill_id, bill_payment_id: b.bill_payment_id || `P${v.payment_id}${b.bill_id}`, bill_number: src.bill_number, date: src.date,
+      amount_applied: b.amount_applied, balance: billLeft(src), is_opening_balance: false };
+  });
+  const used = bills.reduce((s, b) => s + b.amount_applied, 0);
+  const cf = Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith('cf_')));
+  return { vendorpayment_refunds: [], imported_transactions: [], documents: [], currency_code: 'DZD', created_by_name: 'admin', last_modified_time: 'v1',
+    ...v, bills, balance: Math.round((v.amount - used) * 100) / 100, custom_field_hash: cf, date: v.date || day(0),
+    location_name: v.location_name || (v.location_id === '7418406000000093098' ? 'EL EULMA' : 'ALGER') };
+}
 let txnSeq = 0;
 
 http.createServer((req, res) => {
@@ -317,7 +345,7 @@ http.createServer((req, res) => {
       return send({ code: 0, bankaccount: { account_id: m[1], account_name: ACCOUNT_NAMES[m[1]], balance: balances[m[1]], bank_balance: 0 } });
     }
     if (path === '/books/v3/bills' && req.method === 'GET') {
-      return send({ code: 0, bills: BILLS[url.searchParams.get('vendor_id')] || [] });
+      return send({ code: 0, bills: (BILLS[url.searchParams.get('vendor_id')] || []).map((b) => ({ ...b, balance: billLeft(b) })).filter((b) => b.balance > 0) });
     }
     if (path === '/books/v3/vendorpayments' && req.method === 'POST') {
       const j = JSON.parse(body);
@@ -326,7 +354,7 @@ http.createServer((req, res) => {
       if (chq.endsWith('8')) return send({ code: 9, message: 'Vendor payment rejected (mock)' }, 400);
       const id = `74184000009${String(++newSeq).padStart(5, '0')}`;
       vendorPayments[id] = { ...j, payment_id: id, payment_number: `VP${newSeq}`, vendor_name: (CONTACTS.find((c) => c.contact_id === j.vendor_id) || {}).contact_name,
-        paid_through_account_id: j.paid_through_account_id, ...Object.fromEntries((j.custom_fields || []).map((f) => [`${f.api_name}_unformatted`, f.value])), cf_n_cheque: String((j.custom_fields || []).find((f) => f.api_name === 'cf_n_cheque')?.value ?? '') };
+        paid_through_account_id: j.paid_through_account_id, ...Object.fromEntries((j.custom_fields || []).flatMap((f) => [[f.api_name, f.value], [`${f.api_name}_unformatted`, f.value]])), cf_n_cheque: String((j.custom_fields || []).find((f) => f.api_name === 'cf_n_cheque')?.value ?? '') };
       if (chq.endsWith('6')) { req.socket.destroy(); return; }
       return send({ code: 0, vendorpayment: { payment_id: id } });
     }
@@ -340,11 +368,31 @@ http.createServer((req, res) => {
     }
     if ((m = path.match(/^\/books\/v3\/vendorpayments\/(\d+)$/)) && req.method === 'GET') {
       if (!vendorPayments[m[1]]) return send({ code: 1002, message: 'not found' }, 404);
-      return send({ code: 0, vendorpayment: { vendorpayment_refunds: [], imported_transactions: [], ...vendorPayments[m[1]] } });
+      return send({ code: 0, vendorpayment: vendorDetail(vendorPayments[m[1]]) });
+    }
+    if ((m = path.match(/^\/books\/v3\/vendorpayments\/(\d+)$/)) && req.method === 'PUT') {
+      const v = vendorPayments[m[1]];
+      if (!v) return send({ code: 1002, message: 'not found' }, 404);
+      const j = JSON.parse(body);
+      log.push(`EDIT VENDORPAY ${m[1]} ${body}`);
+      const chq = String(j.reference_number || '');
+      if (chq.endsWith('8')) return send({ code: 9, message: 'Vendor payment edit rejected (mock)' }, 400);
+      // كما في زوهو: الفاتورة المطبَّقة من قبل تحتاج معرّف تطبيقها
+      const applied = vendorDetail(v).bills;
+      if ((j.bills || []).some((b) => !b.bill_payment_id && applied.some((x) => x.bill_id === b.bill_id))) {
+        return send({ code: 9, message: 'The amount entered is more than the balance due for the selected bills.' }, 400);
+      }
+      const { custom_fields: cfs = [], location_id: loc, ...rest } = j;
+      Object.assign(v, rest, Object.fromEntries(cfs.map((f) => [f.api_name, String(f.value)])), { last_modified_time: `edit-${++newSeq}` });
+      if (loc) v.location_name = loc === '7418406000000093289' ? 'ALGER' : 'EL EULMA';
+      if (chq.endsWith('6')) { req.socket.destroy(); return; }
+      return send({ code: 0, vendorpayment: { payment_id: m[1] } });
     }
     if ((m = path.match(/^\/books\/v3\/vendorpayments\/(\d+)$/)) && req.method === 'DELETE') {
       if (!vendorPayments[m[1]]) return send({ code: 1002, message: 'not found' }, 404);
       log.push(`DELETE VENDORPAY ${m[1]}`);
+      if (vendorPayments[m[1]].payment_mode === 'Check' && Number(vendorPayments[m[1]].amount) === 13) return send({ code: 9, message: 'Vendor payment delete rejected (mock)' }, 400);
+      if (vendorPayments[m[1]].payment_mode === 'Check' && Number(vendorPayments[m[1]].amount) === 14) { delete vendorPayments[m[1]]; req.socket.destroy(); return; }
       delete vendorPayments[m[1]];
       return send({ code: 0, message: 'The payment has been deleted.' });
     }
@@ -397,7 +445,10 @@ http.createServer((req, res) => {
     if ((m = path.match(/^\/books\/v3\/vendorpayments\/(\d+)\/attachment$/)) && req.method === 'POST') {
       if (!vendorPayments[m[1]]) return send({ code: 1002, message: 'not found' }, 404);
       log.push(`ATTACH VENDORPAY ${m[1]} ${body.length} bytes`);
-      vendorPayments[m[1]].has_attachment = true;
+      const vd = vendorPayments[m[1]];
+      vd.has_attachment = true;
+      vd.documents = [...(vd.documents || []), { document_id: `D${m[1]}`, file_type: 'jpg', file_name: 'cheque.jpg', attachment_order: (vd.documents || []).length + 1 }];
+      vd.last_modified_time = `att-${++newSeq}`;
       return send({ code: 0, message: 'The document has been attached.' });
     }
 

@@ -24,6 +24,7 @@ const STATUS_TONE: Record<string, 'outline' | 'bank' | 'done' | 'dashed' | 'urge
   'في الحوزة': 'outline', 'مودع في البنك': 'bank', 'محصّل': 'done', 'مظهّر لمورد': 'dashed', 'مرفوض': 'urgent', 'مظهّر': 'dashed',
 };
 
+export const outHash = (id: string) => '#cheques/out/c/' + encodeURIComponent(id);
 export const detailHash = (id: string) => '#cheques/c/' + encodeURIComponent(id);
 
 // شارات الحالة محايدة، والأحمر للمرفوض وحده لأنه عاجل. الكلمة تميّز الحالة لا اللون
@@ -53,6 +54,8 @@ export type CardOpts = {
   reasons?: { tone: 'alert' | 'warn' | 'info'; text: string }[];
   // معلومة إضافية في السطر الثاني بعد الموقع، مثل بنك الشيك الصادر أو العميل صاحب الشيك المظهّر
   meta?: React.ReactNode;
+  // صفحة أخرى غير صفحة شيك العميل، مثل شيك الشركة الصادر
+  href?: string;
 };
 
 // بطاقة الشيك في سطرين: العميل والمبلغ، ثم الرقم والتاريخ والموقع وشارة واحدة.
@@ -81,7 +84,7 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
 
   const ref = useRef<HTMLLIElement>(null);
   // اسم العميل والمبلغ ينتقلان إلى رأس صفحة الشيك
-  const open = () => { markShared(c.id, ref.current); location.hash = detailHash(c.id); };
+  const open = () => { markShared(c.id, ref.current); location.hash = o.href || detailHash(c.id); };
   const shared = isShared(c.id);
   const act = selectable ? () => o.onToggle?.(c) : o.link ? open : undefined;
 
