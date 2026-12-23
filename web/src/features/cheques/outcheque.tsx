@@ -9,28 +9,29 @@ import { Segmented } from '@/components/ui/segmented';
 import { Amount, Num } from '@/components/ltr';
 import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
-import { api, errText, isCutOff } from '@/lib/api';
-import { load as loadKey } from '@/lib/storage';
+import { api, errText, isCutOff, isRefused } from '@/lib/api';
 import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
 import { AllocList, KV, PartyPicker, type Party, type Suggest } from './pickers';
-import { LOC_FROM_LABEL, useChequePhoto, type Options } from './register';
+import { useChequePhoto, type Options } from './register';
 import { BigInput, FormBar, RegisterShell, ShotArea, SideRow, type Shell } from './regkit';
 import type { Line } from './types';
 
 type Preview = { lines: Line[]; unused: number; balance: number | null };
 type Form = {
-  requestId: string; image: string; vendor: Party; amount: number; cheque_number: string;
+  image: string; vendor: Party; amount: number; cheque_number: string;
   bank: string; bankLabel: string; location: string; locationLabel: string; date: string;
 };
 
-export function OutChequeForm({ shell, opts, onDone }: { shell: Shell; opts: Options; onDone: () => void }) {
+// المورد والموقع من الشاشة الأم، فيبقيان عند التبديل بين الشيك والتحويل
+export function OutChequeForm({ shell, opts, vendor, setVendor, location, setLocation, onDone }: {
+  shell: Shell; opts: Options; vendor: Party | null; setVendor: (p: Party | null) => void;
+  location: string; setLocation: (v: string) => void; onDone: () => void;
+}) {
   const banks = opts.out_banks || [];
-  const [vendor, setVendor] = useState<Party | null>(null);
   const [suggest, setSuggest] = useState<Suggest | null>(null);
   const [amount, setAmount] = useState('');
   const [number, setNumber] = useState('');
   const [bank, setBank] = useState(banks[0]?.key || '');
-  const [location, setLocation] = useState(() => LOC_FROM_LABEL[loadKey('shikati-location')] || '');
   const today = todayIso();
   const [date, setDate] = useState(today);
   const [error, setError] = useState('');
@@ -71,7 +72,7 @@ export function OutChequeForm({ shell, opts, onDone }: { shell: Shell; opts: Opt
   }
 
   const form: Form | null = vendor ? {
-    requestId: requestId.current, image, vendor, amount: parseAmount(amount) || 0, cheque_number: digits,
+    image, vendor, amount: parseAmount(amount) || 0, cheque_number: digits,
     bank, bankLabel: banks.find((b) => b.key === bank)?.label || '', location,
     locationLabel: opts.locations.find((l) => l.key === location)?.label || '', date,
   } : null;
@@ -100,7 +101,7 @@ export function OutChequeForm({ shell, opts, onDone }: { shell: Shell; opts: Opt
       <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label="سجّل شيك المورد" amount={parseAmount(amount)} onSubmit={submit} />
 
       {confirm && form ? (
-        <OutConfirm form={form} preview={confirm} onClose={(res, cut) => {
+        <OutConfirm requestId={requestId} form={form} preview={confirm} onClose={(res, cut) => {
           setConfirm(null);
           if (cut) locked.current = true;
           if (res) {
@@ -113,7 +114,7 @@ export function OutChequeForm({ shell, opts, onDone }: { shell: Shell; opts: Opt
   );
 }
 
-function OutConfirm({ form, preview, onClose }: { form: Form; preview: Preview; onClose: (res: any, cut: boolean) => void }) {
+function OutConfirm({ requestId, form, preview, onClose }: { requestId: React.MutableRefObject<string>; form: Form; preview: Preview; onClose: (res: any, cut: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
   const [cut, setCut] = useState(false);
@@ -128,7 +129,7 @@ function OutConfirm({ form, preview, onClose }: { form: Form; preview: Preview; 
     setFailed('');
     try {
       const res = await api('/api/m/cheques/register/out', { method: 'POST', body: {
-        request_id: form.requestId, vendor_id: form.vendor.id, vendor: form.vendor.name, amount: form.amount,
+        request_id: requestId.current, vendor_id: form.vendor.id, vendor: form.vendor.name, amount: form.amount,
         cheque_number: form.cheque_number, bank: form.bank, location: form.location, date: form.date, image: form.image || undefined,
       } });
       setBusy(false);
@@ -137,6 +138,7 @@ function OutConfirm({ form, preview, onClose }: { form: Form; preview: Preview; 
       setFailed(errText(e));
       // لا إعادة: لا نعرف إن كان زوهو أنشأ دفعة المورد
       if (isCutOff(e)) setCut(true);
+      if (isRefused(e)) requestId.current = newRequestId();
       setBusy(false);
     }
   }
@@ -156,7 +158,7 @@ function OutConfirm({ form, preview, onClose }: { form: Form; preview: Preview; 
       <h3 className="mb-1 mt-3 text-base">التوزيع على فواتير المورد</h3>
       <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا المورد." />
       {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> رصيداً مسبقاً عند المورد.</Note> : null}
-      <BankBalance balance={preview.balance} amount={form.amount} bankLabel={form.bankLabel} />
+      <BankBalance balance={preview.balance} amount={form.amount} bankLabel={form.bankLabel} after="بعد هذا الشيك" before="في البنك قبل تسليم الشيك" />
       <p className="text-sm text-muted">ستُنشأ في زوهو دفعة مورد من حساب {form.bankLabel} بحالة «سُلّم للمورد». تأكد أن البيانات تطابق الشيك.</p>
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
@@ -167,11 +169,11 @@ function OutConfirm({ form, preview, onClose }: { form: Form; preview: Preview; 
   );
 }
 
-// رصيد البنك في زوهو قبل الشيك وبعده: تحذير دون منع (اختيار ZEKRI يوم 29/11/2026).
+// رصيد البنك في زوهو قبل دفعة المورد وبعدها، للشيك وللتحويل: تحذير دون منع (اختيار ZEKRI يوم 29/11/2026).
 // رصيد الدفاتر في زوهو قد يختلف عن كشف البنك، فالقرار للمستخدم.
-function BankBalance({ balance, amount, bankLabel }: { balance: number | null; amount: number; bankLabel: string }) {
+export function BankBalance({ balance, amount, bankLabel, after: afterLabel, before }: { balance: number | null; amount: number; bankLabel: string; after: string; before: string }) {
   if (balance === null) {
-    return <Note tone="warn" className="mb-2 mt-3">تعذّرت قراءة رصيد {bankLabel} من زوهو. تأكد من الرصيد قبل تسليم الشيك.</Note>;
+    return <Note tone="warn" className="mb-2 mt-3">تعذّرت قراءة رصيد {bankLabel} من زوهو. تأكد من الرصيد {before}.</Note>;
   }
   const after = Math.round((balance - amount) * 100) / 100;
   return (
@@ -179,10 +181,10 @@ function BankBalance({ balance, amount, bankLabel }: { balance: number | null; a
       <h3 className="mb-1 mt-3 text-base">رصيد {bankLabel} في زوهو</h3>
       <dl className="m-0 flex flex-col">
         <KV label="الرصيد الآن"><Amount value={balance} /></KV>
-        <KV label="بعد هذا الشيك"><Amount value={after} className={after < 0 ? 'text-danger' : undefined} /></KV>
+        <KV label={afterLabel}><Amount value={after} className={after < 0 ? 'text-danger' : undefined} /></KV>
       </dl>
       {after < 0
-        ? <Note tone="warn" className="mb-2 mt-2">الرصيد في زوهو لا يكفي: ينقص <Amount value={-after} className="font-semibold" />. يمكنك التسجيل، لكن تأكد من الرصيد الفعلي في البنك قبل تسليم الشيك.</Note>
+        ? <Note tone="warn" className="mb-2 mt-2">الرصيد في زوهو لا يكفي: ينقص <Amount value={-after} className="font-semibold" />. يمكنك التسجيل، لكن تأكد من الرصيد الفعلي {before}.</Note>
         : <Note compact plain className="mt-1">رصيد الدفاتر في زوهو، وقد يختلف عن كشف البنك.</Note>}
     </>
   );

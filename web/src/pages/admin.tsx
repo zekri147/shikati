@@ -26,6 +26,7 @@ const ACTION: Record<string, string> = {
   'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
   'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
   deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
+  vendor_transfer: 'تحويل لمورد', 'undo.vendor_transfer': 'حذف تحويل لمورد',
   collect: 'تحصيل يدوي', 'collect.bank': 'تحصيل من إشعار البنك', 'bank.ingest': 'استقبال إشعارات البنك', 'bank.recheck': 'إعادة فحص إشعار البنك', 'bank.close': 'إغلاق إشعار البنك',
   'coll.ack.undo': 'تراجع عن إقرار دين', 'coll.dispute': 'اعتراض على دين', 'coll.dispute.comment': 'تعليق اعتراض في زوهو', 'coll.dispute.resolve': 'حسم تعليق اعتراض', 'coll.dispute.close': 'إغلاق اعتراض',
   'push.subscribe': 'تفعيل الإشعارات', 'push.unsubscribe': 'إيقاف الإشعارات', 'push.clear': 'حذف الإشعارات', 'notify.settings': 'إعدادات الإشعارات', 'notify.send': 'إشعار يدوي',
@@ -116,8 +117,8 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
       {u.role === 'rep' ? (
         <Button onClick={() => setAsk({ title: (u.can_vendor ? 'إيقاف دفعة المورد لـ ' : 'السماح بدفعة المورد لـ ') + u.display_name,
           text: u.can_vendor
-            ? 'لن يستطيع بعدها التظهير لمورد ولا تسجيل «شيك منّا لمورد». ما سجّله من قبل يبقى كما هو.'
-            : 'سيستطيع التظهير لمورد (وجهة «مورد آخر» و«إتمام التظهير»)، وتسجيل «شيك منّا لمورد» من حساب البنك. كلاهما يُنشئ دفعة مورد في زوهو.',
+            ? 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.'
+            : 'سيستطيع التظهير لمورد (وجهة «مورد آخر» و«إتمام التظهير»)، وتسجيل دفعة لمورد من حساب البنك، بشيك أو بتحويل بنكي. كل ذلك يُنشئ دفعة مورد في زوهو.',
           okText: u.can_vendor ? 'أوقفها' : 'اسمح بها', danger: !!u.can_vendor,
           run: async () => { await post('vendor', { on: !u.can_vendor }); toast(u.can_vendor ? 'أُوقفت دفعة المورد' : 'سُمح بدفعة المورد'); await refresh(); } })}>
           دفعة المورد: {u.can_vendor ? 'مسموحة' : 'غير مسموحة'}
@@ -323,7 +324,7 @@ export function AdminPage() {
                       <span className="min-w-0">
                         <span className="block font-semibold">{k.label}: {k.party || '—'}</span>
                         <span className="flex flex-wrap gap-x-1 text-sm text-muted">
-                          {k.ref ? <><span>{k.kind === 'transfer' ? 'المرجع' : 'شيك'} <Num>{k.ref}</Num></span><span aria-hidden>·</span></> : null}
+                          {k.ref ? <><span>{k.kind === 'transfer' || k.kind === 'vendor_transfer' ? 'المرجع' : 'شيك'} <Num>{k.ref}</Num></span><span aria-hidden>·</span></> : null}
                           <span>{k.display_name || '—'}</span>
                         </span>
                         <span className="block text-sm text-muted"><Num>{fmtDateTime(k.started_at)}</Num></span>

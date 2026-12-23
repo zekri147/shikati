@@ -1,8 +1,8 @@
-// قطع شاشة التسجيل (ميداني 2.0)، مشتركة بين شيك العميل والتحويل البنكي وشيك المورد:
+// قطع شاشة التسجيل (ميداني 2.0)، مشتركة بين دفعة العميل ودفعة المورد، بشيك أو بتحويل:
 // الأعلى الداكن بالإغلاق ونوع التسجيل والصورة، ولوح البيانات تحته، والحقول الكبيرة بخط سفلي، والزر الثابت بالمبلغ.
 import { forwardRef, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, ImageIcon, X } from 'lucide-react';
+import { Camera, ImageIcon, X, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Amount } from '@/components/ltr';
 import { cn } from '@/lib/utils';
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 export type ReadNote = { tone?: 'warn' | 'ok'; text: string } | null;
 
 // رأس شاشة التسجيل: أعلى داكن فيه الإغلاق ونوع التسجيل، ثم الصورة، ثم لوح البيانات تحته
-export function RegisterShell({ onClose, kindSwitch, top, children }: { onClose: () => void; kindSwitch: React.ReactNode; top?: React.ReactNode; children: React.ReactNode }) {
+export function RegisterShell({ onClose, kindSwitch, title, top, children }: { onClose: () => void; kindSwitch: React.ReactNode; title?: string; top?: React.ReactNode; children: React.ReactNode }) {
   return (
     <>
       <div className="-mx-4 -mt-[calc(16px+env(safe-area-inset-top))] bg-hero px-4 pb-12 pt-[calc(12px+env(safe-area-inset-top))] text-white [&_:focus-visible]:outline-white">
@@ -18,7 +18,7 @@ export function RegisterShell({ onClose, kindSwitch, top, children }: { onClose:
           <button type="button" onClick={onClose} aria-label="إغلاق" className="flex size-11 flex-none items-center justify-center bg-hero-raised text-white active:bg-press-on-dark">
             <X aria-hidden className="size-5.5" />
           </button>
-          <h1 className="m-0 text-base font-semibold">تسجيل جديد</h1>
+          <h1 className="m-0 text-base font-semibold">{title || 'تسجيل جديد'}</h1>
           <span aria-hidden className="size-11 flex-none" />
         </div>
         {kindSwitch ? <div className="mt-4">{kindSwitch}</div> : null}
@@ -30,16 +30,16 @@ export function RegisterShell({ onClose, kindSwitch, top, children }: { onClose:
 }
 
 // ما يمرّره RegisterPage إلى كل نموذج ليرسم رأسه بنفسه، مع صورته
-export type Shell = { onClose: () => void; kindSwitch: React.ReactNode };
+export type Shell = { onClose: () => void; kindSwitch: React.ReactNode; title?: string };
 
-// نوع التسجيل على الداكن: المختار لوح أبيض
-export function KindSwitch<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
+// سؤال من اختيارين على الداكن (ممّن أو لمن، ثم كيف): المختار لوح أبيض
+export function KindSwitch<T extends string>({ label, value, onChange, options }: { label: string; value: T; onChange: (v: T) => void; options: { value: T; label: string; icon: LucideIcon }[] }) {
   return (
-    <div role="radiogroup" aria-label="نوع التسجيل" className="flex gap-1 bg-hero-raised p-1">
+    <div role="radiogroup" aria-label={label} className="flex gap-1 bg-hero-raised p-1">
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}
-          className={cn('min-h-11 flex-1 px-2 text-sm', o.value === value ? 'bg-white font-bold text-ink-black' : 'text-white active:bg-press-on-dark')}>
-          {o.label}
+          className={cn('flex min-h-11 flex-1 items-center justify-center gap-2 px-2 text-base', o.value === value ? 'bg-white font-bold text-ink-black' : 'text-white active:bg-press-on-dark')}>
+          <o.icon aria-hidden className="size-4.5 flex-none" />{o.label}
         </button>
       ))}
     </div>

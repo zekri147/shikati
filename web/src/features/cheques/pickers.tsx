@@ -40,6 +40,9 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
     return () => clearTimeout(t);
   }, [q, isVendor]);
 
+  // نص البحث يُمسح عند الاختيار، وإلا ظهر الاسم القديم في الحقل حين يُفرَّغ النموذج بعد التسجيل
+  const pick = (c: Party) => { onChange(c); setQ(''); setList(null); };
+
   if (value) {
     return (
       <div className="mt-2 flex items-center justify-between gap-2 border-s-3 border-s-brand bg-brand-tint px-2 py-2">
@@ -66,7 +69,7 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
               <ul className="m-0 list-none border border-line p-0">
                 {suggest.list.map((c) => (
                   <li key={c.id} className="border-b border-line last:border-b-0">
-                    <button type="button" className="block min-h-11 w-full bg-surface px-3 py-2 text-start text-base active:bg-surface-alt" onClick={() => onChange(c)}>{c.name}</button>
+                    <button type="button" className="block min-h-11 w-full bg-surface px-3 py-2 text-start text-base active:bg-surface-alt" onClick={() => pick(c)}>{c.name}</button>
                   </li>
                 ))}
               </ul>
@@ -78,7 +81,7 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
         <ul className="mt-1 list-none border border-line p-0">
           {list.length ? list.map((c) => (
             <li key={c.id} className="border-b border-line last:border-b-0">
-              <button type="button" className="block min-h-11 w-full bg-surface px-3 py-2 text-start text-base active:bg-surface-alt" onClick={() => { onChange(c); setList(null); }}>{c.name}</button>
+              <button type="button" className="block min-h-11 w-full bg-surface px-3 py-2 text-start text-base active:bg-surface-alt" onClick={() => pick(c)}>{c.name}</button>
             </li>
           )) : <li className="px-3 py-2 text-sm text-muted">{isVendor ? 'لا مورد بهذا الاسم.' : 'لا عميل بهذا الاسم.'}</li>}
         </ul>

@@ -48,7 +48,11 @@ const SCREENS = [
   { name: 'register', path: '/#cheques/new' },
   // التحويل البنكي وشيك المورد بشكل التسجيل نفسه (3/12/2026)
   { name: 'register-transfer', path: '/#cheques/new', act: async (p) => { await p.getByRole('radio', { name: 'تحويل بنكي' }).click(); } },
-  { name: 'register-out', path: '/#cheques/new', act: async (p) => { await p.getByRole('radio', { name: 'شيك لمورد' }).click(); } },
+  { name: 'register-out', path: '/#cheques/new', act: async (p) => { await p.getByRole('radio', { name: 'دفعنا لمورد' }).click(); } },
+  { name: 'register-out-transfer', path: '/#cheques/new', act: async (p) => {
+    await p.getByRole('radio', { name: 'دفعنا لمورد' }).click();
+    await p.getByRole('radio', { name: 'تحويل بنكي' }).click();
+  } },
   { name: 'detail', path: '/#cheques/c/7418400000000001' },
   { name: 'detail-endorsed', path: '/#cheques/c/7418400000000029' },
   // قسم التحصيل: المدير يرى الكل (للمندوب: SHOTS_USER=amine أو zakaria)

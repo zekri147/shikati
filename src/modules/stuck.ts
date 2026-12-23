@@ -12,7 +12,7 @@ import { CACHE_KEY } from './constants';
 const STALE_PENDING_SEC = 300;
 const STALE = `-${STALE_PENDING_SEC} seconds`;
 
-type Kind = 'deposit' | 'collect' | 'register' | 'endorse' | 'outcheque' | 'transfer';
+type Kind = 'deposit' | 'collect' | 'register' | 'endorse' | 'outcheque' | 'transfer' | 'vendor_transfer';
 
 interface KindDef {
   table: string;
@@ -54,9 +54,14 @@ const KINDS: Record<Kind, KindDef> = {
     select: "request_id AS key, display_name, vendor AS party, cheque_number AS ref, amount, message, state, started_at, vendor_payment_id AS payment_id",
   },
   transfer: {
-    table: 'transfers', key: 'request_id', label: 'تحويل بنكي', canDone: true,
+    table: 'transfers', key: 'request_id', label: 'تحويل من عميل', canDone: true,
     check: 'ابحث في دفعات العميل في زوهو عن التحويل بالمبلغ والتاريخ والمرجع: هل أُنشئت الدفعة؟ وهل لها إيداع في البنك؟ إن بقيت في الحوزة دون إيداع فاحذفها أو أودعها في زوهو قبل الحسم.',
     select: "request_id AS key, display_name, customer AS party, reference AS ref, amount, message, state, started_at, payment_id",
+  },
+  vendor_transfer: {
+    table: 'vendor_transfers', key: 'request_id', label: 'تحويل لمورد', canDone: true,
+    check: 'ابحث في دفعات المورد في زوهو عن التحويل بالمبلغ والتاريخ والمرجع: هل أُنشئت الدفعة؟',
+    select: "request_id AS key, display_name, vendor AS party, reference AS ref, amount, message, state, started_at, payment_id",
   },
 };
 
