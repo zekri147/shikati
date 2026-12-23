@@ -12,6 +12,7 @@ import { canEndorse, handleBillsPreview, handleEndorse, searchVendors } from './
 import { handleOutCheque, handleOutPreview } from './outcheque';
 import { handleUndo } from './undo';
 import { handleTransfer, handleTransferUndo, listTransfers, TRANSFER_BANKS } from './transfer';
+import { handleVendorTransfer, handleVendorTransferPreview, handleVendorTransferUndo, listVendorTransfers } from './vendortransfer';
 import { handleEdit, handleEditPreview } from './edit';
 import { custodyMap, custodyPeople, handleCustody, handleCustodyBatch, type CustodyInfo } from './custody';
 import { chequeNumber, wrongAccountText } from './fields';
@@ -435,6 +436,11 @@ export const chequesModule: AppModule = {
     if (req.method === 'POST' && subpath === '/register/transfer') return handleTransfer(req, env, user);
     if (req.method === 'GET' && subpath === '/transfers') return listTransfers(env, user);
     if (req.method === 'POST' && subpath === '/transfers/undo') return handleTransferUndo(req, env, user);
+    // التحويل البنكي إلى مورد: دفعة مورد من حساب البنك (vendortransfer.ts)
+    if (req.method === 'POST' && subpath === '/register/vendor-transfer/preview') return handleVendorTransferPreview(req, env, user);
+    if (req.method === 'POST' && subpath === '/register/vendor-transfer') return handleVendorTransfer(req, env, user);
+    if (req.method === 'GET' && subpath === '/vendor-transfers') return listVendorTransfers(env, user);
+    if (req.method === 'POST' && subpath === '/vendor-transfers/undo') return handleVendorTransferUndo(req, env, user);
     const img = subpath.match(/^\/image\/(\d{10,25})$/);
     if (req.method === 'GET' && img) return handleChequeImage(env, img[1]);
     const rot = subpath.match(/^\/image\/(\d{10,25})\/rotation$/);

@@ -27,7 +27,7 @@ export const outBankOptions = () => Object.entries(OUT_BANKS).map(([key, b]) => 
 
 // رصيد حساب البنك في زوهو (رصيد الدفاتر، لا كشف البنك). قراءة فقط، للتحذير دون منع (اختيار ZEKRI يوم 29/11/2026).
 // تعذّر القراءة لا يوقف التسجيل: يُعاد null فتقول بطاقة التأكيد إن الرصيد لم يُقرأ.
-async function bankBalance(env: Env, account: string): Promise<number | null> {
+export async function bankBalance(env: Env, account: string): Promise<number | null> {
   try {
     const r = await zohoGet<{ bankaccount?: { balance?: number | string } }>(env, `/bankaccounts/${account}`);
     const n = Number(r.bankaccount?.balance);

@@ -1,9 +1,11 @@
 // تسجيل شيك جديد: صورة الشيك ← قراءة المبلغ والرقم بكلود ← اختيار العميل بالبحث ← دفعة في زوهو،
 // ومع وجهة «مورد آخر» دفعة مورد من حساب الشيكات المظهّرة.
-// وللمدير نوع ثانٍ «شيك منّا لمورد» (outcheque.tsx): دفعة مورد من حساب البنك.
-// ولكل من يسجّل «تحويل بنكي» (transfer.tsx): دفعة عميل تُودَع فوراً في البنك، دون عهدة.
+// في أعلاها سؤالان (23/12/2026، بطلب ZEKRI): استلمنا من عميل أو دفعنا لمورد؟ ثم بشيك أو بتحويل بنكي؟
+// شيك المورد في outcheque.tsx، والتحويل من عميل أو إلى مورد في transfer.tsx. ودفعة المورد للمدير ولمن أذن له،
+// وغيره لا يرى السؤال الأول.
 // القراءة اقتراح فقط، ولا يُكتب شيء في زوهو قبل «تسجيل الشيك» في بطاقة التأكيد.
 import { useEffect, useRef, useState } from 'react';
+import { ArrowDownToLine, ArrowUpFromLine, Landmark, ReceiptText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/datefield';
 import { Modal, ModalActions } from '@/components/ui/dialog';
@@ -11,7 +13,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Amount, Num } from '@/components/ltr';
 import { Empty, ErrorBox, FormError, Note, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
-import { api, errText, isCutOff } from '@/lib/api';
+import { api, errText, isCutOff, isRefused } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
 import { load as loadKey } from '@/lib/storage';
 import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
@@ -80,7 +82,10 @@ export function registerFor(p: Party) { preset = p; location.hash = '#cheques/ne
 export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => void; onClose: () => void }) {
   const [opts, setOpts] = useState<Options | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [kind, setKind] = useState<'in' | 'out' | 'transfer'>('in');
+  const [party, setParty] = useState<'customer' | 'vendor'>('customer');
+  const [method, setMethod] = useState<'cheque' | 'transfer'>('cheque');
+  // المورد الذي ندفع له، غير مورد التظهير أدناه
+  const [payee, setPayee] = useState<Party | null>(null);
   const [outKey, setOutKey] = useState(0);
   const [customer, setCustomer] = useState<Party | null>(() => { const p = preset; preset = null; return p; });
   const [suggest, setSuggest] = useState<Suggest | null>(null);
@@ -114,21 +119,30 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
   if (!opts) return <RegisterShell onClose={onClose} kindSwitch={null}><SkeletonList className="mt-0" rows={4} /></RegisterShell>;
   if (!opts.can_register) return <RegisterShell onClose={onClose} kindSwitch={null}><Empty>ليست لديك صلاحية تسجيل الشيكات.</Empty></RegisterShell>;
 
-  // ماذا يُسجَّل: شيك من عميل، أو تحويل بنكي من عميل، وللمدير شيك منّا لمورد (دفعة مورد من البنك).
-  // بيانات شيك العميل تبقى عند التبديل، والعميل والموقع مشتركان بين الشيك والتحويل.
-  const kinds: { value: 'in' | 'out' | 'transfer'; label: string }[] = [{ value: 'in', label: opts.out_banks ? 'شيك عميل' : 'شيك من عميل' }];
-  if (opts.transfer_banks?.length) kinds.push({ value: 'transfer', label: 'تحويل بنكي' });
-  if (opts.out_banks) kinds.push({ value: 'out', label: 'شيك لمورد' });
-  const kindSwitch = kinds.length > 1 ? <KindSwitch value={kind} onChange={setKind} options={kinds} /> : null;
-  if (kind === 'transfer' && opts.transfer_banks?.length) {
+  // سؤالان بدل قائمة أنواع. الطريقة تبقى عند تغيير الطرف، والطرف والموقع مشتركان بين الشيك والتحويل،
+  // وصورة الإشعار وبياناته تبقى بين تحويل العميل وتحويل المورد. العنوان يقول ماذا يُسجَّل.
+  const kindSwitch = (
+    <div className="flex flex-col gap-2">
+      {opts.out_banks ? (
+        <KindSwitch label="ممّن أو لمن الدفعة" value={party} onChange={setParty}
+          options={[{ value: 'customer', label: 'استلمنا من عميل', icon: ArrowDownToLine }, { value: 'vendor', label: 'دفعنا لمورد', icon: ArrowUpFromLine }]} />
+      ) : null}
+      <KindSwitch label="طريقة الدفع" value={method} onChange={setMethod}
+        options={[{ value: 'cheque', label: 'شيك', icon: ReceiptText }, { value: 'transfer', label: 'تحويل بنكي', icon: Landmark }]} />
+    </div>
+  );
+  const title = `${method === 'cheque' ? 'شيك' : 'تحويل'} ${party === 'customer' ? 'من عميل' : 'لمورد'}`;
+  const shell = { onClose, kindSwitch, title };
+  if (method === 'transfer') {
     return (
-      <TransferForm shell={{ onClose, kindSwitch }} opts={opts} customer={customer} setCustomer={setCustomer} location={location} setLocation={setLocation}
-        onDone={onDone} />
+      <TransferForm shell={shell} opts={opts} party={party} who={party === 'vendor' ? payee : customer} setWho={party === 'vendor' ? setPayee : setCustomer}
+        location={location} setLocation={setLocation} onDone={onDone} />
     );
   }
-  if (kind === 'out' && opts.out_banks) {
+  if (party === 'vendor') {
     return (
-      <OutChequeForm key={outKey} shell={{ onClose, kindSwitch }} opts={opts} onDone={() => { setOutKey((k) => k + 1); scrollTo({ top: 0 }); }} />
+      <OutChequeForm key={outKey} shell={shell} opts={opts} vendor={payee} setVendor={setPayee} location={location} setLocation={setLocation}
+        onDone={() => { setPayee(null); setOutKey((k) => k + 1); scrollTo({ top: 0 }); }} />
     );
   }
 
@@ -167,13 +181,13 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
   }
 
   const form = {
-    requestId: requestId.current, image, customer: customer!, vendor, amount: parseAmount(amount) || 0,
+    image, customer: customer!, vendor, amount: parseAmount(amount) || 0,
     cheque_number: number.replace(/\D/g, ''), destination, location, locationLabel: locLabels[location] || '', date,
   };
 
   const amt = parseAmount(amount);
   return (
-    <RegisterShell onClose={onClose} kindSwitch={kindSwitch} top={<ShotArea image={image} reading={reading} readNote={readNote} onFile={onFile} />}>
+    <RegisterShell {...shell} top={<ShotArea image={image} reading={reading} readNote={readNote} onFile={onFile} />}>
       {/* المبلغ والرقم كبيران بخط سفلي: يطابقهما الموظف مع الصورة فوقهما */}
       <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
         <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
@@ -197,7 +211,7 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
       <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label="سجّل الشيك" amount={amt} onSubmit={submit} />
 
       {confirm ? (
-        <RegisterConfirm form={form} preview={confirm} onClose={(res, cut) => {
+        <RegisterConfirm requestId={requestId} form={form} preview={confirm} onClose={(res, cut) => {
           setConfirm(null);
           if (cut) locked.current = true;
           if (res) { toast(res.warning || 'تم تسجيل الشيك', res.warning ? 'warn' : 'ok'); setTimeout(() => onDone(res.payment_id), 0); }
@@ -207,7 +221,7 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
   );
 }
 
-function RegisterConfirm({ form, preview, onClose }: { form: any; preview: Preview; onClose: (res: any, cut: boolean) => void }) {
+function RegisterConfirm({ requestId, form, preview, onClose }: { requestId: React.MutableRefObject<string>; form: any; preview: Preview; onClose: (res: any, cut: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
   const [cut, setCut] = useState(false);
@@ -224,7 +238,7 @@ function RegisterConfirm({ form, preview, onClose }: { form: any; preview: Previ
     setFailed('');
     try {
       const res = await api('/api/m/cheques/register', { method: 'POST', body: {
-        request_id: form.requestId, customer_id: form.customer.id, customer: form.customer.name,
+        request_id: requestId.current, customer_id: form.customer.id, customer: form.customer.name,
         amount: form.amount, cheque_number: form.cheque_number, destination: form.destination, location: form.location,
         image: form.image || undefined, date: form.date,
         vendor_id: endorsed ? form.vendor.id : undefined, vendor: endorsed ? form.vendor.name : undefined,
@@ -235,6 +249,7 @@ function RegisterConfirm({ form, preview, onClose }: { form: any; preview: Previ
       setFailed(errText(e));
       // لا إعادة: لا نعرف إن كان زوهو أنشأ الدفعة
       if (isCutOff(e)) setCut(true);
+      if (isRefused(e)) requestId.current = newRequestId();
       setBusy(false);
     }
   }

@@ -32,6 +32,8 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
 
 // انقطاع الرد بعد طلب كتابة: لا نعرف إن نُفّذ، فلا يُعرض زر إعادة
 export const isCutOff = (e: unknown) => e instanceof ApiError && (e.status === 504 || e.status === 0);
+// رفض صريح: لم يُكتب شيء، فالمحاولة التالية طلب جديد بمعرّف جديد. الخطأ 500 لا يؤكد ذلك فلا يدخل هنا
+export const isRefused = (e: unknown) => e instanceof ApiError && !isCutOff(e) && e.status !== 500;
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export type Me = {

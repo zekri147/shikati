@@ -40,6 +40,7 @@
 //   «#قطع» ينقطع الرد بعد الإرسال    «#رفض» زوهو يرفض بالرمز 57 (صلاحية ناقصة)    غير ذلك: نجاح
 // ودفعة المورد عند التظهير وشيك الشركة الصادر (POST /vendorpayments) حسب آخر رقم في رقم الشيك:
 //   8 زوهو يرفض دفعة المورد     6 ينقطع الرد بعد الإرسال
+// والتحويل إلى مورد كذلك، حسب آخر رقم في المرجع. والمورد «ORWELD FOREIGN» حسابه بالدولار، فيرفضه التطبيق.
 // وقائمة «صادرة» (GET /vendorpayments?filter_by=PaymentMode.Check): شيكان من الشركة (AGB وCPA)، ودفعة المورد القديمة للمظهّر ..29
 // ورصيد البنك (GET /bankaccounts/<id>): AGB فيه 1 297 175.87، وCPA فيه 120 000، والرستمية تفشل قراءته.
 // وخدمة إشعارات وهمية: POST /push/<اسم> يحفظ الإشعار المشفّر، وGET /__push يعرض ما وصل
@@ -146,6 +147,7 @@ const CONTACTS = [
   // مورد يحمل اسم عميل: يجب ألا يظهر في بحث العملاء
   { contact_id: '7418400000100091', contact_name: 'SARL COMINOX', contact_type: 'vendor' },
   { contact_id: '7418400000100092', contact_name: 'SARL ACIER FOURNISSEUR', contact_type: 'vendor' },
+  { contact_id: '7418400000100093', contact_name: 'ORWELD FOREIGN', contact_type: 'vendor', currency_code: 'USD' },
 ];
 // فواتير غير مدفوعة لكل عميل، الأقدم أولاً
 const INVOICES = {};
@@ -296,7 +298,7 @@ http.createServer((req, res) => {
       if (!c) return send({ code: 1002, message: 'Contact does not exist.' }, 404);
       const n = Number(m[1].slice(-2));
       const owner = c.cf_owner ?? (n <= 2 ? 'AMINE' : n <= 4 ? 'ZAKARIA' : '');
-      return send({ code: 0, contact: { ...c, cf_owner: owner, custom_field_hash: { cf_owner: owner } } });
+      return send({ code: 0, contact: { ...c, currency_code: c.currency_code || 'DZD', cf_owner: owner, custom_field_hash: { cf_owner: owner } } });
     }
     if (path === '/books/v3/contacts' && req.method === 'GET' && !url.searchParams.get('search_text')) {
       const page = Number(url.searchParams.get('page') || 1);
@@ -324,17 +326,21 @@ http.createServer((req, res) => {
       if (chq.endsWith('8')) return send({ code: 9, message: 'Vendor payment rejected (mock)' }, 400);
       const id = `74184000009${String(++newSeq).padStart(5, '0')}`;
       vendorPayments[id] = { ...j, payment_id: id, payment_number: `VP${newSeq}`, vendor_name: (CONTACTS.find((c) => c.contact_id === j.vendor_id) || {}).contact_name,
-        paid_through_account_id: j.paid_through_account_id, ...Object.fromEntries(j.custom_fields.map((f) => [`${f.api_name}_unformatted`, f.value])), cf_n_cheque: String(j.custom_fields.find((f) => f.api_name === 'cf_n_cheque')?.value ?? '') };
+        paid_through_account_id: j.paid_through_account_id, ...Object.fromEntries((j.custom_fields || []).map((f) => [`${f.api_name}_unformatted`, f.value])), cf_n_cheque: String((j.custom_fields || []).find((f) => f.api_name === 'cf_n_cheque')?.value ?? '') };
       if (chq.endsWith('6')) { req.socket.destroy(); return; }
       return send({ code: 0, vendorpayment: { payment_id: id } });
     }
     if (path === '/books/v3/vendorpayments' && req.method === 'GET') {
       const amt = Number(url.searchParams.get('amount'));
       const ven = url.searchParams.get('vendor_id');
-      const mode = { 'PaymentMode.Check': 'Check' }[url.searchParams.get('filter_by')];
+      const mode = { 'PaymentMode.Check': 'Check', 'PaymentMode.BankTransfer': 'Bank Transfer' }[url.searchParams.get('filter_by')];
       const list = Object.values(vendorPayments).filter((v) => (!amt || Number(v.amount) === amt) && (!ven || v.vendor_id === ven) && (!mode || (v.payment_mode || 'Check') === mode))
         .map((v) => ({ ...v, location_name: v.location_name || 'ALGER', date: v.date || day(0) }));
       return send({ code: 0, vendorpayments: list, page_context: { has_more_page: false } });
+    }
+    if ((m = path.match(/^\/books\/v3\/vendorpayments\/(\d+)$/)) && req.method === 'GET') {
+      if (!vendorPayments[m[1]]) return send({ code: 1002, message: 'not found' }, 404);
+      return send({ code: 0, vendorpayment: { vendorpayment_refunds: [], imported_transactions: [], ...vendorPayments[m[1]] } });
     }
     if ((m = path.match(/^\/books\/v3\/vendorpayments\/(\d+)$/)) && req.method === 'DELETE') {
       if (!vendorPayments[m[1]]) return send({ code: 1002, message: 'not found' }, 404);
