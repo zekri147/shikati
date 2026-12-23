@@ -6,7 +6,7 @@ import { DEPOSIT_DATE_FIELD } from './depositdate';
 import { bankCollectedDate, showDate } from './banksms';
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DEST, NO_RETRY_PREFIX, STATUS, todayAlgiers } from './constants';
 import { collectUnsettled, MANUAL_LINE_RE, MANUAL_UNDO_TEXT } from './cashin';
-import { transferBankLabel } from './transfer';
+import { isBankTransfer, transferBankLabel } from './transfer';
 
 // التراجع عن آخر عملية على الشيك، بموافقة ZEKRI يوم 2/11/2026:
 //   الإيداع  ← حذف المعاملة البنكية، والحالة تعود «في الحوزة»
@@ -110,7 +110,7 @@ export async function undoPlan(env: Env, p: Payment): Promise<UndoPlan | null> {
   }
 
   // التحويل البنكي لا يُتراجع عن إيداعه وحده: يُحذف كله، إيداعه ودفعته، من «تحويلات سجّلتها» (transfer.ts)
-  if (transferBankLabel(p)) return null;
+  if (isBankTransfer(p)) return null;
 
   // 1. الإيداع. وللرستمية الإيداع هو تسليمه في الجزائر أو قسنطينة، فيُسمّى «التسليم» (طلب ZEKRI يوم 23/11/2026)
   if (deposits.length > 0) {

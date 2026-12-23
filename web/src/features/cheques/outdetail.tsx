@@ -1,5 +1,6 @@
-// صفحة شيك الشركة الصادر لمورد (#cheques/out/c/<دفعة المورد>)، بشكل صفحة شيك العميل نفسه:
+// صفحة شيك الشركة الصادر لمورد أو التحويل البنكي إليه (#cheques/out/c/<دفعة المورد>)، بشكل صفحة شيك العميل نفسه:
 // البطاقة والصورة والبيانات والفواتير، و«المزيد» فيه التعديل والحذف (بموافقة ZEKRI يوم 23/12/2026).
+// التحويل لا يُعدَّل: يحذفه من سجّله أو المدير، بالبطاقة نفسها التي في شاشة التسجيل.
 // لا يُكتب شيء في زوهو قبل بطاقة التأكيد، ولا إعادة بعد انقطاع الرد.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MoreHorizontal } from 'lucide-react';
@@ -8,13 +9,13 @@ import { DateField } from '@/components/ui/datefield';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdown';
 import { Segmented } from '@/components/ui/segmented';
-import { Amount, Num } from '@/components/ltr';
+import { Amount, Ltr, Num } from '@/components/ltr';
 import { ErrorBox, FormError, Note, SkeletonList, Slab, SlabTop } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff, type Me } from '@/lib/api';
 import { navigate } from '@/lib/back';
 import { readCache } from '@/lib/cache';
-import { fmtDate, fmtDateTime, parseAmount, todayIso } from '@/lib/format';
+import { fmtAmount, fmtDate, fmtDateTime, parseAmount, todayIso } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { ChequeFace } from './detail';
 import { ChangeList, PhotoButtons, useNewPhoto, type Change } from './edit';
@@ -22,9 +23,11 @@ import { ChequeImage } from './media';
 import { BankBalance } from './outcheque';
 import { AllocList, Block, KV } from './pickers';
 import { BigInput, SideRow } from './regkit';
+import { DeleteTransferDialog } from './transfer';
 import type { Line, OutCheque } from './types';
 
 type OutDetail = {
+  transfer: boolean; reference: string; foreign: { amount: number; currency: string } | null;
   id: string; vendor: string; amount: number; unused: number; date: string; cheque_number: string; bank: string; bank_label: string;
   location_key: string; location: string; status: string; has_image: boolean; version: string; number: string; recorded_by: string; description: string;
   bills: { number: string; date: string; applied: number; balance: number }[];
@@ -32,9 +35,10 @@ type OutDetail = {
   history: { at: string; username: string | null; action: string; result: string; details: string | null }[];
 };
 
-const ACTIONS: Record<string, string> = { outcheque: 'تسجيل الشيك', 'edit.outcheque': 'تعديل الشيك', 'undo.outcheque': 'حذف الشيك' };
+const ACTIONS: Record<string, string> = { outcheque: 'تسجيل الشيك', 'edit.outcheque': 'تعديل الشيك', 'undo.outcheque': 'حذف الشيك', vendor_transfer: 'تسجيل التحويل', 'undo.vendor_transfer': 'حذف التحويل' };
 const RESULTS: Record<string, string> = { denied: 'مرفوض', error: 'لم يصل رد' };
 const DELETE_EFFECT = 'تُحذف دفعة المورد من زوهو، فتعود فواتيره غير مدفوعة ويتحرر رقم الشيك.';
+const DELETE_TRANSFER_EFFECT = 'تُحذف دفعة المورد من زوهو، فتعود فواتيره غير مدفوعة ويعود المبلغ إلى رصيد البنك في زوهو. الحذف لا يسترجع المال من البنك.';
 
 export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: () => void }) {
   // الشيك من القائمة المحفوظة، فيظهر رأسه فوراً قبل وصول التفاصيل
@@ -51,7 +55,7 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
       const x = await api<OutDetail>('/api/m/cheques/out/' + encodeURIComponent(id));
       setD(x);
       setError('');
-      document.title = 'شيك إلى ' + x.vendor;
+      document.title = (x.transfer ? 'تحويل إلى ' : 'شيك إلى ') + x.vendor;
     } catch (e) {
       setD(null);
       setError(errText(e));
@@ -59,15 +63,15 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
   }, [id]);
   useEffect(() => { reload(); }, [reload]);
 
-  const face = (o: { vendor: string; amount: number; cheque_number: string; date: string; location: string }, bank: string) => (
-    <ChequeFace dateWord="سُلّم" c={{ customer: o.vendor, amount: o.amount, cheque_number: o.cheque_number, date: o.date, location: o.location, destination: bank }} />
+  const face = (o: { vendor: string; amount: number; cheque_number: string; date: string; location: string }, bank: string, transfer: boolean) => (
+    <ChequeFace dateWord={transfer ? 'حُوّل' : 'سُلّم'} c={{ transfer: transfer ? bank : null, customer: o.vendor, amount: o.amount, cheque_number: o.cheque_number, date: o.date, location: o.location, destination: bank }} />
   );
-  const title = (n?: string) => (n ? <>شيك صادر <Num>{n}</Num></> : 'شيك صادر');
+  const title = (n?: string, transferBank?: string) => (transferBank ? <>تحويل من {transferBank}</> : n ? <>شيك صادر <Num>{n}</Num></> : 'شيك صادر');
 
   if (!d) {
     return (
       <>
-        <Slab><SlabTop onBack={onBack} extra={title(preview?.cheque_number)} />{preview && !error ? face(preview, preview.bank) : null}</Slab>
+        <Slab><SlabTop onBack={onBack} extra={preview ? title(preview.cheque_number, preview.kind === 'transfer' ? preview.bank || 'البنك' : undefined) : 'دفعة صادرة'} />{preview && !error ? face(preview, preview.bank, preview.kind === 'transfer') : null}</Slab>
         {error ? <><ErrorBox>{error}</ErrorBox><Button className="mt-3 w-full" onClick={() => { setError(''); reload(); }}>أعد المحاولة</Button></> : <SkeletonList rows={4} />}
       </>
     );
@@ -78,26 +82,26 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
   return (
     <>
       <Slab>
-        <SlabTop onBack={onBack} extra={title(d.cheque_number)} end={(
+        <SlabTop onBack={onBack} extra={title(d.cheque_number, d.transfer ? d.bank_label || 'البنك' : undefined)} end={(
           <Menu dir="rtl">
             <MenuTrigger asChild>
-              <button type="button" aria-label="المزيد: تعديل أو حذف" className="flex size-11 flex-none items-center justify-center bg-hero-raised text-white active:bg-press-on-dark">
+              <button type="button" aria-label={d.transfer ? 'المزيد: حذف' : 'المزيد: تعديل أو حذف'} className="flex size-11 flex-none items-center justify-center bg-hero-raised text-white active:bg-press-on-dark">
                 <MoreHorizontal aria-hidden className="size-5.5" />
               </button>
             </MenuTrigger>
             <MenuContent align="end" className="min-w-[280px]">
-              <MenuItem blocked={!!d.blocker} className="flex-col items-start py-2" onSelect={guard(() => { setEditing(true); window.scrollTo(0, 0); })}>
+              {d.transfer ? null : <MenuItem blocked={!!d.blocker} className="flex-col items-start py-2" onSelect={guard(() => { setEditing(true); window.scrollTo(0, 0); })}>
                 <span className={cn('block', d.blocker && 'text-muted')}>تعديل الشيك</span>
                 {d.blocker ? <span className="mt-1 block text-sm font-normal text-muted">{d.blocker}</span> : null}
-              </MenuItem>
+              </MenuItem>}
               <MenuItem danger blocked={!!d.blocker} className="flex-col items-start py-2" onSelect={guard(() => setDeleting(true))}>
-                <span className={cn('block', d.blocker && 'text-muted')}>حذف الشيك</span>
-                {!d.blocker ? <span className="mt-1 block text-sm font-normal text-muted">{DELETE_EFFECT}</span> : null}
+                <span className={cn('block', d.blocker && 'text-muted')}>{d.transfer ? 'حذف التحويل' : 'حذف الشيك'}</span>
+                {d.transfer || !d.blocker ? <span className="mt-1 block text-sm font-normal text-muted">{d.blocker || (d.transfer ? DELETE_TRANSFER_EFFECT : DELETE_EFFECT)}</span> : null}
               </MenuItem>
             </MenuContent>
           </Menu>
         )} />
-        {face(d, d.bank_label)}
+        {face(d, d.bank_label, d.transfer)}
       </Slab>
       <div className="mt-4 flex flex-col gap-3" aria-live="polite">
         {editing ? <OutEditPanel d={d} onSaved={reload} onCancel={() => setEditing(false)} /> : null}
@@ -108,20 +112,22 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
             <ChequeImage out id={d.id} hasImage v={d.version} size="big" />
             <figcaption className="mt-1 text-sm text-muted">اضغط الصورة لتكبيرها</figcaption>
           </figure>
-        ) : <div className="flex min-h-11 items-center justify-center bg-surface-alt p-2 text-center text-sm text-soft">لا توجد صورة لهذا الشيك</div>}
+        ) : <div className="flex min-h-11 items-center justify-center bg-surface-alt p-2 text-center text-sm text-soft">{d.transfer ? 'لا توجد صورة لهذا التحويل' : 'لا توجد صورة لهذا الشيك'}</div>}
 
-        <Block title="بيانات الشيك">
+        <Block title={d.transfer ? 'بيانات التحويل' : 'بيانات الشيك'}>
           <dl className="m-0 flex flex-col">
-            <KV label="رقم الشيك">{d.cheque_number ? <Num>{d.cheque_number}</Num> : ''}</KV>
-            <KV label="البنك">{d.bank_label}</KV>
-            <KV label="تاريخ التسليم"><Num>{fmtDate(d.date)}</Num></KV>
+            {d.transfer ? null : <KV label="رقم الشيك">{d.cheque_number ? <Num>{d.cheque_number}</Num> : ''}</KV>}
+            <KV label={d.transfer ? 'من حساب' : 'البنك'}>{d.bank_label}</KV>
+            {d.reference ? <KV label="رقم المرجع"><Ltr>{d.reference}</Ltr></KV> : null}
+            {d.foreign ? <KV label="المبلغ بعملة المورد"><Ltr>{fmtAmount(d.foreign.amount).replace('DA', d.foreign.currency)}</Ltr></KV> : null}
+            <KV label={d.transfer ? 'تاريخ التحويل' : 'تاريخ التسليم'}><Num>{fmtDate(d.date)}</Num></KV>
             <KV label="الموقع">{d.location}</KV>
-            <KV label="الحالة">{d.status}</KV>
+            {d.transfer ? null : <KV label="الحالة">{d.status}</KV>}
             <KV label="سجّله">{d.recorded_by}</KV>
           </dl>
         </Block>
 
-        <Block title="فواتير المورد المسدّدة بهذا الشيك">
+        <Block title={d.transfer ? 'فواتير المورد المسدّدة بهذا التحويل' : 'فواتير المورد المسدّدة بهذا الشيك'}>
           {d.bills.length ? (
             <ul className="m-0 list-none p-0">
               {d.bills.map((b, i) => (
@@ -163,7 +169,10 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
           </Block>
         ) : null}
       </div>
-      {deleting ? <DeleteDialog d={d} onClose={(after) => { setDeleting(false); if (after === 'gone') navigate('#cheques/out'); else if (after === 'reload') reload(); }} /> : null}
+      {deleting && d.transfer ? (
+        <DeleteTransferDialog vendor t={{ payment_id: d.id, customer: d.vendor, amount: d.amount, bank: d.bank_label, date: d.date, effect: DELETE_TRANSFER_EFFECT }}
+          onClose={(deleted) => { setDeleting(false); if (deleted) navigate('#cheques/out'); }} />
+      ) : deleting ? <DeleteDialog d={d} onClose={(after) => { setDeleting(false); if (after === 'gone') navigate('#cheques/out'); else if (after === 'reload') reload(); }} /> : null}
     </>
   );
 }

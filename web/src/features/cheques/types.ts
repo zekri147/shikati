@@ -6,7 +6,7 @@ export type Cheque = {
   // «لي» لصاحب رمز المندوب: في عهدته أو سُلّم إليه، أو عميله
   own?: boolean;
   customer_id?: string;
-  // تحويل بنكي من عميل بانتظار التحصيل: اسم البنك (منذ 24/11/2026)
+  // تحويل بنكي من عميل: اسم البنك (منذ 24/11/2026)
   transfer?: string;
   // للمدير: تاريخ إشعار بنك AGB الذي ذكره ولم يُحصَّل به آلياً (تحويل مقترح، أو شيك للمراجعة)
   bank_seen?: string;
@@ -23,11 +23,13 @@ export type ChequesData = {
   can_out?: boolean;
   rejected: Section; agb_in_hand: Section; rostomia_in_hand: Section; no_destination: Section;
   agb_pending_collection: Section; agb_recent: Section; rostomia_recent?: Section; all: Cheque[];
+  // التحويلات التي ليست في all، لقائمة «واردة» وحدها (تغيب في البيانات المحفوظة قبل 23/12/2026)
+  other_transfers?: Cheque[];
   alerts: { kind: AlertKind; id: string; text?: string }[];
 };
 export type Line = { number: string; date: string; balance: number; applied: number };
-// شيك صادر لمورد (src/modules/outgoing.ts): شيك الشركة من حساب البنك، أو شيك عميل مظهّر
+// شيك صادر لمورد (src/modules/outgoing.ts): شيك الشركة من حساب البنك، أو شيك عميل مظهّر، أو تحويل بنكي
 export type OutCheque = {
-  id: string; vendor: string; amount: number; date: string; cheque_number: string; kind: 'company' | 'endorsed';
+  id: string; vendor: string; amount: number; date: string; cheque_number: string; kind: 'company' | 'endorsed' | 'transfer';
   bank: string; status: string; location: string; customer?: string; cheque_id?: string;
 };

@@ -1,5 +1,5 @@
-// الشيكات الصادرة لموردين، قراءة فقط (بطلب ZEKRI يوم 7/12/2026): شيكات الشركة من حسابات البنوك،
-// وشيكات العملاء المظهّرة. في شاشة «الشيكات» بتبديل «واردة | صادرة»، للمدير ولمن أذن له بدفعات الموردين.
+// الشيكات والتحويلات الصادرة لموردين، قراءة فقط (بطلب ZEKRI يوم 7/12/2026): شيكات الشركة من حسابات البنوك،
+// وشيكات العملاء المظهّرة، ومنذ 23/12/2026 التحويلات البنكية. في شاشة «الشيكات» بتبديل «واردة | صادرة»، للمدير ولمن أذن له بدفعات الموردين.
 // العنوان #cheques/out. المظهّر المربوط بشيك العميل يفتح صفحته، وشيك الشركة يفتح صفحته هو (outdetail.tsx) وفيها التعديل والحذف.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FilterButton, ListTools } from '@/components/search';
@@ -12,17 +12,20 @@ import { Empty, ErrorBox, RefreshButton, ScreenHead, SkeletonList } from '@/comp
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
-import { chequeWord, norm, sum } from '@/lib/format';
+import { norm, outWord, sum } from '@/lib/format';
 import { CardList, ChequeCard, outHash, weekGroups } from './ui';
 import type { Cheque, OutCheque } from './types';
 
 const PAGE = 60;
-const KINDS: [string, string, string][] = [['', 'كل الصادرة', 'كل الأنواع'], ['company', 'شيكات الشركة', 'من الشركة'], ['endorsed', 'شيكات عملاء مظهّرة', 'مظهّرة']];
+const KINDS: [string, string, string][] = [['', 'كل الصادرة', 'كل الأنواع'], ['company', 'شيكات الشركة', 'من الشركة'], ['endorsed', 'شيكات عملاء مظهّرة', 'مظهّرة'], ['transfer', 'تحويلات بنكية', 'تحويلات']];
 
-// التبديل بين الشيكات الواردة (كل الشيكات) والصادرة، تحت عنوان «الشيكات»
+// عنوان القائمتين، الواردة والصادرة
+export const LIST_TITLE = 'الشيكات والتحويلات';
+
+// التبديل بين الشيكات الواردة (كل الشيكات) والصادرة، تحت العنوان
 export function InOutSwitch({ current }: { current: 'in' | 'out' }) {
   return (
-    <Segmented label="الشيكات الواردة أو الصادرة" className="mt-3" value={current === 'out' ? 'out' : 'in'}
+    <Segmented label="الواردة أو الصادرة" className="mt-3" value={current === 'out' ? 'out' : 'in'}
       options={[{ value: 'in', label: 'واردة' }, { value: 'out', label: 'صادرة' }]}
       onChange={(v) => { location.hash = v === 'out' ? '#cheques/out' : '#cheques/all'; }} />
   );
@@ -32,7 +35,8 @@ export function InOutSwitch({ current }: { current: 'in' | 'out' }) {
 function asCard(o: OutCheque): Cheque {
   return {
     id: o.cheque_id || o.id, number: '', customer: o.vendor || 'مورد غير معروف', amount: o.amount, cheque_number: o.cheque_number,
-    date: o.date, days: 0, location: o.location, status: o.kind === 'endorsed' ? 'مظهّر' : 'من الشركة', destination: '', account: '', invoices: '',
+    date: o.date, days: 0, location: o.location, status: { endorsed: 'مظهّر', company: 'من الشركة', transfer: 'تحويل' }[o.kind], destination: '', account: '', invoices: '',
+    transfer: o.kind === 'transfer' ? o.bank || 'البنك' : undefined,
   };
 }
 
@@ -80,11 +84,11 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      <ScreenHead title="الشيكات" />
+      <ScreenHead title={LIST_TITLE} />
       <InOutSwitch current="out" />
       <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
         <div className="min-w-0 text-sm text-muted" aria-live="polite">
-          {items ? shownAll.length ? <><span className="font-semibold text-foreground">{chequeWord(shownAll.length)}</span> · <Amount value={sum(shownAll)} /></> : 'لا نتائج' : null}
+          {items ? shownAll.length ? <><span className="font-semibold text-foreground">{outWord(shownAll)}</span> · <Amount value={sum(shownAll)} /></> : 'لا نتائج' : null}
         </div>
         <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
       </div>
@@ -96,17 +100,18 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
         <div aria-live="polite">
           {shown.length ? weekGroups(shown).map((g) => (
             <section key={g.title}>
-              <h2 className="mb-2 mt-4 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{chequeWord(g.items.length)}</span></h2>
+              <h2 className="mb-2 mt-4 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{outWord(g.items)}</span></h2>
               <CardList>
                 {g.items.map((o) => (
                   <ChequeCard key={o.id} c={asCard(o)} o={{
-                    link: !!o.cheque_id || o.kind === 'company', href: o.kind === 'company' ? outHash(o.id) : undefined, showStatus: !kind, noAge: true,
-                    meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من عميل') : o.bank || null,
+                    link: !!o.cheque_id || o.kind !== 'endorsed', href: o.kind === 'endorsed' ? undefined : outHash(o.id), showStatus: !kind, noAge: true,
+                    what: o.kind === 'transfer' ? <>تحويل من {o.bank || 'البنك'}</> : undefined,
+                    meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من عميل') : o.kind === 'company' ? o.bank || null : null,
                   }} />
                 ))}
               </CardList>
             </section>
-          )) : <div className="mt-3"><Empty>{items.length ? 'لا شيك صادر يطابق البحث أو التصفية.' : 'لا شيكات صادرة بعد. شيك الشركة لمورد يُسجَّل من شاشة التصوير.'}</Empty></div>}
+          )) : <div className="mt-3"><Empty>{items.length ? 'لا شيك ولا تحويل يطابق البحث أو التصفية.' : 'لا شيكات ولا تحويلات صادرة بعد. دفعة المورد تُسجَّل من شاشة التصوير.'}</Empty></div>}
           {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض المزيد ({more})</Button> : null}
         </div>
       )}
@@ -116,7 +121,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
           const list = items.filter((o) => matches(o) && (!value || o.kind === value));
           return (
             <SheetOption key={value || 'all'} selected={value === kind} empty={!list.length} label={label}
-              meta={<><span>{list.length ? chequeWord(list.length) : 'لا شيكات'}</span>{list.length ? <Amount value={sum(list)} /> : null}</>}
+              meta={<><span>{list.length ? outWord(list) : 'لا شيء'}</span>{list.length ? <Amount value={sum(list)} /> : null}</>}
               onClick={() => { setSheet(false); if (value !== kind) { setKind(value); setLimit(PAGE); window.scrollTo(0, 0); } }} />
           );
         }) : null}

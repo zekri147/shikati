@@ -42,7 +42,11 @@ const SCREENS = [
     await p.locator('.status-btn').click();
     await p.locator('.sheet-opt', { hasText: 'مظهّر' }).click();
   }, full: false },
+  { name: 'all-transfers', path: '/#cheques/all', act: async (p) => {
+    await p.locator('.status-btn').click(); await p.getByRole('button', { name: /تحويلات بنكية/ }).click();
+  } },
   { name: 'out', path: '/#cheques/out' },
+  { name: 'out-transfer', path: '/#cheques/out/c/7418400000990037' },
   { name: 'out-sheet', path: '/#cheques/out', act: async (p) => { await p.locator('.kind-btn').click(); }, full: false },
   // صفحة شيك الشركة الصادر، ونموذج تعديله، وبطاقة حذفه (23/12/2026)
   { name: 'out-detail', path: '/#cheques/out/c/7418400000990031' },

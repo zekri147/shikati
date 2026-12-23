@@ -22,7 +22,7 @@ export const DEST = { AGB: 'ELONAC', ROSTOMIA: 'ROSTOMIA' } as const;
 export const NO_RETRY_PREFIX = 'لم يصل رد واضح من زوهو بعد';
 export const NO_RETRY_DEPOSITOR = 'لم يصل رد واضح، فلا نعرف هل سُجّلت العملية. لا تعد المحاولة: أخبر المدير باسم العميل ورقم الشيك.';
 
-export const CACHE_KEY = 'cheques_v2';
+export const CACHE_KEY = 'cheques_v3';
 
 // قراءة قائمة أدوار من متغير مثل DEPOSIT_ROLES. القيمة القديمة depositor تعني المندوب.
 export function parseRoles(value: string | undefined, fallback: string): Role[] {

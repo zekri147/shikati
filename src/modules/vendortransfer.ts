@@ -7,6 +7,7 @@ import { parseImage } from './ocr';
 import { allocateBills, canEndorse, type BillLine } from './endorse';
 import { bankBalance, OUT_BANKS } from './outcheque';
 import { decodeBase64 } from './register';
+import { VENDOR_CHEQUES_KEY } from './outgoing';
 
 // التحويل البنكي إلى مورد (بطلب ZEKRI يوم 23/12/2026): دفعة مورد بطريقة «تحويل بنكي» من حساب البنك مباشرة،
 // موزّعة على أقدم فواتيره. المال يخرج فوراً، فلا حوزة ولا إيداع ولا حقول شيك، كما سُجّلت في زوهو من قبل.
@@ -21,6 +22,9 @@ const BANK_ACCOUNTS = new Set(Object.values(OUT_BANKS).map((b) => b.account));
 
 const str = (v: unknown) => String(v ?? '').trim();
 const normRef = (v: unknown) => str(v).toUpperCase().replace(/\s+/g, ' ');
+
+// قائمة «صادرة» المخزّنة تُمسح بعد كل تسجيل أو حذف، فيظهر أثره فوراً
+const dropList = (env: Env) => env.DB.prepare('DELETE FROM cache WHERE key = ?').bind(VENDOR_CHEQUES_KEY).run();
 
 function requireVendorPay(user: User) {
   if (!canEndorse(user)) throw new HttpError(403, 'تسجيل التحويلات إلى الموردين يحتاج إذن المدير.');
@@ -115,6 +119,7 @@ export async function handleVendorTransfer(req: Request, env: Env, user: User): 
     await env.DB.prepare(
       "UPDATE vendor_transfers SET state = ?, message = ?, payment_id = COALESCE(?, payment_id), finished_at = datetime('now') WHERE request_id = ?",
     ).bind(state, message, pid, requestId).run();
+    if (state !== 'failed') await dropList(env);
     const result = state === 'done' ? 'ok' : state === 'failed' ? 'denied' : 'error';
     await audit(env, user, 'vendor_transfer', result, `${pid || vendorId} / ${bankKey} ${amount}`, `${state}: ${vendor}: ${message}`);
   };
@@ -233,6 +238,17 @@ export async function listVendorTransfers(env: Env, user: User): Promise<Respons
   });
 }
 
+// سبب منع حذف التحويل في صفحته، أو null: نفس شروط الحذف أدناه
+export async function vendorTransferForDetail(env: Env, user: User, pid: string, p: Pick<ZVendorPayment, 'vendorpayment_refunds' | 'imported_transactions'>): Promise<{ by: string | null; blocker: string | null }> {
+  const row = await env.DB.prepare("SELECT user_id, display_name FROM vendor_transfers WHERE payment_id = ? AND state = 'done'")
+    .bind(pid).first<{ user_id: number | null; display_name: string | null }>();
+  const blocker = !row ? 'هذا التحويل سُجّل في زوهو مباشرة، فلا يُحذف من التطبيق.'
+    : user.role !== 'admin' && row.user_id !== user.id ? 'تحذف التحويلات التي سجّلتها أنت فقط. اطلب ذلك من المدير.'
+      : (p.vendorpayment_refunds || []).length ? 'للدفعة استرداد مسجّل في زوهو، فلا تُحذف من التطبيق.'
+        : (p.imported_transactions || []).length ? 'هذا التحويل مطابَق مع كشف البنك، فلا يُحذف من التطبيق.' : null;
+  return { by: row?.display_name || null, blocker };
+}
+
 // ——— التراجع: حذف دفعة المورد في زوهو ———
 
 export async function handleVendorTransferUndo(req: Request, env: Env, user: User): Promise<Response> {
@@ -252,9 +268,12 @@ export async function handleVendorTransferUndo(req: Request, env: Env, user: Use
   if (user.role !== 'admin' && row.user_id !== user.id) {
     return deny(403, 'تحذف التحويلات التي سجّلتها أنت فقط. اطلب ذلك من المدير.');
   }
-  const markDeleted = (message: string) => env.DB.prepare(
-    "UPDATE vendor_transfers SET state = 'deleted', message = ?, finished_at = datetime('now') WHERE payment_id = ? AND state = 'done'",
-  ).bind(message, pid).run();
+  const markDeleted = async (message: string) => {
+    await env.DB.prepare(
+      "UPDATE vendor_transfers SET state = 'deleted', message = ?, finished_at = datetime('now') WHERE payment_id = ? AND state = 'done'",
+    ).bind(message, pid).run();
+    await dropList(env);
+  };
 
   // 1. قراءة الدفعة من جديد: ما زالت تحويلاً من أحد البنوك، دون استرداد ولا مطابقة مع كشف البنك
   const r = await zohoRequest<{ vendorpayment?: ZVendorPayment }>(env, 'GET', `/vendorpayments/${pid}`, { timeoutMs: 15_000 });

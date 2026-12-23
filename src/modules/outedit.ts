@@ -9,6 +9,7 @@ import { decodeBase64 } from './register';
 import { canEndorse, type BillLine } from './endorse';
 import { bankBalance, OUT_BANKS } from './outcheque';
 import { VENDOR_CHEQUES_KEY } from './outgoing';
+import { vendorTransferForDetail } from './vendortransfer';
 
 // شيك الشركة الصادر لمورد بعد تسجيله: تفاصيله وتعديله وحذفه، بموافقة ZEKRI يوم 23/12/2026.
 // التعديل: الرقم والمبلغ والتاريخ والبنك والموقع والصورة. المورد لا يُعدَّل: يُحذف الشيك ويُسجَّل من جديد.
@@ -39,6 +40,7 @@ interface VendorPayment {
   paid_through_account_name?: string;
   location_name?: string;
   currency_code?: string;
+  exchange_rate?: number;
   bank_charges?: number;
   created_by_name?: string;
   last_modified_time?: string;
@@ -65,7 +67,8 @@ function requireVendorPay(user: User) {
 }
 
 // قراءة الدفعة والتأكد أنها شيك من أحد بنوك الشركة. null: حُذفت من زوهو
-async function readPayment(env: Env, pid: string): Promise<VendorPayment | null> {
+// transfers: صفحة التفاصيل وحدها تقبل التحويل البنكي أيضاً. التعديل والحذف هنا للشيك وحده
+async function readPayment(env: Env, pid: string, transfers = false): Promise<VendorPayment | null> {
   let r;
   try {
     r = await zohoRequest<{ vendorpayment?: VendorPayment }>(env, 'GET', `/vendorpayments/${pid}`, { timeoutMs: 15_000 });
@@ -79,6 +82,7 @@ async function readPayment(env: Env, pid: string): Promise<VendorPayment | null>
   if (str(p.paid_through_account_id) === ACCOUNT_ENDORSED) {
     throw new HttpError(409, 'هذا شيك عميل مظهّر، لا شيك من الشركة. افتح صفحة شيك العميل للتراجع عن تظهيره.');
   }
+  if (transfers && str(p.payment_mode) === 'Bank Transfer') return p;
   if (str(p.payment_mode) !== 'Check' || !bankKeyOf(p)) throw new HttpError(409, 'هذه الدفعة ليست شيكاً من أحد بنوك الشركة. راجعها في زوهو.');
   return p;
 }
@@ -109,37 +113,46 @@ function blocker(user: User, p: VendorPayment, row: Row | null): string | null {
 // GET /out/{id}: تفاصيل شيك الشركة، لكل من يرى قائمة «صادرة»
 export async function handleOutDetail(env: Env, user: User, pid: string): Promise<Response> {
   requireVendorPay(user);
-  const p = await readPayment(env, pid);
-  if (!p) throw new HttpError(404, 'هذا الشيك غير موجود في زوهو. ربما حُذف.');
+  const p = await readPayment(env, pid, true);
+  if (!p) throw new HttpError(404, 'هذه الدفعة غير موجودة في زوهو. ربما حُذفت.');
+  const transfer = str(p.payment_mode) === 'Bank Transfer';
   const [row, op, history] = await Promise.all([
-    findRow(env, p),
+    transfer ? null : findRow(env, p),
     env.DB.prepare("SELECT kind, state FROM out_cheque_ops WHERE payment_id = ? AND state IN ('pending', 'unknown')").bind(pid).first<{ kind: string; state: string }>(),
     user.role === 'admin' ? env.DB.prepare(
       'SELECT at, username, action, result, details FROM audit_log WHERE target >= ? AND target < ? ORDER BY id DESC LIMIT 20',
     ).bind(`${pid} /`, `${pid} 0`).all().then((r) => r.results) : [],
   ]);
-  const why = blocker(user, p, row) || (op ? UNSETTLED : null);
+  const vt = transfer ? await vendorTransferForDetail(env, user, pid, p) : null;
+  const why = vt ? vt.blocker : blocker(user, p, row) || (op ? UNSETTLED : null);
   const bank = bankKeyOf(p);
+  // دفعة المورد بعملة أجنبية (سُجّلت في زوهو): المبالغ بالدينار بسعر صرف الدفعة، والمبلغ الأصلي معها
+  const code = str(p.currency_code);
+  const foreign = !!code && code !== 'DZD';
+  const dzd = (v: unknown) => (foreign ? cents((Number(v) || 0) * (Number(p.exchange_rate) || 0)) / 100 : Number(v) || 0);
   const loc = str(p.location_name).toUpperCase();
   return json({
     id: pid,
     vendor: str(p.vendor_name),
-    amount: Number(p.amount) || 0,
-    unused: Number(p.balance) || 0,
+    transfer,
+    reference: transfer ? str(p.reference_number) : '',
+    foreign: foreign ? { amount: Number(p.amount) || 0, currency: code } : null,
+    amount: dzd(p.amount),
+    unused: dzd(p.balance),
     date: isoDate(p.date),
-    cheque_number: numberOf(p),
+    cheque_number: transfer ? '' : numberOf(p),
     bank,
-    bank_label: OUT_BANKS[bank].label,
+    bank_label: OUT_BANKS[bank]?.label || str(p.paid_through_account_name),
     location_key: loc,
     location: LOCATIONS[loc]?.label || str(p.location_name),
     status: str(p.custom_field_hash?.cf_5d7197),
     has_image: (p.documents || []).some((x) => /^(jpe?g|png|webp|gif|heic)$/i.test(str(x.file_type))),
     version: version(p),
     number: str(p.payment_number),
-    recorded_by: row?.display_name || str(p.created_by_name),
+    recorded_by: vt?.by || row?.display_name || str(p.created_by_name),
     description: str(p.description),
     bills: (p.bills || []).map((b) => ({
-      number: b.is_opening_balance ? 'رصيد افتتاحي' : str(b.bill_number), date: isoDate(b.date), applied: Number(b.amount_applied) || 0, balance: Number(b.balance) || 0,
+      number: b.is_opening_balance ? 'رصيد افتتاحي' : str(b.bill_number), date: isoDate(b.date), applied: dzd(b.amount_applied), balance: dzd(b.balance),
     })),
     unsettled: !!op || (!!row && row.state !== 'done'),
     blocker: why,

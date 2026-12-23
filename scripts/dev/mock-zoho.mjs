@@ -214,7 +214,7 @@ vendorPayments['7418400000990029'] = {
   paid_through_account_id: '7418406000009849106', reference_number: 'cheque house fix', cf_n_cheque: '499308',
   payment_mode: 'Check', date: day(-3), location_name: 'EL EULMA', cf_5d7197: 'سُلّم للمورد', cf_c3f811: 'CHQ-0499308 - EURL HOUSE FIX',
 };
-// شيكات الشركة الصادرة لموردين (قائمة «صادرة»): من AGB ومن CPA، وتحويل لا يظهر فيها
+// شيكات الشركة الصادرة لموردين (قائمة «صادرة»): من AGB ومن CPA، وتحويلات: من AGB، ومن صندوق، وبعملة أجنبية
 vendorPayments['7418400000990031'] = {
   payment_id: '7418400000990031', payment_number: '301', vendor_id: '7418400000100091', vendor_name: 'SARL COMINOX', amount: 345000,
   paid_through_account_id: '7418406000000261404', reference_number: '7250408', cf_n_cheque: '7250408', payment_mode: 'Check',
@@ -240,6 +240,26 @@ vendorPayments['7418400000990033'] = {
   payment_id: '7418400000990033', payment_number: '303', vendor_id: '7418400000100092', vendor_name: 'SARL ACIER FOURNISSEUR', amount: 50000,
   paid_through_account_id: '7418406000000261404', reference_number: 'VIR', payment_mode: 'Bank Transfer', date: day(-2), location_name: 'ALGER',
 };
+vendorPayments['7418400000990036'] = {
+  payment_id: '7418400000990036', payment_number: '306', vendor_id: '7418400000100092', vendor_name: 'BADR', amount: 400000,
+  paid_through_account_id: '7418406000000260460', paid_through_account_name: 'Cash Box – Zakaria', reference_number: '', payment_mode: 'Bank Transfer',
+  date: day(-40), location_name: 'EL EULMA',
+};
+vendorPayments['7418400000990037'] = {
+  payment_id: '7418400000990037', payment_number: '307', vendor_id: '7418400000100092', vendor_name: 'ORWELD', amount: 34436, bcy_amount: 4654221.38,
+  currency_code: 'USD', exchange_rate: 135.155691137182, paid_through_account_id: '7418406000000903878', reference_number: '0045-2025/MAISA',
+  payment_mode: 'Bank Transfer', date: day(-60), location_name: 'EL EULMA',
+};
+// تحويلات قديمة من عملاء سُجّلت في زوهو قبل التطبيق (قائمة «واردة»): في حساب الرستمية دون حالة، وفي الحوزة مودع، وفي الحوزة دون وجهة ولا حالة
+[['81', '7418406000000903878', '', '', 1000000, -45], ['82', '7418406000000000358', 'مودع في البنك', 'ROSTOMIA', 303550, -35], ['83', '7418406000000000358', '', '', 600000, -38]]
+  .forEach(([n, account_id, st, dest, amount, d]) => {
+    payments[`74184000000009${n}`] = {
+      payment_id: `74184000000009${n}`, payment_number: `9${n}`, customer_id: '7418400000100004', customer_name: 'SARL BATIMETAL', amount, date: day(d),
+      account_id, account_name: ACCOUNT_NAMES[account_id] || '', payment_mode: 'Bank Transfer', location_name: 'ALGER', reference_number: '', invoice_numbers: 'BL-26/0412',
+      invoices: [], documents: [], deposit_details: [], last_modified_time: day(d),
+      custom_field_hash: { cf_n_cheque: '0000000', cf_5d7197: st, cf_d_pos_vers: dest },
+    };
+  });
 // باقي الفاتورة بعد كل ما طُبِّق عليها من دفعات الموردين
 const billLeft = (b) => Math.max(0, Math.round(((b.balance || 0) - Object.values(vendorPayments).flatMap((v) => v.bills || [])
   .filter((x) => x.bill_id === b.bill_id).reduce((s, x) => s + x.amount_applied, 0)) * 100) / 100);

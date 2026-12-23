@@ -12,7 +12,7 @@ import { canEndorse, handleBillsPreview, handleEndorse, searchVendors } from './
 import { handleOutCheque, handleOutPreview } from './outcheque';
 import { handleOutDelete, handleOutDetail, handleOutEdit, handleOutEditPreview } from './outedit';
 import { handleUndo } from './undo';
-import { handleTransfer, handleTransferUndo, listTransfers, TRANSFER_BANKS } from './transfer';
+import { handleTransfer, handleTransferUndo, listTransfers, transferFallback, TRANSFER_BANKS } from './transfer';
 import { handleVendorTransfer, handleVendorTransferPreview, handleVendorTransferUndo, listVendorTransfers } from './vendortransfer';
 import { handleEdit, handleEditPreview } from './edit';
 import { custodyMap, custodyPeople, handleCustody, handleCustodyBatch, type CustodyInfo } from './custody';
@@ -58,6 +58,8 @@ interface ZohoPayment {
   check_details?: { check_number?: string };
   // بنك التحويل في الحوزة، من جدول التحويلات (لا من زوهو)
   transfer_bank?: string;
+  // تحويل من تاريخ أقدم تحويل سجّله التطبيق أو بعده: ينتظر تحصيله. الأقدم للعرض وحده
+  to_collect?: boolean;
 }
 
 interface ListResponse {
@@ -94,7 +96,7 @@ export interface Cheque {
   deposit_date?: string;
   // أيام منذ الإيداع دون تحصيل
   deposit_days?: number;
-  // تحويل بنكي من عميل بانتظار التحصيل: اسم البنك. ليس شيكاً، فلا يظهر إلا في «بانتظار التحصيل» وتنبيه تأخره
+  // تحويل بنكي من عميل: اسم البنك. ليس شيكاً: في all ما ينتظر تحصيله وحده، والباقي في other_transfers
   transfer?: string;
   // للمدير: تاريخ إشعار بنك AGB الذي ذكره ولم يُحصَّل به آلياً (تحويل مقترح، أو شيك يحتاج مراجعة)
   bank_seen?: string;
@@ -133,6 +135,9 @@ export interface ChequesView {
   rostomia_recent: Section;
   // كل الشيكات بكل حالاتها، الأحدث أولاً، للبحث وصفحة التنبيهات
   all: Cheque[];
+  // التحويلات البنكية من العملاء التي ليست في all (المحصّلة وما سُجّل قبل التطبيق)، لقائمة «واردة» وحدها
+  // (منذ 23/12/2026، بطلب ZEKRI). منفصلة حتى لا تدخل في التنبيهات والإشعارات والتحصيل
+  other_transfers: Cheque[];
   alerts: ChequeAlert[];
 }
 
@@ -158,25 +163,28 @@ export async function fetchAllChequePayments(env: Env): Promise<ZohoPayment[]> {
   throw new HttpError(502, 'عدد الشيكات أكبر من المتوقع. راجع المطوّر.');
 }
 
-// التحويلات البنكية المودعة التي ينتظر تحصيلها (منذ 24/11/2026، بطلب ZEKRI): من تاريخ أقدم تحويل سجّله التطبيق،
-// لأن التحويلات القديمة في زوهو كلها «محصّل» من قبل. دون تحويلات من التطبيق لا طلب.
+// كل التحويلات البنكية من العملاء (منذ 23/12/2026، بطلب ZEKRI)، لقائمة «واردة». وما ينتظر تحصيله منها
+// (to_collect، منذ 24/11/2026) من تاريخ أقدم تحويل سجّله التطبيق: الأقدم سُجّل في زوهو قبل التحصيل من التطبيق.
 export async function fetchTransferPayments(env: Env): Promise<ZohoPayment[]> {
   const first = await env.DB.prepare("SELECT MIN(date) AS d FROM transfers WHERE state IN ('done', 'unknown') AND payment_id IS NOT NULL")
     .first<{ d: string | null }>();
-  if (!first?.d || !/^\d{4}-\d{2}-\d{2}$/.test(first.d)) return [];
+  const since = first?.d && /^\d{4}-\d{2}-\d{2}$/.test(first.d) ? first.d : '';
   const all: ZohoPayment[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
     const data = await zohoGet<ListResponse>(env, '/customerpayments', {
-      filter_by: 'PaymentMode.BankTransfer', date_start: first.d, per_page: 200, page,
+      filter_by: 'PaymentMode.BankTransfer', per_page: 200, page,
     });
     all.push(...(data.customerpayments || []));
-    if (!data.page_context?.has_more_page) return withTransferBanks(env, all);
+    if (!data.page_context?.has_more_page) {
+      for (const p of all) p.to_collect = !!since && p.date >= since;
+      return withTransferBanks(env, all);
+    }
   }
   throw new HttpError(502, 'عدد التحويلات أكبر من المتوقع. راجع المطوّر.');
 }
 
 // منذ 25/11/2026 التحويل في الحوزة ومودع في البنك، والقائمة لا تذكر البنك: نأخذه من جدول التحويلات.
-// التحويل في الحوزة الذي لم يسجّله التطبيق لا بنك له هنا، فلا يظهر (كما كانت التحويلات اليدوية قبل)
+// التحويل في الحوزة الذي لم يسجّله التطبيق لا بنك له هنا، فيُعرض في «واردة» بوجهته ولا يدخل في التحصيل
 async function withTransferBanks(env: Env, list: ZohoPayment[]): Promise<ZohoPayment[]> {
   const inHand = list.filter((p) => p.account_id === ACCOUNT_CHEQUES_IN_HAND);
   if (!inHand.length) return list;
@@ -259,14 +267,18 @@ export function buildView(payments: ZohoPayment[], today: string, transfers: Zoh
     if (fiscal.startsWith('✖')) alerts.push({ kind: 'fiscal', id: c.id, text: fiscal.replace(/^✖\s*/, '') });
   }
 
-  // التحويل المودع في البنك ينتظر تحصيله مع الشيكات
+  // التحويل المودع في البنك ينتظر تحصيله مع الشيكات، وغيره للعرض في «واردة»
+  const otherTransfers: { c: Cheque; t: string }[] = [];
   for (const p of transfers) {
     const bank = TRANSFER_BANK_BY_ACCOUNT.get(p.account_id) || (p.account_id === ACCOUNT_CHEQUES_IN_HAND ? p.transfer_bank : '');
-    if (!bank || (p.payment_mode && p.payment_mode !== 'Bank Transfer')) continue;
+    if (p.payment_mode && p.payment_mode !== 'Bank Transfer') continue;
     const c = toCheque(p);
-    if (c.status !== STATUS.DEPOSITED) continue;
-    c.transfer = bank;
+    c.transfer = bank || transferFallback(c.destination);
     c.cheque_number = '';
+    if (!bank || !p.to_collect || c.status !== STATUS.DEPOSITED) {
+      otherTransfers.push({ c, t: p.date + (p.last_modified_time || '') });
+      continue;
+    }
     // في الحوزة: تاريخ إيداعه من الحقل. في البنك مباشرة (الشكل القديم): يوم وصوله
     c.deposit_date = c.deposit_date || c.date;
     agbPending.push(c);
@@ -278,6 +290,7 @@ export function buildView(payments: ZohoPayment[], today: string, transfers: Zoh
   agbRecent.sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0));
   rostomiaRecent.sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0));
   all.sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0));
+  otherTransfers.sort((a, b) => (a.t < b.t ? 1 : a.t > b.t ? -1 : 0));
 
   const waitingItems = [...agbInHand, ...rostomiaInHand, ...noDest];
   const waiting = section(waitingItems);
@@ -294,6 +307,7 @@ export function buildView(payments: ZohoPayment[], today: string, transfers: Zoh
     agb_recent: section(agbRecent.slice(0, 5).map((x) => x.c)),
     rostomia_recent: section(rostomiaRecent.slice(0, 5).map((x) => x.c)),
     all: all.map((x) => x.c),
+    other_transfers: otherTransfers.map((x) => x.c),
     alerts,
   };
 }
