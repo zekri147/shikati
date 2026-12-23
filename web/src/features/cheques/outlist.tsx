@@ -1,6 +1,6 @@
 // الشيكات الصادرة لموردين، قراءة فقط (بطلب ZEKRI يوم 7/12/2026): شيكات الشركة من حسابات البنوك،
 // وشيكات العملاء المظهّرة. في شاشة «الشيكات» بتبديل «واردة | صادرة»، للمدير ولمن أذن له بدفعات الموردين.
-// العنوان #cheques/out. المظهّر المربوط بشيك العميل يفتح صفحته، وشيك الشركة لا صفحة له.
+// العنوان #cheques/out. المظهّر المربوط بشيك العميل يفتح صفحته، وشيك الشركة يفتح صفحته هو (outdetail.tsx) وفيها التعديل والحذف.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FilterButton, ListTools } from '@/components/search';
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,7 @@ import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
 import { chequeWord, norm, sum } from '@/lib/format';
-import { CardList, ChequeCard, weekGroups } from './ui';
+import { CardList, ChequeCard, outHash, weekGroups } from './ui';
 import type { Cheque, OutCheque } from './types';
 
 const PAGE = 60;
@@ -100,7 +100,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
               <CardList>
                 {g.items.map((o) => (
                   <ChequeCard key={o.id} c={asCard(o)} o={{
-                    link: !!o.cheque_id, showStatus: !kind, noAge: true,
+                    link: !!o.cheque_id || o.kind === 'company', href: o.kind === 'company' ? outHash(o.id) : undefined, showStatus: !kind, noAge: true,
                     meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من عميل') : o.bank || null,
                   }} />
                 ))}

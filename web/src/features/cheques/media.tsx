@@ -77,8 +77,9 @@ export function Viewer({ src, onClose }: { src: string | null; onClose: () => vo
 }
 
 // الصورة المرفقة بالدفعة، معتدلة دائماً: الخادم يعرف اتجاهها (يحدّده كلود مرة واحدة)
-export function ChequeImage({ id, hasImage, v, size }: { id: string; hasImage: boolean; v?: string; size: 'thumb' | 'mid' | 'big' }) {
-  const base = `/api/m/cheques/image/${encodeURIComponent(id)}`;
+// out: شيك الشركة الصادر، وصورته على دفعة المورد
+export function ChequeImage({ id, hasImage, v, size, out }: { id: string; hasImage: boolean; v?: string; size: 'thumb' | 'mid' | 'big'; out?: boolean }) {
+  const base = `/api/m/cheques/${out ? 'out/' : ''}image/${encodeURIComponent(id)}`;
   const src0 = base + (v ? `?v=${encodeURIComponent(v)}` : '');
   const [src, setSrc] = useState(src0);
   const [failed, setFailed] = useState(false);

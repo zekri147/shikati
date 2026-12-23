@@ -26,6 +26,7 @@ const ACTION: Record<string, string> = {
   'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
   'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
   deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
+  outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر',
   vendor_transfer: 'تحويل لمورد', 'undo.vendor_transfer': 'حذف تحويل لمورد',
   collect: 'تحصيل يدوي', 'collect.bank': 'تحصيل من إشعار البنك', 'bank.ingest': 'استقبال إشعارات البنك', 'bank.recheck': 'إعادة فحص إشعار البنك', 'bank.close': 'إغلاق إشعار البنك',
   'coll.ack.undo': 'تراجع عن إقرار دين', 'coll.dispute': 'اعتراض على دين', 'coll.dispute.comment': 'تعليق اعتراض في زوهو', 'coll.dispute.resolve': 'حسم تعليق اعتراض', 'coll.dispute.close': 'إغلاق اعتراض',
@@ -215,12 +216,12 @@ export function AdminPage() {
   const needs = stuck ? stuck.length + bankNeeds(bank) : null;
   const attention = !!needs;
   const resolve = (k: any, outcome: 'failed' | 'done') => setAsk({
-    title: outcome === 'done' ? `${k.label}: وُجد في زوهو` : `${k.label}: لم يُنشأ في زوهو`,
+    title: outcome === 'done' ? `${k.label}: ${k.yes}` : `${k.label}: ${k.no} في زوهو`,
     danger: outcome === 'failed',
     okText: outcome === 'done' ? 'أغلقه كعملية تمت' : 'حرّر القفل',
     text: outcome === 'done'
-      ? 'تأكدت أن العملية موجودة في زوهو؟ تُغلق في التطبيق كأنها تمت، ويبقى الشيك محمياً من التكرار. لا يُكتب شيء في زوهو.'
-      : 'تأكدت أن العملية غير موجودة في زوهو، أو صحّحتها يدوياً؟ تحرير القفل يسمح بمحاولة جديدة من التطبيق. لا يُكتب شيء في زوهو.',
+      ? 'تأكدت أن العملية تمّت في زوهو؟ تُغلق في التطبيق كأنها تمت، ويبقى الشيك محمياً من التكرار. لا يُكتب شيء في زوهو.'
+      : 'تأكدت أن العملية لم تتم في زوهو، أو صحّحتها يدوياً؟ تحرير القفل يسمح بمحاولة جديدة من التطبيق. لا يُكتب شيء في زوهو.',
     run: async () => {
       await api('/api/admin/stuck/resolve', { method: 'POST', body: { kind: k.kind, key: k.key, outcome } });
       toast(outcome === 'done' ? 'أُغلقت العملية' : 'حُرّر القفل');
@@ -334,8 +335,8 @@ export function AdminPage() {
                     <span className="mt-1 block text-sm"><Badge tone="warn">{k.state === 'pending' ? 'توقفت في منتصفها' : 'انقطع الرد'}</Badge></span>
                     <span className="mt-2 block text-sm">{k.check}</span>
                     <span className={cn('mt-3 grid gap-2', k.can_done ? 'grid-cols-2' : 'grid-cols-1')}>
-                      {k.can_done ? <Button size="sm" onClick={() => resolve(k, 'done')}>وُجد في زوهو</Button> : null}
-                      <Button size="sm" variant="danger" onClick={() => resolve(k, 'failed')}>لم يُنشأ: حرّر القفل</Button>
+                      {k.can_done ? <Button size="sm" onClick={() => resolve(k, 'done')}>{k.yes}</Button> : null}
+                      <Button size="sm" variant="danger" onClick={() => resolve(k, 'failed')}>{k.no}: حرّر القفل</Button>
                     </span>
                   </li>
                 ))}
