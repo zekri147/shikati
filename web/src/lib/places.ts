@@ -3,13 +3,13 @@
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
 import { ArrowDownToLine, ArrowLeftRight, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, Landmark, List, LogOut, PenLine,
-  ReceiptText, Scale, Send, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, type LucideIcon } from 'lucide-react';
+  ReceiptText, Scale, Send, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
 export const HOME = '#home';
 export const CUSTODY = '#cheques/custody';
 export const ALERTS = '#cheques/alerts';
-export type PlaceId = 'cheques' | 'transfers' | 'customers' | 'vendors' | 'admin' | 'me';
+export type PlaceId = 'cheques' | 'transfers' | 'customers' | 'vendors' | 'box' | 'admin' | 'me';
 export const placeHash = (id: PlaceId) => '#s/' + id;
 
 // ما ينتظر المستخدم: يُحسب في counts.ts. العدد على العملية التي يُنهى منها، ومجموعها على القسم
@@ -47,6 +47,11 @@ export const PLACES: Place[] = [
     { id: 'transfer', title: 'تحويل لمورد', sub: 'من حساب البنك إلى المورد', Icon: ArrowLeftRight, href: '#cheques/out/transfer' },
     { id: 'paid', title: 'ما دُفع لهم', sub: 'الشيكات والتحويلات والشيكات المظهّرة', Icon: List, href: '#cheques/out' },
   ] },
+  // قراءة فقط. القبض والمصروف وتسليم النقد عمليات لاحقة، تُضاف هنا حين تُبنى
+  { id: 'box', title: 'الصندوق', Icon: Wallet, show: (me) => can(me, 'box'), ops: [
+    { id: 'mine', title: 'حركات صندوقي', sub: 'الرصيد، وما دخل وما خرج', Icon: List, href: '#box', show: (me) => !isAdmin(me) },
+    { id: 'boxes', title: 'كل الصناديق', sub: 'رصيد كل صندوق وخزنة، وحركاته', Icon: List, href: '#box', show: isAdmin },
+  ] },
   { id: 'admin', title: 'الإدارة', Icon: ShieldCheck, show: isAdmin, ops: [
     { id: 'users', title: 'المستخدمون', sub: 'الحسابات والأدوار والأذونات', Icon: Users, href: '#admin/users' },
     { id: 'verify', title: 'التحقق', sub: 'العمليات المنقطعة وإشعارات البنك', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
@@ -71,6 +76,7 @@ export const placeOfHash = (h: string) => { const m = h.match(/^#s\/([a-z]+)$/);
 export function openFor(me: Me, h: string): boolean {
   if (/^#admin(\/|$)/.test(h)) return isAdmin(me);
   if (/^#coll(\/|$)/.test(h)) return hasColl(me);
+  if (/^#box(\/|$)/.test(h)) return can(me, 'box');
   if (/^#cheques\/c\//.test(h)) return can(me, 'cheques') || can(me, 'transfers');
   if (/^#cheques\/transfers?$/.test(h)) return can(me, 'transfers');
   if (/^#cheques\/out(\/|$)/.test(h)) return can(me, 'vendors');

@@ -9,6 +9,7 @@ import { TRIAL } from '@/lib/trial';
 import { clearCaches, readCache, writeCache } from '@/lib/cache';
 import { ChequesModule } from '@/features/cheques/ChequesModule';
 import { CollModule } from '@/features/coll/CollModule';
+import { BoxModule } from '@/features/box/BoxModule';
 import { can, HOME, openFor, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
 import { toggleTheme } from '@/lib/theme';
 import { HomeScreen, PlaceScreen } from './places';
@@ -18,7 +19,7 @@ import { disablePush, enablePush, pushState, syncPush, testPush, type PushState 
 
 // الإدارة تُحمَّل حين يفتحها المدير وحده
 const AdminModule = lazy(() => import('./admin'));
-const MODULES: Record<string, React.ComponentType<{ me: Me; hash: string }>> = { cheques: ChequesModule, coll: CollModule, admin: AdminModule };
+const MODULES: Record<string, React.ComponentType<{ me: Me; hash: string }>> = { cheques: ChequesModule, coll: CollModule, box: BoxModule, admin: AdminModule };
 
 // العنوان لحظة فتح التطبيق: فارغ عند الفتح من الأيقونة وبعد الدخول، وفيه الشاشة عند الفتح من إشعار أو رابط
 const OPENED_AT = typeof location !== 'undefined' ? location.hash.replace(/^#/, '') : '';
@@ -116,6 +117,7 @@ function Welcome({ me }: { me: Me }) {
         {can(me, 'transfers') ? <li>التحويل البنكي من عميل: «التحويلات»، ثم «تسجيل تحويل من عميل».</li> : null}
         {me.user.role === 'rep' && can(me, 'customers') ? <li>ديون عملائك وفواتيرهم: «العملاء»، ثم «الديون»، ومنها الاتصال وواتساب.</li> : null}
         {can(me, 'vendors') ? <li>ما ندفعه نحن، بشيك أو تحويل: قسم «الموردون».</li> : null}
+        {me.user.role === 'rep' && can(me, 'box') ? <li>رصيد صندوقك وحركاته: «الصندوق»، ثم «حركات صندوقي».</li> : null}
         {me.user.role === 'admin' ? <li>المستخدمون والتحقق والتقارير: قسم «الإدارة».</li> : null}
       </ol>
       <Note>العدد الأحمر على القسم هو ما ينتظرك فيه. والمساعدة في «حسابي».</Note>

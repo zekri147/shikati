@@ -37,7 +37,7 @@ export const isRefused = (e: unknown) => e instanceof ApiError && !isCutOff(e) &
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // الأقسام التي يفتحها المدير أو يغلقها لكل موظف (src/sections.ts)
-export type SectionId = 'cheques' | 'transfers' | 'customers' | 'vendors';
+export type SectionId = 'cheques' | 'transfers' | 'customers' | 'vendors' | 'box';
 export type Me = {
   user: { username: string; display_name: string; role: 'admin' | 'rep'; rep_code: string | null; sections: SectionId[] };
   modules: { id: string; title: string }[];

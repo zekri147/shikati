@@ -4,7 +4,7 @@ import { HttpError } from './http';
 // إذن كل قسم لكل موظف (26/12/2026، بطلب ZEKRI): درجتان فقط، مفتوح أو مغلق، من «المستخدمون» في الإدارة.
 // في الجدول user_sections: وجود السطر يعني مفتوح. المدير له كل الأقسام دائماً، و«الإدارة» له وحده، و«حسابي» للجميع.
 // قسم جديد: أضفه هنا وفي places.ts بالاسم نفسه، فيبدأ مغلقاً لكل الموظفين. لا تضفه إلى DEFAULT_OPEN دون قرار ZEKRI.
-export const SECTIONS = { cheques: 'الشيكات', transfers: 'التحويلات', customers: 'العملاء', vendors: 'الموردون' } as const;
+export const SECTIONS = { cheques: 'الشيكات', transfers: 'التحويلات', customers: 'العملاء', vendors: 'الموردون', box: 'الصندوق' } as const;
 export type Section = keyof typeof SECTIONS;
 export const SECTION_IDS = Object.keys(SECTIONS) as Section[];
 export const isSection = (s: unknown): s is Section => typeof s === 'string' && Object.hasOwn(SECTIONS, s);
