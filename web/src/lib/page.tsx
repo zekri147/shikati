@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { DirectionProvider } from '@radix-ui/react-direction';
 import { Toaster, toast } from '@/components/toast';
 import { playChime, unlockChimeOnFirstTouch } from './chime';
+import { TRIAL } from './trial';
+import { TrialBar } from '@/components/trial';
 import { applyTheme, storedTheme } from './theme';
 import '@/index.css';
 
@@ -13,6 +15,7 @@ export function mountPage(node: React.ReactNode) {
   createRoot(el).render(
     <>
       <DirectionProvider dir="rtl">
+        {TRIAL ? <TrialBar /> : null}
         {node}
         <Toaster />
       </DirectionProvider>

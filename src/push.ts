@@ -1,3 +1,4 @@
+import { isTrial } from './trial';
 import type { Env, User } from './env';
 import { HttpError, json, readJson } from './http';
 import { audit } from './audit';
@@ -179,6 +180,7 @@ export async function handlePush(req: Request, env: Env, user: User, path: strin
   }
 
   if (path === '/subscribe' && req.method === 'POST') {
+    if (isTrial(env)) throw new HttpError(409, 'الإشعارات متوقفة في نسخة التجربة.');
     const b = await readJson<{ endpoint?: string; keys?: { p256dh?: string; auth?: string }; label?: string; sync?: boolean }>(req);
     const endpoint = String(b.endpoint || '');
     const p256dh = String(b.keys?.p256dh || '');

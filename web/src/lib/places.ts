@@ -1,6 +1,7 @@
 // خريطة الأقسام والعمليات (26/12/2026، بطلب ZEKRI): الرئيسية، ثم القسم، ثم العملية. لا اختصار ينقل من قسم إلى آخر.
 // كل قسم أو عملية جديدة تُضاف هنا وحده، فتظهر في الرئيسية وفي شاشة قسمها، وتأخذ شاشتها زر الرجوع إليه.
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
+import { TRIAL } from './trial';
 import { ArrowDownToLine, ArrowLeftRight, Bell, BellRing, BookCheck, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, Landmark, List, LogOut, PenLine,
   ReceiptText, Scale, Send, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
@@ -55,12 +56,12 @@ export const PLACES: Place[] = [
     { id: 'verify', title: 'التحقق', sub: 'العمليات المنقطعة وإشعارات البنك', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
     { id: 'reconcile', title: 'المطابقة', sub: 'إيداعات الأسبوع مع زوهو', Icon: Scale, href: '#admin/reconcile' },
     { id: 'ack', title: 'تقرير الإقرار', sub: 'إقرار المندوبين لكل دورة', Icon: BookCheck, href: '#admin/ack' },
-    { id: 'notify', title: 'إعدادات الإشعارات', sub: 'المواعيد، وإشعار يدوي للفريق', Icon: BellRing, href: '#admin/notify' },
+    { id: 'notify', title: 'إعدادات الإشعارات', sub: 'المواعيد، وإشعار يدوي للفريق', Icon: BellRing, href: '#admin/notify', show: () => !TRIAL },
     { id: 'audit', title: 'السجل', sub: 'آخر 200 عملية في التطبيق', Icon: ClipboardList, href: '#admin/audit' },
   ] },
   { id: 'me', title: 'حسابي', Icon: UserRound, show: () => true, ops: [
     { id: 'passkey', title: 'الدخول بالبصمة', sub: 'على هذا الهاتف', Icon: Fingerprint, act: 'passkey', free: true },
-    { id: 'notify', title: 'إشعارات الهاتف', sub: 'تفعيل وتجربة وإيقاف', Icon: Bell, act: 'notify', free: true },
+    { id: 'notify', title: 'إشعارات الهاتف', sub: 'تفعيل وتجربة وإيقاف', Icon: Bell, act: 'notify', free: true, show: () => !TRIAL },
     { id: 'theme', title: 'الوضع', sub: '', Icon: SunMoon, act: 'theme', free: true },
     { id: 'help', title: 'المساعدة', sub: 'طريقة الاستعمال خطوة بخطوة', Icon: HelpCircle, href: '/help', free: true },
     { id: 'logout', title: 'خروج', sub: '', Icon: LogOut, act: 'logout', free: true, danger: true },

@@ -1,0 +1,35 @@
+# نسخة التجربة «ميداني تجربة» (src/trial.ts وTRIAL.md): تطبيق منفصل بقاعدته. تُنشر من الفرع trial بالأمر:
+#   npm run deploy:trial
+name = "midani-trial"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+
+[observability]
+enabled = true
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "none"
+html_handling = "none"
+
+# لا [triggers] هنا: لا مهمة مجدولة ولا إشعارات في نسخة التجربة
+
+[[d1_databases]]
+binding = "DB"
+database_name = "midani-trial"
+# معرّف قاعدة التجربة (ليس سراً)، يُكتب بعد إنشائها. لا تضع هنا معرّف قاعدة العمل أبداً
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+# القفل: لا كتابة في زوهو
+TRIAL = "1"
+ZOHO_ORG_ID = "904099546"
+ZOHO_API_BASE = "https://www.zohoapis.com/books/v3"
+ZOHO_ACCOUNTS_URL = "https://accounts.zoho.com"
+SESSION_HOURS = "12"
+DEPOSIT_ROLES = "admin,rep"
+
+# الأسرار لا تُكتب هنا أبداً. تُضاف في كلاود فلير بنوع «Secret»:
+#   ZOHO_RELAY_URL وZOHO_RELAY_KEY (وسيط ثانٍ برمز القراءة وحدها)، وSETUP_TOKEN مؤقتاً، وANTHROPIC_API_KEY اختياري

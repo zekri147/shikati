@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { load, save } from './storage';
+import { TRIAL } from './trial';
 
 // الوضع الداكن افتراضي. يُطبَّق قبل رسم الصفحة (في setupPage) حتى لا يومض الفاتح.
 const KEY = 'shikati-theme';
@@ -14,7 +15,7 @@ export function applyTheme(t: Theme) {
   root.setAttribute('data-theme', t);
   // لون شريط المتصفح يطابق الشريط العلوي الأحمر في الوضعين
   const brand = getComputedStyle(root).getPropertyValue('--brand').trim();
-  if (brand) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', brand);
+  if (brand && !TRIAL) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', brand);
 }
 
 export function toggleTheme() {

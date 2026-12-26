@@ -9,6 +9,7 @@ import { handleSetup, setupAvailable } from './setup';
 import { loginOptions, loginVerify, registerOptions, registerVerify } from './passkey';
 import { handlePush } from './push';
 import { runScheduled } from './notify';
+import { isTrial, trialMisconfigured } from './trial';
 import { handleBankIngest } from './modules/bankmail';
 
 async function handleApi(req: Request, env: Env, path: string): Promise<Response> {
@@ -63,8 +64,9 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     try {
+      if (trialMisconfigured(env, url.hostname)) throw new HttpError(503, 'نسخة التجربة منشورة بإعداد نسخة العمل. أوقفها وراجع أمر النشر في TRIAL.md.');
       // إشعارات بنك AGB من سكربت غوغل: برمز سري لا بجلسة، فلا يمر بفحص الموقع نفسه (relay/agb-bank-mail.gs)
-      if (url.pathname === '/api/bank/agb' && req.method === 'POST') return await handleBankIngest(req, env);
+      if (url.pathname === '/api/bank/agb' && req.method === 'POST' && !isTrial(env)) return await handleBankIngest(req, env);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, env, url.pathname);
 
       // الصفحات: من لم يسجّل الدخول يُحوَّل إلى صفحة الدخول
@@ -92,6 +94,7 @@ export default {
   },
   // المهمة المجدولة (wrangler.toml): صورة الدين، وإشعارات الشيكات المرفوضة والمتأخرة وإقرار الدين
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (isTrial(env)) return;
     ctx.waitUntil(runScheduled(env, new Date(event.scheduledTime)));
   },
 } satisfies ExportedHandler<Env>;

@@ -5,6 +5,7 @@ import { ErrorBox, Footer, Main, Note, SkeletonList } from '@/components/shell';
 import { api, errText, logout, type Me } from '@/lib/api';
 import { replaceHash, useHash } from '@/lib/hash';
 import { load, save } from '@/lib/storage';
+import { TRIAL } from '@/lib/trial';
 import { clearCaches, readCache, writeCache } from '@/lib/cache';
 import { ChequesModule } from '@/features/cheques/ChequesModule';
 import { CollModule } from '@/features/coll/CollModule';
@@ -125,7 +126,7 @@ export function AppPage() {
       {/* الترحيب بعد القفل لا فوقه: ينتظر حالة الإقرار، فيراه المندوب حين يُفتح له التطبيق */}
       {me && (!hasAck || ack) && !locked && hash !== ACK ? <Welcome me={me} /> : null}
       {me ? <PasskeyOffer key={'p' + ask.passkey} now={ask.passkey > 0} /> : null}
-      {me ? <NotifyOffer key={'n' + ask.notify} now={ask.notify > 0} admin={me.user.role === 'admin'} /> : null}
+      {me && !TRIAL ? <NotifyOffer key={'n' + ask.notify} now={ask.notify > 0} admin={me.user.role === 'admin'} /> : null}
     </>
   );
 }
