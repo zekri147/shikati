@@ -29,8 +29,8 @@ export type Options = {
   can_register: boolean; reader: boolean; destinations: string[]; locations: { key: string; label: string }[];
   // بنوك شيكات الشركة الصادرة: للمدير وحده، وإلا null
   out_banks: { key: string; label: string }[] | null;
-  // البنوك التي تستقبل التحويلات من العملاء
-  transfer_banks?: { key: string; label: string }[];
+  // البنوك التي تستقبل التحويلات من العملاء. direct: يُسجَّل في حساب البنك مباشرة دون إيداع (الرستمية)
+  transfer_banks?: { key: string; label: string; direct?: boolean }[];
 };
 type Preview = { lines: Line[]; unused: number; vendor?: { lines: Line[]; unused: number } };
 

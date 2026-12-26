@@ -14,6 +14,8 @@ import { allocate, decodeBase64, requireRegister, type Allocation } from './regi
 // ثم إيداع فوري منه إلى البنك المختار مربوط بالدفعة، ثم الحالة «مودع في البنك». إن رفض زوهو الإيداع صراحةً
 // تُحذف الدفعة التي أُنشئت للتو، فلا يبقى شيء. لا عهدة له، ولا يظهر في قوائم الشيكات (طريقته ليست «شيك»).
 // قبل 25/11/2026 كان يدخل حساب البنك مباشرة، فيبقى التطبيق يتعرّف على ذلك الشكل أيضاً.
+// ومنذ 26/12/2026 (بطلب ZEKRI): تحويل الرستمية وحده (direct) يعود إلى حسابها مباشرة، كتابة واحدة بحالة «مودع في البنك»
+// دون إيداع. يحتاج أن تستثني قاعدة التحقق في زوهو الرستمية، وإلا رُفض التسجيل ولم يُنشأ شيء.
 // منذ 24/11/2026 (بطلب ZEKRI): يُنشأ بحالة «مودع في البنك»، ويحصّله المدير يدوياً كالشيك (cashin.ts)
 // من قسم «بانتظار التحصيل»، والحذف ممنوع بعد التحصيل حتى يُتراجع عنه. وصورة الإشعار إجبارية.
 // بموافقة ZEKRI يوم 21/11/2026: كل مندوب يسجّل التحويل، ويتراجع عن تحويله هو (حذف الدفعة في زوهو)، والمدير عن أي تحويل.
@@ -27,16 +29,16 @@ const NO_CHEQUE = '0000000';
 
 // البنوك التي تستقبل التحويلات (اختيار ZEKRI): حسابها في زوهو، والوجهة في «Déposé vers».
 // الحقل لا خيار فيه لبنك CPA، وهو حساب للشركة مثل AGB، فوجهته ELONAC.
-export const TRANSFER_BANKS: Record<string, { account: string; dest: string; label: string }> = {
+export const TRANSFER_BANKS: Record<string, { account: string; dest: string; label: string; direct?: boolean }> = {
   AGB: { account: '7418406000000261404', dest: DEST.AGB, label: 'بنك AGB' },
-  ROSTOMIA: { account: '7418406000000903878', dest: DEST.ROSTOMIA, label: 'الرستمية' },
+  ROSTOMIA: { account: '7418406000000903878', dest: DEST.ROSTOMIA, label: 'الرستمية', direct: true },
   CPA: { account: '7418406000000261410', dest: DEST.AGB, label: 'بنك CPA' },
 };
 const BANK_LABELS = new Map(Object.values(TRANSFER_BANKS).map((b) => [b.account, b.label]));
 
 // دفعة تحويل بنكي في أحد بنوك التحويل؟ يعيد اسم البنك، وإلا فارغاً.
-// الشكل الحالي: في الحوزة ومودعة في أحد البنوك (من deposit_details في قراءة الدفعة الكاملة).
-// والشكل القديم قبل 25/11/2026: في حساب البنك مباشرة.
+// في الحوزة ومودعة في أحد البنوك (من deposit_details في قراءة الدفعة الكاملة)،
+// أو في حساب البنك مباشرة: تحويل الرستمية، وكل التحويلات قبل 25/11/2026.
 export function transferBankLabel(p: {
   payment_mode?: string; account_id?: string; deposit_details?: { deposit_bank_id?: string }[];
 }): string {
@@ -53,7 +55,7 @@ export function transferBankLabel(p: {
 export const transferFallback = (dest: string) => (dest === DEST.ROSTOMIA ? 'الرستمية' : 'البنك');
 export const isBankTransfer = (p: { payment_mode?: string }) => str(p.payment_mode) === MODE;
 
-export const transferBankOptions = () => Object.entries(TRANSFER_BANKS).map(([key, b]) => ({ key, label: b.label }));
+export const transferBankOptions = () => Object.entries(TRANSFER_BANKS).map(([key, b]) => ({ key, label: b.label, direct: !!b.direct }));
 
 const str = (v: unknown) => String(v ?? '').trim();
 const normRef = (v: unknown) => str(v).toUpperCase().replace(/\s+/g, ' ');
@@ -79,7 +81,7 @@ const LOCK_MESSAGES: Record<string, string> = {
 interface ZPayment {
   payment_id: string; amount?: number; date?: string; account_id?: string; reference_number?: string; payment_mode?: string;
   payment_number?: string; currency_id?: string; txn_posting_date?: string; invoices?: { apply_date?: string }[];
-  deposit_details?: { deposit_id?: string; deposit_bank_id?: string }[];
+  deposit_details?: { deposit_id?: string; deposit_bank_id?: string }[]; imported_transactions?: unknown[];
   custom_field_hash?: Record<string, string>;
 }
 
@@ -185,20 +187,22 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
     return fail(502, 'تعذّر الاتصال بزوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.');
   }
 
-  // 4. إنشاء الدفعة في الحوزة بحالة «في الحوزة»، حتى يُسجَّل إيداعها. بعد هذا الطلب لا إعادة تلقائية أبداً.
+  // 4. إنشاء الدفعة في الحوزة بحالة «في الحوزة»، حتى يُسجَّل إيداعها. والمباشر (الرستمية) في حساب البنك،
+  // بحالته وسطر سجله في الطلب نفسه، فلا كتابة بعده إلا الصورة. بعد هذا الطلب لا إعادة تلقائية أبداً.
   const payment = {
     customer_id: customerId,
     payment_mode: MODE,
     amount,
     date,
     reference_number: reference || '',
-    account_id: ACCOUNT_CHEQUES_IN_HAND,
+    account_id: bank.direct ? bank.account : ACCOUNT_CHEQUES_IN_HAND,
     location_id: loc.id,
     description: `تحويل بنكي إلى ${bank.label}${reference ? ` (${reference})` : ''} — سجّله ${user.display_name} من تطبيق ميداني`,
     custom_fields: [
       { api_name: 'cf_n_cheque', value: NO_CHEQUE },
       { api_name: 'cf_d_pos_vers', value: bank.dest },
-      { api_name: 'cf_5d7197', value: STATUS.IN_HAND },
+      { api_name: 'cf_5d7197', value: bank.direct ? STATUS.DEPOSITED : STATUS.IN_HAND },
+      ...(bank.direct ? [{ api_name: 'cf_fffaad', value: `${today} — تسجيل تحويل بنكي في حساب ${bank.label} مباشرة من تطبيق ميداني (${user.display_name})` }] : []),
     ],
     invoices: lines.map((l) => ({ invoice_id: l.invoice_id, amount_applied: l.applied })),
   };
@@ -227,89 +231,96 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
   const pid = str(made?.payment_id);
   if (!ID_OK(pid)) return unknown(NO_RETRY, null);
 
-  // 5. الإيداع من الحوزة إلى البنك المختار، مربوطاً بالدفعة، كما في deposit.ts.
-  // تاريخه تاريخ التحويل، إلا إن كان قبل تاريخ ترحيل الدفعة أو تطبيقها على الفواتير، فزوهو يرفض ما قبلهما
-  const posted = [str(made?.txn_posting_date), ...(made?.invoices || []).map((i) => str(i.apply_date))]
-    .map((d) => d.slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort().pop() || '';
-  const depositDate = posted > date ? posted : date;
-  const DEP_UNKNOWN = admin
-    ? 'أُنشئ التحويل في الحوزة، ولم يصل رد واضح عند إيداعه في البنك. لا تعد المحاولة: تحقق في زوهو هل له إيداع، ثم احسمه من «الإدارة»، ثم «التحقق».'
-    : 'لم يصل رد واضح عند إيداع التحويل في البنك. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.';
-  // رفض صريح قبل أن يتم الإيداع: نحذف الدفعة التي أنشأناها للتو، فلا يبقى شيء في زوهو
-  const rollback = async (why: string): Promise<never> => {
-    const del = await deletePayment(env, pid);
-    if (del === 'ok') return fail(502, `${why} فحُذفت الدفعة، ولم يُسجَّل شيء.`);
-    return unknown(admin
-      ? `${why} وتعذّر حذف الدفعة التي أُنشئت في الحوزة (${made?.payment_number || pid}). احذفها في زوهو، ثم احسم التحويل من «الإدارة»، ثم «التحقق».`
-      : `${why} وبقيت دفعة في زوهو. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.`, pid);
-  };
-  const deposit: Record<string, unknown> = {
-    transaction_type: 'deposit',
-    to_account_id: bank.account,
-    date: depositDate,
-    currency_id: made?.currency_id,
-    description: `إيداع تحويل بنكي إلى ${bank.label} — دفعة ${made?.payment_number ?? ''} — من تطبيق ميداني (${user.display_name})`,
-    location_id: loc.id,
-    line_items: [{
-      from_account_id: ACCOUNT_CHEQUES_IN_HAND,
-      amount,
-      payment_mode: MODE,
-      customer_id: customerId,
-      transaction_id: pid,
-      transaction_type: lines.length > 0 ? 'invoice_payment' : 'customer_payment',
-    }],
-  };
-  if (reference) deposit.reference_number = reference;
-  let dep;
-  try {
-    dep = await zohoRequest<{ banktransaction?: { transaction_id?: string } }>(env, 'POST', '/banktransactions', { body: deposit, timeoutMs: 30_000 });
-  } catch {
-    return unknown(DEP_UNKNOWN, pid);
-  }
-  if (!dep.data) return unknown(DEP_UNKNOWN, pid);
-  if (dep.data.code !== 0) {
-    return rollback(`زوهو رفض إيداع التحويل في ${bank.label}: ${str(dep.data.message || dep.data.code).slice(0, 200)}.`);
-  }
-  const tid = str(dep.data.banktransaction?.transaction_id);
-  if (!ID_OK(tid)) return unknown(DEP_UNKNOWN, pid);
-
-  // التحقق من أن الإيداع مربوط فعلاً بالدفعة، وإلا نحذفه ثم نحذف الدفعة
-  let linked = false;
-  try {
-    const c = await zohoRequest<{ banktransaction?: { line_items?: { transaction_id?: string }[] } }>(env, 'GET', `/banktransactions/${tid}`);
-    if (!c.data || c.data.code !== 0) return unknown(DEP_UNKNOWN, pid);
-    linked = (c.data.banktransaction?.line_items || []).some((x) => str(x.transaction_id) === pid);
-  } catch {
-    return unknown(DEP_UNKNOWN, pid);
-  }
-  if (!linked) {
-    const del = await deleteDeposit(env, tid);
-    if (del !== 'ok') {
+  // 5. الإيداع من الحوزة إلى البنك المختار، مربوطاً بالدفعة، كما في deposit.ts. يعيد تحذيراً إن لم تُحدَّث الحالة
+  const depositTransfer = async (): Promise<string | null> => {
+    // تاريخه تاريخ التحويل، إلا إن كان قبل تاريخ ترحيل الدفعة أو تطبيقها على الفواتير، فزوهو يرفض ما قبلهما
+    const posted = [str(made?.txn_posting_date), ...(made?.invoices || []).map((i) => str(i.apply_date))]
+      .map((d) => d.slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort().pop() || '';
+    const depositDate = posted > date ? posted : date;
+    const DEP_UNKNOWN = admin
+      ? 'أُنشئ التحويل في الحوزة، ولم يصل رد واضح عند إيداعه في البنك. لا تعد المحاولة: تحقق في زوهو هل له إيداع، ثم احسمه من «الإدارة»، ثم «التحقق».'
+      : 'لم يصل رد واضح عند إيداع التحويل في البنك. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.';
+    // رفض صريح قبل أن يتم الإيداع: نحذف الدفعة التي أنشأناها للتو، فلا يبقى شيء في زوهو
+    const rollback = async (why: string): Promise<never> => {
+      const del = await deletePayment(env, pid);
+      if (del === 'ok') return fail(502, `${why} فحُذفت الدفعة، ولم يُسجَّل شيء.`);
       return unknown(admin
-        ? 'أُنشئ إيداع للتحويل غير مربوط بدفعته، وتعذّر حذفه. احذف الإيداع والدفعة في زوهو، ثم احسم التحويل من «الإدارة»، ثم «التحقق».'
-        : DEP_UNKNOWN, pid);
+        ? `${why} وتعذّر حذف الدفعة التي أُنشئت في الحوزة (${made?.payment_number || pid}). احذفها في زوهو، ثم احسم التحويل من «الإدارة»، ثم «التحقق».`
+        : `${why} وبقيت دفعة في زوهو. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.`, pid);
+    };
+    const deposit: Record<string, unknown> = {
+      transaction_type: 'deposit',
+      to_account_id: bank.account,
+      date: depositDate,
+      currency_id: made?.currency_id,
+      description: `إيداع تحويل بنكي إلى ${bank.label} — دفعة ${made?.payment_number ?? ''} — من تطبيق ميداني (${user.display_name})`,
+      location_id: loc.id,
+      line_items: [{
+        from_account_id: ACCOUNT_CHEQUES_IN_HAND,
+        amount,
+        payment_mode: MODE,
+        customer_id: customerId,
+        transaction_id: pid,
+        transaction_type: lines.length > 0 ? 'invoice_payment' : 'customer_payment',
+      }],
+    };
+    if (reference) deposit.reference_number = reference;
+    let dep;
+    try {
+      dep = await zohoRequest<{ banktransaction?: { transaction_id?: string } }>(env, 'POST', '/banktransactions', { body: deposit, timeoutMs: 30_000 });
+    } catch {
+      return unknown(DEP_UNKNOWN, pid);
     }
-    return rollback('لم يُربط الإيداع بالدفعة فأُلغي،');
-  }
+    if (!dep.data) return unknown(DEP_UNKNOWN, pid);
+    if (dep.data.code !== 0) {
+      return rollback(`زوهو رفض إيداع التحويل في ${bank.label}: ${str(dep.data.message || dep.data.code).slice(0, 200)}.`);
+    }
+    const tid = str(dep.data.banktransaction?.transaction_id);
+    if (!ID_OK(tid)) return unknown(DEP_UNKNOWN, pid);
 
-  // 6. الحالة «مودع في البنك» وتاريخ الإيداع وسطر في السجل. فشله لا يلغي التسجيل
-  const logLine = `${today} — تسجيل تحويل بنكي وإيداعه في ${bank.label}${depositDate !== today ? ` بتاريخ ${depositDate}` : ''} من تطبيق ميداني (${user.display_name})`;
-  let warning: string | null = null;
-  try {
-    const up = await zohoRequest(env, 'PUT', `/customerpayments/${pid}`, {
-      body: {
-        custom_fields: [
-          { api_name: 'cf_5d7197', value: STATUS.DEPOSITED },
-          { api_name: DEPOSIT_DATE_FIELD, value: depositDate },
-          { api_name: 'cf_fffaad', value: logLine },
-        ],
-      },
-    });
-    if (!up.data || up.data.code !== 0) warning = `سُجّل التحويل وأُودع في ${bank.label}، لكن تعذّر تحديث حالته في زوهو إلى «${STATUS.DEPOSITED}».`;
-  } catch {
-    warning = `سُجّل التحويل وأُودع في ${bank.label}، لكن لم يصل رد واضح عند تحديث حالته إلى «${STATUS.DEPOSITED}».`;
-  }
-  if (warning) warning += admin ? ' حدّثها يدوياً في زوهو.' : ' أخبر المدير.';
+    // التحقق من أن الإيداع مربوط فعلاً بالدفعة، وإلا نحذفه ثم نحذف الدفعة
+    let linked = false;
+    try {
+      const c = await zohoRequest<{ banktransaction?: { line_items?: { transaction_id?: string }[] } }>(env, 'GET', `/banktransactions/${tid}`);
+      if (!c.data || c.data.code !== 0) return unknown(DEP_UNKNOWN, pid);
+      linked = (c.data.banktransaction?.line_items || []).some((x) => str(x.transaction_id) === pid);
+    } catch {
+      return unknown(DEP_UNKNOWN, pid);
+    }
+    if (!linked) {
+      const del = await deleteDeposit(env, tid);
+      if (del !== 'ok') {
+        return unknown(admin
+          ? 'أُنشئ إيداع للتحويل غير مربوط بدفعته، وتعذّر حذفه. احذف الإيداع والدفعة في زوهو، ثم احسم التحويل من «الإدارة»، ثم «التحقق».'
+          : DEP_UNKNOWN, pid);
+      }
+      return rollback('لم يُربط الإيداع بالدفعة فأُلغي،');
+    }
+
+    // 6. الحالة «مودع في البنك» وتاريخ الإيداع وسطر في السجل. فشله لا يلغي التسجيل
+    const logLine = `${today} — تسجيل تحويل بنكي وإيداعه في ${bank.label}${depositDate !== today ? ` بتاريخ ${depositDate}` : ''} من تطبيق ميداني (${user.display_name})`;
+    let warning: string | null = null;
+    try {
+      const up = await zohoRequest(env, 'PUT', `/customerpayments/${pid}`, {
+        body: {
+          custom_fields: [
+            { api_name: 'cf_5d7197', value: STATUS.DEPOSITED },
+            { api_name: DEPOSIT_DATE_FIELD, value: depositDate },
+            { api_name: 'cf_fffaad', value: logLine },
+          ],
+        },
+      });
+      if (!up.data || up.data.code !== 0) warning = `سُجّل التحويل وأُودع في ${bank.label}، لكن تعذّر تحديث حالته في زوهو إلى «${STATUS.DEPOSITED}».`;
+    } catch {
+      warning = `سُجّل التحويل وأُودع في ${bank.label}، لكن لم يصل رد واضح عند تحديث حالته إلى «${STATUS.DEPOSITED}».`;
+    }
+    if (warning) warning += admin ? ' حدّثها يدوياً في زوهو.' : ' أخبر المدير.';
+
+    return warning;
+  };
+
+  // المباشر انتهى تسجيله: تبقى الصورة. وغيره يُودَع أولاً
+  let warning = bank.direct ? null : await depositTransfer();
 
   // 7. صورة إشعار التحويل مرفقاً على الدفعة. فشلها لا يلغي التسجيل.
   {
@@ -329,7 +340,7 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
     if (upWarn) warning = warning ? `${warning} و${upWarn}` : `سُجّل التحويل، لكن ${upWarn}`;
   }
 
-  await finish('done', warning || 'تم التسجيل والإيداع', pid);
+  await finish('done', warning || (bank.direct ? 'تم التسجيل' : 'تم التسجيل والإيداع'), pid);
   return json({ ok: true, payment_id: pid, warning, allocated: lines.length });
 }
 
@@ -364,10 +375,10 @@ export async function listTransfers(env: Env, user: User): Promise<Response> {
 
 // ——— لصفحة التحويل: «احذف التحويل» في «المزيد» (بطلب ZEKRI يوم 25/11/2026، كالحذف والتراجع في صفحة الشيك) ———
 // للتحويل الذي سجّله التطبيق، لصاحبه وللمدير. المنع الظاهر هنا للتحصيل وحده، والخادم يعيد كل الفحوص عند الحذف
-export async function transferDeleteForDetail(env: Env, user: User, pid: string, status: string): Promise<{ allowed: boolean; blocker: string | null; effect: string } | null> {
+export async function transferDeleteForDetail(env: Env, user: User, pid: string, status: string, hasDeposit: boolean): Promise<{ allowed: boolean; blocker: string | null; effect: string } | null> {
   const row = await env.DB.prepare("SELECT user_id FROM transfers WHERE payment_id = ? AND state = 'done'").bind(pid).first<{ user_id: number | null }>();
   if (!row || (user.role !== 'admin' && row.user_id !== user.id)) return null;
-  const effect = 'يُحذف إيداع التحويل ثم دفعته من زوهو، فتعود فواتير العميل غير مدفوعة.';
+  const effect = `${hasDeposit ? 'يُحذف إيداع التحويل ثم دفعته' : 'تُحذف دفعة التحويل'} من زوهو، فتعود فواتير العميل غير مدفوعة.`;
   let blocker: string | null = null;
   if (status === STATUS.COLLECTED) {
     blocker = user.role === 'admin' ? 'التحويل محصّل. تراجع عن تحصيله أولاً، ثم احذفه.' : 'التحويل محصّل، فلا يُحذف. أخبر المدير.';
@@ -413,12 +424,14 @@ export async function handleTransferUndo(req: Request, env: Env, user: User): Pr
   }
   const p = r.data?.payment;
   if (!r.data || r.data.code !== 0 || !p) return deny(502, 'تعذّرت قراءة التحويل من زوهو.');
-  // الشكل الحالي في الحوزة (مع إيداعه أو دونه إن انقطع التسجيل)، أو الشكل القديم في حساب البنك
+  // في الحوزة (مع إيداعه أو دونه إن انقطع التسجيل)، أو في حساب البنك مباشرة (الرستمية، والتحويلات القديمة)
   const acc = str(p.account_id);
   if (str(p.payment_mode) !== MODE || !(acc === ACCOUNT_CHEQUES_IN_HAND || BANK_LABELS.has(acc))) {
     return deny(409, 'تغيّرت هذه الدفعة في زوهو ولم تعد تحويلاً بنكياً. راجعها في زوهو.');
   }
   if ((p.payment_refunds || []).length > 0) return deny(409, 'للدفعة استرداد مسجّل في زوهو.');
+  // المباشر لا إيداع له تُفحص مطابقته، فتُفحص الدفعة نفسها
+  if ((p.imported_transactions || []).length > 0) return deny(409, 'هذا التحويل مطابَق مع كشف البنك، فلا يُحذف من التطبيق.');
   // التحويل المحصّل لا يُحذف حتى يُتراجع عن تحصيله من صفحته (اختيار ZEKRI يوم 24/11/2026)
   if (str(p.custom_field_hash?.cf_5d7197) === STATUS.COLLECTED) {
     return deny(409, user.role === 'admin'
@@ -427,7 +440,7 @@ export async function handleTransferUndo(req: Request, env: Env, user: User): Pr
   }
   if (await collectUnsettled(env, pid)) return deny(409, 'تحصيل هذا التحويل لم تُعرف نتيجته. يحسمه المدير من «الإدارة»، ثم «التحقق» أولاً.');
 
-  // 2. الإيداع أولاً (الشكل الحالي): زوهو لا يحذف دفعة مودعة. يُفحص كما في التراجع عن إيداع الشيك
+  // 2. الإيداع أولاً (ما سُجّل في الحوزة): زوهو لا يحذف دفعة مودعة. يُفحص كما في التراجع عن إيداع الشيك
   const deps = acc === ACCOUNT_CHEQUES_IN_HAND ? (p.deposit_details || []) : [];
   if (deps.length > 1) return deny(409, 'لهذا التحويل أكثر من إيداع في زوهو. راجعه هناك.');
   if (deps.length === 1) {

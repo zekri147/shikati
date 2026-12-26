@@ -1,7 +1,7 @@
 // التحويل البنكي: من عميل، أو إلى مورد (منذ 23/12/2026، بطلب ZEKRI). النموذج واحد، ولكل طرف عنوانه في قسمه.
 // إلى مورد (vendortransfer.ts): دفعة مورد من حساب البنك مباشرة، والحذف من صفحتها.
 // من عميل (بموافقة ZEKRI يوم 21/11/2026): دفعة عميل بطريقة «تحويل بنكي» موزّعة على أقدم فواتيره.
-// منذ 25/11/2026: في الحوزة ثم إيداع فوري في البنك المختار، كما تفرض قاعدة التحقق في زوهو. لا عهدة، ولا يظهر في قوائم الشيكات.
+// منذ 25/11/2026: في الحوزة ثم إيداع فوري في البنك المختار، كما تفرض قاعدة التحقق في زوهو، إلا الرستمية: في حسابها مباشرة دون إيداع (منذ 26/12/2026). لا عهدة، ولا يظهر في قوائم الشيكات.
 // منذ 24/11/2026 (بطلب ZEKRI): بحالة «مودع في البنك»، والمدير يحصّله من «في البنك بانتظار التحصيل» كالشيك،
 // وصورة الإشعار إجبارية، والتحويل المحصّل لا يُحذف حتى يُتراجع عن تحصيله من صفحته.
 // لا يُكتب شيء في زوهو قبل «سجّل التحويل» في بطاقة التأكيد، ولا إعادة بعد انقطاع الرد.
@@ -29,7 +29,7 @@ type Preview = { lines: Line[]; unused: number; balance?: number | null };
 type Side = 'customer' | 'vendor';
 type Form = {
   party: Side; who: Party; amount: number; date: string; reference: string;
-  bank: string; bankLabel: string; location: string; locationLabel: string; image: string;
+  bank: string; bankLabel: string; direct: boolean; location: string; locationLabel: string; image: string;
 };
 
 // العميل أو المورد والموقع من الشاشة الأم
@@ -113,7 +113,7 @@ export function TransferForm({ shell, opts, party, who, setWho, location, setLoc
 
   const form: Form | null = who ? {
     party, who, amount: parseAmount(amount) || 0, date, reference: reference.trim(),
-    bank, bankLabel: banks.find((b) => b.key === bank)?.label || '', location,
+    bank, bankLabel: banks.find((b) => b.key === bank)?.label || '', direct: !toVendor && !!opts.transfer_banks?.find((b) => b.key === bank)?.direct, location,
     locationLabel: opts.locations.find((l) => l.key === location)?.label || '', image,
   } : null;
 
@@ -210,7 +210,7 @@ function TransferConfirm({ requestId, form, preview, onClose }: { requestId: Rea
       <AllocList lines={preview.lines} emptyText={toVendor ? 'لا فواتير غير مدفوعة لهذا المورد.' : 'لا فواتير غير مدفوعة لهذا العميل.'} />
       {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> رصيداً مسبقاً {toVendor ? 'عند المورد' : 'للعميل'}.</Note> : null}
       {toVendor ? <BankBalance balance={preview.balance ?? null} amount={form.amount} bankLabel={form.bankLabel} after="بعد هذا التحويل" before="في كشف البنك" /> : null}
-      <p className="text-sm text-muted">{toVendor ? <>ستُنشأ في زوهو دفعة مورد بتحويل بنكي من حساب {form.bankLabel}. تأكد أن البيانات تطابق الإشعار.</> : <>سيُسجَّل في زوهو باسمك تحويلاً، ثم يُودَع فوراً في {form.bankLabel} بحالة «مودع في البنك»، كما تُسجَّل التحويلات في زوهو. لا يحتاج عهدة. يحصّله المدير بعد أن يراه في كشف البنك.</>}</p>
+      <p className="text-sm text-muted">{toVendor ? <>ستُنشأ في زوهو دفعة مورد بتحويل بنكي من حساب {form.bankLabel}. تأكد أن البيانات تطابق الإشعار.</> : <>سيُسجَّل في زوهو باسمك تحويلاً، {form.direct ? <>في حساب {form.bankLabel} مباشرة دون إيداع،</> : <>ثم يُودَع فوراً في {form.bankLabel}</>} بحالة «مودع في البنك». لا يحتاج عهدة. يحصّله المدير بعد أن يراه في كشف البنك.</>}</p>
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
         {!cut ? <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التسجيل…' : 'سجّل التحويل'}</Button> : null}
