@@ -1,10 +1,10 @@
-import type { Env } from '../env';
+import type { Env, User } from '../env';
 import type { AppModule } from './types';
 import { HttpError, json } from '../http';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
 import { canDeposit, handleDeposit, lockStates, reconcileDoneLocks } from './deposit';
 import { collectLocks, handleCollect } from './cashin';
-import { handleChequeImage, handleImageRotation } from './image';
+import { handleChequeImage, handleImageRotation, type AllowPayment } from './image';
 import { handleChequeDetail } from './detail';
 import { canRegister, handleOrient, handlePreview, handleRead, handleRegister, registerOptions, searchCustomers } from './register';
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DEST, STATUS, todayAlgiers } from './constants';
@@ -12,7 +12,7 @@ import { canEndorse, handleBillsPreview, handleEndorse, searchVendors } from './
 import { handleOutCheque, handleOutPreview } from './outcheque';
 import { handleOutDelete, handleOutDetail, handleOutEdit, handleOutEditPreview } from './outedit';
 import { handleUndo } from './undo';
-import { handleTransfer, handleTransferUndo, listTransfers, transferFallback, TRANSFER_BANKS } from './transfer';
+import { handleTransfer, handleTransferUndo, listTransfers, isBankTransfer, transferFallback, TRANSFER_BANKS } from './transfer';
 import { handleVendorTransfer, handleVendorTransferPreview, handleVendorTransferUndo, listVendorTransfers } from './vendortransfer';
 import { handleEdit, handleEditPreview } from './edit';
 import { custodyMap, custodyPeople, handleCustody, handleCustodyBatch, type CustodyInfo } from './custody';
@@ -21,6 +21,7 @@ import { COLLECT_LATE_DAYS, fieldDate, fillDepositDates } from './depositdate';
 import { customerOwners, normRep } from './collect';
 import { requireAckDone } from './debtack';
 import { bankSeen } from './bankmail';
+import { can, requireSection, type Section as SectionId } from '../sections';
 import { appEndorsements, handleOutList, matchEndorsed, vendorCheques } from './outgoing';
 
 export { ACCOUNT_CHEQUES_IN_HAND, DEST, STATUS, todayAlgiers };
@@ -360,14 +361,47 @@ export async function getView(env: Env, refresh: boolean): Promise<ChequesView> 
   return view;
 }
 
+// القسم الذي يحتاجه كل عنوان (إذن كل قسم لكل موظف، 26/12/2026). هذه الوحدة تخدم ثلاثة أقسام: الشيكات والتحويلات والموردون.
+// ما لا يُذكر هنا يحتاج «الشيكات». والصورة والتفاصيل تفحصان الدفعة نفسها أيضاً: شيك أم تحويل. وقراءة الصورة تفحص نوعها (register.ts)
+const NEEDS: [RegExp, SectionId[]][] = [
+  [/^\/?$/, ['cheques', 'transfers', 'vendors']],
+  [/^\/register\/(options|read|orient)$/, ['cheques', 'transfers', 'vendors']],
+  [/^\/(detail|image)\//, ['cheques', 'transfers']],
+  [/^\/register\/(customers|preview)$/, ['cheques', 'transfers']],
+  [/^\/(register\/transfer|transfers)(\/|$)/, ['transfers']],
+  [/^\/(out|vendor-transfers|register\/(out|vendors|vendor-transfer))(\/|$)/, ['vendors']],
+];
+// التحصيل اليدوي للمدير وحده، فلا يحتاج سطراً هنا
+const needs = (subpath: string): SectionId[] => NEEDS.find(([re]) => re.test(subpath))?.[1] || ['cheques'];
+
+const allowPayment = (user: User): AllowPayment => (p) => requireSection(user, isBankTransfer(p) ? 'transfers' : 'cheques');
+
+// القائمة لمن لم يُفتح له أحد القسمين: لا شيكات لمن لا يرى الشيكات، ولا تحويلات لمن لا يرى التحويلات
+function onlyOpen(view: ChequesView, user: User): ChequesView {
+  const ok = { cheques: can(user, 'cheques'), transfers: can(user, 'transfers') };
+  if (ok.cheques && ok.transfers) return view;
+  const keep = (list: Cheque[] | undefined) => (list || []).filter((c) => (c.transfer ? ok.transfers : ok.cheques));
+  const cut = (s: Section | undefined) => section(keep(s?.items));
+  const all = keep(view.all);
+  const ids = new Set(all.map((c) => c.id));
+  return {
+    ...view, all, other_transfers: keep(view.other_transfers), alerts: view.alerts.filter((a) => ids.has(a.id)),
+    waiting: ok.cheques ? view.waiting : { count: 0, total: 0 },
+    rejected: cut(view.rejected), agb_in_hand: cut(view.agb_in_hand), rostomia_in_hand: cut(view.rostomia_in_hand), no_destination: cut(view.no_destination),
+    agb_pending_collection: cut(view.agb_pending_collection), agb_recent: cut(view.agb_recent), rostomia_recent: cut(view.rostomia_recent),
+  };
+}
+
 export const chequesModule: AppModule = {
   id: 'cheques',
   title: 'الشيكات',
   roles: ['admin', 'rep'],
+  allow: (user) => (['cheques', 'transfers', 'vendors'] as const).some((s) => can(user, s)),
   async handle(req, env, user, subpath) {
+    requireSection(user, ...needs(subpath));
     if (req.method === 'GET' && (subpath === '' || subpath === '/')) {
       const refresh = new URL(req.url).searchParams.get('refresh') === '1';
-      const view = await getView(env, refresh);
+      const view = onlyOpen(await getView(env, refresh), user);
       // الأقفال تُقرأ في كل طلب، لا من التخزين المؤقت
       const locks = await lockStates(env);
       const byId = new Map(view.all.map((c) => [c.id, c]));
@@ -407,7 +441,7 @@ export const chequesModule: AppModule = {
         }
       }
       const alerts = user.role === 'admin' ? view.alerts : view.alerts.filter((a) => !ADMIN_ONLY.includes(a.kind));
-      return json({ ...view, alerts, role: user.role, can_deposit: canDeposit(env, user), can_register: canRegister(env, user), can_out: canEndorse(user) });
+      return json({ ...view, alerts, role: user.role, can_deposit: can(user, 'cheques') && canDeposit(env, user), can_register: canRegister(env, user), can_out: canEndorse(user) });
     }
     // قفل الإقرار في الخادم: الإيداع والعهدة (عدا الاستلام والرفض والإلغاء) والتعديل والتراجع، كما في الواجهة
     if (req.method === 'POST' && ['/deposit', '/edit', '/undo', '/out/edit', '/out/delete'].includes(subpath)) await requireAckDone(env, user);
@@ -468,9 +502,9 @@ export const chequesModule: AppModule = {
     if (req.method === 'GET' && subpath === '/vendor-transfers') return listVendorTransfers(env, user);
     if (req.method === 'POST' && subpath === '/vendor-transfers/undo') return handleVendorTransferUndo(req, env, user);
     const img = subpath.match(/^\/image\/(\d{10,25})$/);
-    if (req.method === 'GET' && img) return handleChequeImage(env, img[1]);
+    if (req.method === 'GET' && img) return handleChequeImage(env, img[1], 'customerpayments', allowPayment(user));
     const rot = subpath.match(/^\/image\/(\d{10,25})\/rotation$/);
-    if (req.method === 'GET' && rot) return handleImageRotation(env, rot[1]);
+    if (req.method === 'GET' && rot) return handleImageRotation(env, rot[1], 'customerpayments', allowPayment(user));
     const det = subpath.match(/^\/detail\/(\d{10,25})$/);
     if (req.method === 'GET' && det) return handleChequeDetail(env, user, det[1]);
     throw new HttpError(404, 'غير موجود.');

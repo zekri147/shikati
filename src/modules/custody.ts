@@ -2,6 +2,7 @@ import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { audit } from '../audit';
 import { notifyCustody } from '../notify';
+import { can, sectionsSql } from '../sections';
 
 // العهدة (المرحلة الثانية من خطة التحصيل، بموافقة ZEKRI يوم 7/11/2026): من يحمل الشيك فعلياً.
 // قاعدة التطبيق وحدها، ولا كتابة في زوهو. تخص الشيكات «في الحوزة» فقط.
@@ -66,12 +67,22 @@ export async function custodyForDetail(env: Env, user: User, pid: string, inHand
   return { ...c, since: r?.since || null, actions };
 }
 
-// من يمكن التسليم إليه: كل المستخدمين النشطين غيري
+// ما يمنع إغلاق قسم الشيكات لموظف (26/12/2026): شيك في الحوزة بعهدته، أو تسليم معلّق إليه أو منه.
+// أسطر العهدة تبقى بعد الإيداع، فتُقاطَع مع ما هو في الحوزة الآن.
+export async function custodyHeld(env: Env, userId: number, inHand: Set<string>): Promise<{ held: number; pending: number }> {
+  const { results } = await env.DB.prepare('SELECT payment_id, holder_id, to_id, by_id, since FROM custody WHERE holder_id = ?1 OR to_id = ?1 OR (by_id = ?1 AND to_id IS NOT NULL)')
+    .bind(userId).all<Row>();
+  const now = results.filter((r) => inHand.has(r.payment_id));
+  const pending = now.filter((r) => r.to_id).length;
+  return { held: now.length - pending, pending };
+}
+
+// من يمكن التسليم إليه: كل المستخدمين النشطين غيري، ممن فُتح لهم قسم الشيكات
 export async function custodyPeople(env: Env, user: User): Promise<Response> {
   const { results } = await env.DB.prepare(
-    "SELECT id, display_name, role FROM users WHERE active = 1 AND id != ? ORDER BY role = 'admin', display_name",
-  ).bind(user.id).all<{ id: number; display_name: string; role: string }>();
-  return json({ people: results });
+    `SELECT id, display_name, role, ${sectionsSql('users')} FROM users WHERE active = 1 AND id != ? ORDER BY role = 'admin', display_name`,
+  ).bind(user.id).all<Pick<User, 'id' | 'display_name' | 'role' | 'sections'>>();
+  return json({ people: results.filter((u) => can(u, 'cheques')).map(({ id, display_name, role }) => ({ id, display_name, role })) });
 }
 
 // بعد تسجيل شيك من التطبيق: في عهدة من سجّله
@@ -129,8 +140,10 @@ async function custodyStep(env: Env, user: User, pid: string, action: CustodyAct
     to = Number(toRaw);
     if (!Number.isInteger(to) || to <= 0) throw new HttpError(400, 'اختر من سلّمته الشيك.');
     if (to === user.id) throw new HttpError(400, 'لا تسلّم الشيك لنفسك.');
-    const target = await env.DB.prepare('SELECT id FROM users WHERE id = ? AND active = 1').bind(to).first();
+    const target = await env.DB.prepare(`SELECT display_name, role, ${sectionsSql('users')} FROM users WHERE id = ? AND active = 1`)
+      .bind(to).first<Pick<User, 'display_name' | 'role' | 'sections'>>();
     if (!target) throw new HttpError(400, 'المستلم غير موجود أو موقوف.');
+    if (!can(target, 'cheques')) throw new HttpError(409, `قسم الشيكات مغلق لـ ${target.display_name}، فلا تسلّمه شيكاً. اختر زميلاً آخر.`);
     if (cur?.to_id) throw new HttpError(409, 'للشيك تسليم ينتظر التأكيد. ألغه أولاً.');
     if (cur?.holder_id !== user.id && !admin) throw new HttpError(403, 'تسلّم الشيك الذي في عهدتك فقط.');
     if (cur?.holder_id === to) throw new HttpError(409, 'الشيك في عهدة من اخترته أصلاً.');

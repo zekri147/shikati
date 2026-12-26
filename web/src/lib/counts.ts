@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ackLeft, useAckStatus } from './ack';
 import { api, type Me } from './api';
 import { readCache, writeCache } from './cache';
-import { hasAck, opsOf, type CountKey, type Place } from './places';
+import { can, hasAck, opsOf, type CountKey, type Place } from './places';
 import { countAlerts, savedScope } from '@/features/cheques/alerts';
 import { bankNeeds, type BankData } from '@/lib/bankneeds';
 import type { ChequesData } from '@/features/cheques/types';
@@ -24,7 +24,7 @@ export function useCounts(me: Me): Counts {
     const get = (force: boolean) => {
       const c = readCache<ChequesData>(key);
       if (c && !force && Date.now() - c.at < FRESH_MS) setData(c.data);
-      else if (me.modules.some((m) => m.id === 'cheques')) {
+      else if (can(me, 'cheques') || can(me, 'transfers')) {
         // إن تعذّر الطلب تبقى آخر الأعداد: الشاشة نفسها تعرض الخطأ حين تُفتح
         api<ChequesData>('/api/m/cheques').then((d) => { writeCache(key, d); if (!off) setData(d); }).catch(() => {});
       }
@@ -40,7 +40,7 @@ export function useCounts(me: Me): Counts {
     document.addEventListener('visibilitychange', onVis);
     window.addEventListener('mydani:push', onPush);
     return () => { off = true; document.removeEventListener('visibilitychange', onVis); window.removeEventListener('mydani:push', onPush); };
-  }, [key]);
+  }, [key, me.user.sections.join()]);
   return useMemo(() => ({
     custody: data ? data.all.filter((c) => c.custody?.incoming).length : 0,
     alerts: data ? countAlerts(data, savedScope(me)) : 0,

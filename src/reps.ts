@@ -6,6 +6,7 @@ import { HttpError, json, readJson } from './http';
 import { hashPassword } from './crypto';
 import { audit } from './audit';
 import { getSnapshot, normRep } from './modules/collect';
+import { openDefaults } from './sections';
 
 // رموز لا يُنشأ لها مندوب (اختيار ZEKRI يوم 10/11/2026): رمزه هو، وبدر أولى. «بدون مالك» ليس رمزاً لاتينياً فيُستبعد وحده.
 const EXCLUDED = new Set(['ZEKRI BEN HADJ', 'BADR AOULA']);
@@ -72,9 +73,11 @@ export async function importReps(req: Request, env: Env, admin: User): Promise<R
     const password = genPassword();
     const pw = await hashPassword(password);
     try {
-      await env.DB.prepare(
-        "INSERT INTO users (username, display_name, role, rep_code, pw_hash, pw_salt, pw_iter) VALUES (?, ?, 'rep', ?, ?, ?, ?)",
-      ).bind(r.username, r.display_name, r.code, pw.hash, pw.salt, pw.iter).run();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO users (username, display_name, role, rep_code, pw_hash, pw_salt, pw_iter) VALUES (?, ?, 'rep', ?, ?, ?, ?)")
+          .bind(r.username, r.display_name, r.code, pw.hash, pw.salt, pw.iter),
+        openDefaults(env, r.username),
+      ]);
     } catch {
       continue; // اسم الدخول أُخذ للتو في طلب آخر: يبقى في القائمة ويُضاف في المرة التالية
     }

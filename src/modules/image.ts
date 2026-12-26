@@ -23,10 +23,13 @@ const ROUTES: { id: string; path: (pid: string, doc: string, of: Of) => string; 
 ];
 const routeCache = (of: Of) => (of === 'vendorpayments' ? 'image_route_vendor' : 'image_route');
 
-async function firstImageDoc(env: Env, pid: string, of: Of): Promise<{ doc: Doc; type: string } | null> {
-  const r = await zohoRequest<{ payment?: { documents?: Doc[] }; vendorpayment?: { documents?: Doc[] } }>(env, 'GET', `/${of}/${pid}`, { timeoutMs: 15_000 });
+// ‎allow: من فُتح له قسم الشيك أو قسم التحويل (sections.ts)، ويُعرف النوع من الدفعة نفسها
+export type AllowPayment = (p: { payment_mode?: string }) => void;
+async function firstImageDoc(env: Env, pid: string, of: Of, allow?: AllowPayment): Promise<{ doc: Doc; type: string } | null> {
+  const r = await zohoRequest<{ payment?: { documents?: Doc[]; payment_mode?: string }; vendorpayment?: { documents?: Doc[]; payment_mode?: string } }>(env, 'GET', `/${of}/${pid}`, { timeoutMs: 15_000 });
   const payment = r.data?.payment || r.data?.vendorpayment;
   if (!r.data || r.data.code !== 0 || !payment) throw new HttpError(502, 'تعذّرت قراءة الدفعة من زوهو.');
+  allow?.(payment);
   const docs = (payment.documents || []).filter((d) => d.document_id && IMAGE_TYPES[String(d.file_type || '').toLowerCase()]);
   // نفضّل الصيغ التي تعرضها كل المتصفحات على صيغة آيفون (HEIC)، ثم أحدث صورة (بعد تعديل الشيك)
   docs.sort((a, b) => Number(String(a.file_type).toLowerCase() === 'heic') - Number(String(b.file_type).toLowerCase() === 'heic')
@@ -40,10 +43,10 @@ function isImage(res: Response): boolean {
   return res.ok && (ct.startsWith('image/') || ct.startsWith('application/octet-stream'));
 }
 
-export async function handleChequeImage(env: Env, pid: string, of: Of = 'customerpayments'): Promise<Response> {
+export async function handleChequeImage(env: Env, pid: string, of: Of = 'customerpayments', allow?: AllowPayment): Promise<Response> {
   let found;
   try {
-    found = await firstImageDoc(env, pid, of);
+    found = await firstImageDoc(env, pid, of, allow);
   } catch (e) {
     if (e instanceof ZohoTimeout) throw new HttpError(504, 'زوهو لم يرد.');
     throw e;
@@ -99,10 +102,10 @@ function toBase64(buf: ArrayBuffer): string {
 }
 
 // اتجاه صورة الشيك: يُحدَّد بكلود مرة واحدة لكل مرفق ويُحفظ، فتظهر الصورة دائماً أفقية ومعتدلة
-export async function handleImageRotation(env: Env, pid: string, of: Of = 'customerpayments'): Promise<Response> {
+export async function handleImageRotation(env: Env, pid: string, of: Of = 'customerpayments', allow?: AllowPayment): Promise<Response> {
   let found;
   try {
-    found = await firstImageDoc(env, pid, of);
+    found = await firstImageDoc(env, pid, of, allow);
   } catch {
     return json({ rotation: 0 });
   }

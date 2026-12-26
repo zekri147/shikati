@@ -29,7 +29,7 @@ import type { ChequesData } from '@/features/cheques/types';
 import { Block, KV } from '@/features/cheques/pickers';
 import { loadAckStatus, peekAfterAck, setAckCounts, takeAfterAck, useAckStatus } from '@/lib/ack';
 import { goTo } from '@/lib/hash';
-import { placeHash } from '@/lib/places';
+import { can, placeHash } from '@/lib/places';
 import { AdminUndoAck } from './undo-ack';
 
 const STALE_MS = 5 * 60_000;
@@ -972,7 +972,7 @@ function CustomerPage({ data, id, me, onBack, onChanged }: { data: CollData | nu
           </dl>
         </Block>
 
-        <CustomerCheques me={me} id={c.id} />
+        {can(me, 'cheques') ? <CustomerCheques me={me} id={c.id} /> : null}
 
         {c.invoices.length ? (
           <Block title="الفواتير غير المسدّدة">

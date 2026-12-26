@@ -1,3 +1,4 @@
+import { can } from '../sections';
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { audit } from '../audit';
@@ -87,12 +88,16 @@ async function counts(env: Env, cycle: string, rep: string) {
   return { total: r?.total || 0, done: r?.done || 0, disputes: r?.disputes || 0 };
 }
 
+// رمز المندوب الذي يُطلب منه الإقرار. فارغ إن أُغلق له قسم «العملاء» (26/12/2026): لا إقرار ولا قفل ولا تذكير،
+// وديون عملائه تبقى ظاهرة للمدير دون إقرار
+const ackRep = (user: User) => (can(user, 'customers') ? normRep(user.rep_code) : '');
+
 // قفل الإقرار في الخادم (24/11/2026، بعد المراجعة الشاملة): كان في الواجهة وحدها، فهاتف بنسخة قديمة أو طلب مباشر يتجاوزه.
 // المندوب الذي لم ينهِ إقرار صورة جاهزة لا يودع ولا يأخذ أو يسلّم شيكاً ولا يعدّل ولا يتراجع، كما في الواجهة.
 // التسجيل والتحويل وتأكيد الاستلام مفتوحة. يقرأ القاعدة وحدها: لا يأخذ الصورة، وإن لم تكن جاهزة فلا قفل.
 export async function ackLocked(env: Env, user: User): Promise<boolean> {
   if (user.role !== 'rep') return false;
-  const own = normRep(user.rep_code);
+  const own = ackRep(user);
   if (!own) return false;
   const cycle = cycleOf(todayAlgiers());
   const row = await env.DB.prepare('SELECT ready FROM debt_cycles WHERE cycle = ?').bind(cycle).first<{ ready: number }>();
@@ -109,7 +114,7 @@ export async function requireAckDone(env: Env, user: User): Promise<void> {
 }
 
 export async function ackStatus(env: Env, user: User): Promise<Response> {
-  const own = normRep(user.rep_code);
+  const own = ackRep(user);
   const cs = await ensureSnapshot(env);
   // شيكات سُلّمت إليه وتنتظر تأكيده: تأكيدها مفتوح حتى قبل إنهاء الإقرار، لأن الشيك مقفل على الجميع حتى يؤكد
   const inc = await env.DB.prepare('SELECT COUNT(*) AS n FROM custody WHERE to_id = ?').bind(user.id).first<{ n: number }>();
@@ -120,7 +125,7 @@ export async function ackStatus(env: Env, user: User): Promise<Response> {
 
 // قائمة المندوب في الصورة، الأكبر ديناً أولاً، مع رصيد كل عميل في الصورة السابقة
 export async function ackList(env: Env, user: User): Promise<Response> {
-  const own = normRep(user.rep_code);
+  const own = ackRep(user);
   const cs = await ensureSnapshot(env);
   if (!own || cs.state !== 'ready') return json({ ...cs, can_ack: !!own, had_prev: false, rows: [] });
   const prev = prevCycle(cs.cycle);
@@ -152,7 +157,7 @@ export async function saveAck(req: Request, env: Env, user: User): Promise<Respo
   const b = await readJson<{ cycle?: string; customer_id?: string; answer?: string; reason?: string; note?: string }>(req);
   const id = String(b.customer_id || '');
   if (!ID_RE.test(id)) throw new HttpError(400, 'العميل غير صالح.');
-  const own = normRep(user.rep_code);
+  const own = ackRep(user);
   if (!own) throw new HttpError(403, 'الإقرار للمندوب صاحب العميل فقط.');
   const cycle = cycleOf(todayAlgiers());
   // الشاشة فُتحت في دورة سابقة: لا يُسجَّل جواب على صورة لم يرها المندوب

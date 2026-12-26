@@ -1,3 +1,4 @@
+import { can, requireSection } from '../sections';
 import type { Env, Role, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { zohoGet, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
@@ -42,7 +43,7 @@ export function registerOptions(env: Env, user: User): Response {
     // شيك الشركة الصادر لمورد: للمدير وحده، مثل التظهير
     out_banks: canEndorse(user) ? outBankOptions() : null,
     // التحويل البنكي من عميل: لكل من يسجّل (بموافقة ZEKRI يوم 21/11/2026)
-    transfer_banks: transferBankOptions(),
+    transfer_banks: can(user, 'transfers') || can(user, 'vendors') ? transferBankOptions() : [],
   });
 }
 
@@ -88,10 +89,12 @@ export async function handleRead(req: Request, env: Env, user: User): Promise<Re
   const body = await readJson<{ image?: string; kind?: string }>(req);
   // إشعار التحويل البنكي: المبلغ والتاريخ والمرجع (بطلب ZEKRI يوم 24/11/2026)
   if (body.kind === 'transfer') {
+    requireSection(user, 'transfers', 'vendors');
     const t = await readTransfer(env, parseImage(body.image), todayAlgiers(), user.role === 'admin');
     await audit(env, user, 'register.read', 'ok', t.reference, `transfer ${t.amount ?? '—'}${t.note ? ': ' + t.note : ''}`);
     return json({ reading: t });
   }
+  requireSection(user, body.kind === 'out' ? 'vendors' : 'cheques');
   const read = await readCheque(env, parseImage(body.image), user.role === 'admin');
   // الوجهة لشيك العميل وحده، لا لشيك الشركة الصادر
   const reading = body.kind === 'out' ? { ...read, destination: null } : read;

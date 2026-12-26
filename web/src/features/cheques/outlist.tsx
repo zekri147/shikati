@@ -12,6 +12,7 @@ import { Empty, ErrorBox, RefreshButton, ScreenHead, SkeletonList } from '@/comp
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
+import { can } from '@/lib/places';
 import { norm, outWord, sum } from '@/lib/format';
 import { UnsettledTransfers } from './transfer';
 import { CardList, ChequeCard, outHash, weekGroups } from './ui';
@@ -93,7 +94,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
               <CardList>
                 {g.items.map((o) => (
                   <ChequeCard key={o.id} c={asCard(o)} o={{
-                    link: !!o.cheque_id || o.kind !== 'endorsed', href: o.kind === 'endorsed' ? undefined : outHash(o.id), showStatus: !kind, noAge: true,
+                    link: o.kind !== 'endorsed' || (!!o.cheque_id && can(me, 'cheques')), href: o.kind === 'endorsed' ? undefined : outHash(o.id), showStatus: !kind, noAge: true,
                     what: o.kind === 'transfer' ? <>تحويل من {o.bank || 'البنك'}</> : undefined,
                     meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من عميل') : o.kind === 'company' ? o.bank || null : null,
                   }} />
