@@ -11,6 +11,10 @@ import { ackReport, ackReportXlsx } from './modules/ackreport';
 import { probeImage } from './modules/image';
 import { handleNotifyAdmin } from './notifysettings';
 import { importReps, listMissingReps } from './reps';
+import { getView } from './modules/cheques';
+import { STATUS } from './modules/constants';
+import { custodyHeld } from './modules/custody';
+import { isSection, openDefaults, SECTIONS, sectionsOf, sectionsSql } from './sections';
 
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 const ROLES: Role[] = ['admin', 'rep'];
@@ -46,9 +50,9 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
   // GET /api/admin/users
   if (req.method === 'GET' && path === '/users') {
     const { results } = await env.DB.prepare(
-      'SELECT id, username, display_name, role, rep_code, can_vendor, active, created_at, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = users.id) AS passkeys, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = users.id) AS push FROM users ORDER BY id',
-    ).all();
-    return json({ users: results });
+      `SELECT id, username, display_name, role, rep_code, ${sectionsSql('users')}, active, created_at, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = users.id) AS passkeys, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = users.id) AS push FROM users ORDER BY id`,
+    ).all<User>();
+    return json({ users: results.map((u) => ({ ...u, sections: sectionsOf(u) })) });
   }
 
   // POST /api/admin/users
@@ -66,9 +70,11 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
     await assertRepCodeFree(env, repCode);
     const pw = await hashPassword(validatePassword(b.password));
     try {
-      await env.DB.prepare(
-        'INSERT INTO users (username, display_name, role, rep_code, pw_hash, pw_salt, pw_iter) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      ).bind(username, display, role, repCode, pw.hash, pw.salt, pw.iter).run();
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO users (username, display_name, role, rep_code, pw_hash, pw_salt, pw_iter) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .bind(username, display, role, repCode, pw.hash, pw.salt, pw.iter),
+        openDefaults(env, username),
+      ]);
     } catch {
       throw new HttpError(409, 'اسم المستخدم موجود مسبقاً.');
     }
@@ -76,13 +82,13 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
     return json({ ok: true }, 201);
   }
 
-  // POST /api/admin/users/:id/(disable|enable|password|rep|name|passkeys|push|vendor)
-  const m = path.match(/^\/users\/(\d+)\/(disable|enable|password|rep|name|passkeys|push|vendor)$/);
+  // POST /api/admin/users/:id/(disable|enable|password|rep|name|passkeys|push|section)
+  const m = path.match(/^\/users\/(\d+)\/(disable|enable|password|rep|name|passkeys|push|section)$/);
   if (req.method === 'POST' && m) {
     const id = Number(m[1]);
     const action = m[2];
-    const target = await env.DB.prepare('SELECT id, username, role FROM users WHERE id = ?')
-      .bind(id).first<{ id: number; username: string; role: Role }>();
+    const target = await env.DB.prepare('SELECT id, username, display_name, role, rep_code FROM users WHERE id = ?')
+      .bind(id).first<{ id: number; username: string; display_name: string; role: Role; rep_code: string | null }>();
     if (!target) throw new HttpError(404, 'المستخدم غير موجود.');
 
     // رمز المندوب: يُغيَّر للمندوب، ويُضاف أو يُحذف للمدير. يسري من الطلب التالي دون خروج.
@@ -95,14 +101,27 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
       return json({ ok: true });
     }
 
-    // دفعة المورد (25/11/2026، بطلب ZEKRI وموافقته): التظهير لمورد وشيك الشركة الصادر لمندوب بعينه.
-    // المدير له دائماً. يسري من الطلب التالي دون خروج
-    if (action === 'vendor') {
-      if (target.role === 'admin') throw new HttpError(400, 'المدير له دفعة المورد دائماً.');
-      const b = await readJson<{ on?: boolean }>(req);
-      const on = b.on === true ? 1 : 0;
-      await env.DB.prepare('UPDATE users SET can_vendor = ? WHERE id = ?').bind(on, id).run();
-      await audit(env, admin, 'user.vendor', 'ok', target.username, on ? 'on' : 'off');
+    // إذن كل قسم (26/12/2026، بطلب ZEKRI وموافقته): مفتوح أو مغلق. المدير له الكل دائماً. يسري من الطلب التالي دون خروج
+    if (action === 'section') {
+      if (target.role === 'admin') throw new HttpError(400, 'المدير له كل الأقسام دائماً.');
+      const b = await readJson<{ section?: string; on?: boolean }>(req);
+      const { section, on } = b;
+      if (!isSection(section) || typeof on !== 'boolean') throw new HttpError(400, 'القسم غير صالح.');
+      if (on && section === 'customers' && !(target.rep_code || '').trim()) throw new HttpError(409, 'أضف رمز المندوب أولاً: منه يُعرف عملاؤه.');
+      if (!on && section === 'cheques') {
+        // من يحمل شيكاً لا يُغلق له القسم: لا يستطيع بعده إيداعه ولا تسليمه. القائمة جديدة من زوهو، لا المحفوظة
+        const view = await getView(env, true);
+        const k = await custodyHeld(env, id, new Set(view.all.filter((c) => c.status === STATUS.IN_HAND).map((c) => c.id)));
+        if (k.held || k.pending) {
+          await audit(env, admin, 'user.section', 'denied', target.username, `${SECTIONS[section]}: في عهدته ${k.held}، وتسليم معلّق ${k.pending}`);
+          const why = [k.held ? `في عهدته ${k.held === 1 ? 'شيك واحد' : `شيكات عددها ${k.held}`}` : '', k.pending ? `له تسليم لم يُؤكَّد (${k.pending})` : ''].filter(Boolean).join('، و');
+          throw new HttpError(409, `لا يُغلق قسم الشيكات لـ ${target.display_name} الآن: ${why}. يسلّم ما عنده لزميل أو يودعه، ويكتمل كل تسليم، ثم أغلقه.`);
+        }
+      }
+      await (on
+        ? env.DB.prepare('INSERT OR IGNORE INTO user_sections (user_id, section) VALUES (?, ?)').bind(id, section)
+        : env.DB.prepare('DELETE FROM user_sections WHERE user_id = ? AND section = ?').bind(id, section)).run();
+      await audit(env, admin, 'user.section', 'ok', target.username, `${SECTIONS[section]}: ${on ? 'فُتح' : 'أُغلق'}`);
       return json({ ok: true });
     }
 

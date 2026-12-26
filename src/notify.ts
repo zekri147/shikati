@@ -8,6 +8,7 @@ import { normRep } from './modules/collect';
 import { ackLeftByRep, ensureSnapshot } from './modules/debtack';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
+import { can, sectionsSql } from './sections';
 
 // ما يُرسل من إشعارات (8/11/2026، بطلب ZEKRI). النص يذكر اسم العميل والمبلغ (اختيار ZEKRI).
 // - فوراً، من الخادم عند العملية: شيك سُلّم إليك (وحين يؤكد المستلم أو يرفض، يصل من سلّمه). التسليم لعدة شيكات بإشعار واحد.
@@ -57,9 +58,9 @@ async function claim(env: Env, key: string): Promise<boolean> {
   return r.meta.changes > 0;
 }
 
-interface UserRow { id: number; role: string; rep_code: string | null; display_name: string }
+type UserRow = Pick<User, 'id' | 'role' | 'rep_code' | 'display_name' | 'sections'>;
 async function activeUsers(env: Env): Promise<UserRow[]> {
-  const { results } = await env.DB.prepare('SELECT id, role, rep_code, display_name FROM users WHERE active = 1').all<UserRow>();
+  const { results } = await env.DB.prepare(`SELECT id, role, rep_code, display_name, ${sectionsSql('users')} FROM users WHERE active = 1`).all<UserRow>();
   return results;
 }
 
@@ -109,7 +110,7 @@ export async function notifyCustody(env: Env, actor: User, action: string, items
 
 // ——— كل صباح: تسليم ينتظر تأكيد المستلم (بطلب ZEKRI يوم 23/11/2026) ———
 
-async function notifyHandoverPending(env: Env, today: string): Promise<void> {
+async function notifyHandoverPending(env: Env, users: UserRow[], today: string): Promise<void> {
   // ما سُلّم قبل ساعة على الأقل، فلا يصل تذكير بعد التسليم بدقائق
   const { results } = await env.DB.prepare(
     "SELECT payment_id, to_id FROM custody WHERE to_id IS NOT NULL AND since <= datetime('now', '-1 hour')",
@@ -123,6 +124,7 @@ async function notifyHandoverPending(env: Env, today: string): Promise<void> {
     if (c) byUser.set(r.to_id, [...(byUser.get(r.to_id) || []), c]);
   }
   for (const [uid, list] of byUser) {
+    if (!users.some((u) => u.id === uid && can(u, 'cheques'))) continue;
     if (!(await claim(env, `handover:${today}:${uid}`))) continue;
     const one = list.length === 1;
     await notifyUsers(env, [uid], {
@@ -167,6 +169,8 @@ async function notifyRejected(env: Env, users: UserRow[], send: boolean): Promis
     if (reg?.user_id) to.add(reg.user_id);
     const held = await env.DB.prepare('SELECT holder_id FROM custody WHERE payment_id = ?').bind(c.id).first<{ holder_id: number | null }>();
     if (held?.holder_id) to.add(held.holder_id);
+    // من أُغلق له القسم لا يصله إشعار عن شيكاته
+    for (const id of to) if (!users.some((u) => u.id === id && can(u, c.transfer ? 'transfers' : 'cheques'))) to.delete(id);
     await notifyUsers(env, to, {
       title: 'شيك مرفوض',
       body: `رُفض شيك ${c.customer}${c.cheque_number ? ' رقم ' + c.cheque_number : ''} بمبلغ ${money(c.amount)}. تابعه مع العميل.`,
@@ -183,7 +187,7 @@ async function notifyLate(env: Env, users: UserRow[], today: string, lateDays: n
   if (!late.length) return;
   const { results } = await env.DB.prepare('SELECT payment_id, holder_id FROM custody WHERE holder_id IS NOT NULL').all<{ payment_id: string; holder_id: number }>();
   const holder = new Map(results.map((r) => [r.payment_id, r.holder_id]));
-  for (const u of users) {
+  for (const u of users.filter((x) => can(x, 'cheques'))) {
     const mine = late.filter((c) => holder.get(c.id) === u.id).sort((a, b) => b.days - a.days);
     if (!mine.length || !(await claim(env, `late:${today}:${u.id}`))) continue;
     const total = mine.reduce((s, c) => s + c.amount, 0);
@@ -230,7 +234,8 @@ async function notifyAdmin(env: Env, users: UserRow[], today: string): Promise<v
 // ——— كل يوم إلا الجمعة: تذكير إقرار الدين حتى يكمله ———
 
 async function notifyAck(env: Env, users: UserRow[], today: string): Promise<void> {
-  const reps = users.filter((u) => normRep(u.rep_code));
+  // من أُغلق له قسم «العملاء» لا يُطلب منه الإقرار
+  const reps = users.filter((u) => normRep(u.rep_code) && can(u, 'customers'));
   if (!reps.length) return;
   const { taken_at, left } = await ackLeftByRep(env);
   if (!taken_at) return;
@@ -273,7 +278,7 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
   if (hour >= cfg.morning_hour) {
     if (cfg.late) await step('late', () => notifyLate(env, users, today, cfg.late_days));
     if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today));
-    if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(env, today));
+    if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(env, users, today));
   }
   if (cfg.review && cfg.review_days.includes(dow) && hour >= cfg.review_hour) await step('ack', () => notifyAck(env, users, today));
   // تنظيف المفاتيح القديمة

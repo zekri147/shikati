@@ -1,7 +1,7 @@
 // الرئيسية وشاشات الأقسام (26/12/2026، بطلب ZEKRI): الرئيسية تعرض الأقسام وحدها بعدد ما ينتظر في كل قسم،
 // والقسم يعرض عملياته. الخريطة نفسها في lib/places.ts، والأعداد في lib/counts.ts.
 import { ChevronLeft, Lock } from 'lucide-react';
-import { ScreenHead, Slab, Logo } from '@/components/shell';
+import { Note, ScreenHead, Slab, Logo } from '@/components/shell';
 import { toast } from '@/components/toast';
 import type { Me } from '@/lib/api';
 import { placeCount, useCounts } from '@/lib/counts';
@@ -45,6 +45,8 @@ export function HomeScreen({ me, locked }: { me: Me; locked: boolean }) {
           })}
         </ul>
       </nav>
+      {/* لم يفتح له المدير أي قسم */}
+      {placesOf(me).length === 1 ? <Note className="mt-4">لا أقسام مفتوحة لك بعد. اطلب من المدير فتح ما تحتاجه.</Note> : null}
     </>
   );
 }

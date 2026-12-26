@@ -48,7 +48,9 @@ const salt = randomBytes(16);
 const hash = pbkdf2Sync(pw, salt, ITER, 32, 'sha256');
 
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
-const sql = `INSERT INTO users (username, display_name, role, rep_code, pw_hash, pw_salt, pw_iter) VALUES (${q(username)}, ${q(display)}, ${q(role)}, ${repCode ? q(repCode) : 'NULL'}, ${q(hash.toString('base64'))}, ${q(salt.toString('base64'))}, ${ITER});`;
+const sql = `INSERT INTO users (username, display_name, role, rep_code, pw_hash, pw_salt, pw_iter) VALUES (${q(username)}, ${q(display)}, ${q(role)}, ${repCode ? q(repCode) : 'NULL'}, ${q(hash.toString('base64'))}, ${q(salt.toString('base64'))}, ${ITER});`
+  // أقسام المندوب الجديد، كما في src/sections.ts (openDefaults)
+  + (role === 'rep' ? ` INSERT INTO user_sections (user_id, section) SELECT u.id, s.value FROM users u, json_each('["cheques","transfers","customers"]') s WHERE u.username = ${q(username)};` : '');
 
 execFileSync('npx', ['wrangler', 'd1', 'execute', 'shikati', target, '--command', sql], { stdio: 'inherit' });
 console.log(`تم إنشاء المستخدم ${username}`);

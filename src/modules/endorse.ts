@@ -2,6 +2,7 @@ import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { zohoGet, zohoRequest, ZohoTimeout } from '../zoho';
 import { audit } from '../audit';
+import { can } from '../sections';
 import { ACCOUNT_ENDORSED, CACHE_KEY, STATUS, todayAlgiers } from './constants';
 import { searchContacts } from './register';
 import { handoverBlock } from './custody';
@@ -16,8 +17,8 @@ const VENDOR_STATUS = 'سُلّم للمورد';
 const VENDOR_BANK = 'شيك مظهّر من عميل';
 
 // التظهير لمورد للمدير وحده منذ 7/11/2026: دفع الموردين عمل محاسبي، لا عمل المندوب
-// دفعة المورد: التظهير لمورد وشيك الشركة الصادر. للمدير، ولمن أذن له المدير (can_vendor، منذ 25/11/2026 بطلب ZEKRI)
-export const canEndorse = (user: User) => user.role === 'admin' || Number(user.can_vendor) === 1;
+// دفعة المورد: التظهير لمورد وشيك الشركة الصادر. للمدير، ولمن فتح له المدير قسم «الموردون» (منذ 25/11/2026 بطلب ZEKRI)
+export const canEndorse = (user: User) => can(user, 'vendors');
 function requireEndorse(user: User) {
   if (!canEndorse(user)) throw new HttpError(403, 'التظهير لمورد يحتاج إذن المدير.');
 }

@@ -3,7 +3,7 @@ import { NO_RETRY_DEPOSITOR, NO_RETRY_PREFIX } from './modules/constants';
 import { assertSameOrigin, errorResponse, HttpError, json } from './http';
 import { currentUser, login, logout, requireUser } from './auth';
 import { handleAdmin } from './admin';
-import { canEndorse } from './modules/endorse';
+import { sectionsOf } from './sections';
 import { canUse, modules } from './modules';
 import { handleSetup, setupAvailable } from './setup';
 import { loginOptions, loginVerify, registerOptions, registerVerify } from './passkey';
@@ -26,7 +26,7 @@ async function handleApi(req: Request, env: Env, path: string): Promise<Response
   if (path === '/api/me' && req.method === 'GET') {
     const user = await requireUser(req, env);
     return json({
-      user: { username: user.username, display_name: user.display_name, role: user.role, rep_code: user.rep_code || null, can_vendor: canEndorse(user) },
+      user: { username: user.username, display_name: user.display_name, role: user.role, rep_code: user.rep_code || null, sections: sectionsOf(user) },
       modules: modules.filter((m) => canUse(m, user)).map((m) => ({ id: m.id, title: m.title })),
     });
   }

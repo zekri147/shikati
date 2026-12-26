@@ -1,3 +1,4 @@
+import { requireSection } from '../sections';
 import type { Env, User } from '../env';
 import { HttpError, json } from '../http';
 import { cacheGet, cachePut, zohoRequest, ZohoTimeout } from '../zoho';
@@ -83,6 +84,7 @@ export async function handleChequeDetail(env: Env, user: User, pid: string): Pro
   if (r.status === 404 || r.data?.code === 1002) throw new HttpError(404, 'هذا الشيك غير موجود في زوهو، ربما حُذفت دفعته.');
   const p = r.data?.payment;
   if (!r.data || r.data.code !== 0 || !p) throw new HttpError(502, 'تعذّرت قراءة الشيك من زوهو.');
+  requireSection(user, isBankTransfer(p) ? 'transfers' : 'cheques');
 
   const cf = p.custom_field_hash || {};
   const drive = str(cf.cf_drive);

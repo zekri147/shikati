@@ -8,9 +8,9 @@ import { CLOSE_MS, Modal, ModalActions, Sheet } from '@/components/ui/dialog';
 import { LIST_BOX } from '@/features/cheques/ui';
 import { afterOverlay } from '@/lib/back';
 import { Amount, Ltr, Num } from '@/components/ltr';
-import { ErrorBox, FormError, ScreenHead } from '@/components/shell';
+import { ErrorBox, FormError, Note, ScreenHead } from '@/components/shell';
 import { toast } from '@/components/toast';
-import { api, errText, type Me } from '@/lib/api';
+import { api, errText, type Me, type SectionId } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { NotifyTab } from './admin-notify';
@@ -18,12 +18,13 @@ import { AckTab } from './admin-ack';
 import { BankSection } from './admin-bank';
 import type { BankData } from '@/lib/bankneeds';
 import { PLACES } from '@/lib/places';
+import { Segmented } from '@/components/ui/segmented';
 
 // دوران فقط منذ 7/11/2026: كل مستخدم غير المدير مندوب، يرى كل الشيكات ويسجّل ويودع
 const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
 const ACTION: Record<string, string> = {
   login: 'دخول', 'user.create': 'إنشاء مستخدم', 'user.disable': 'إيقاف مستخدم', 'user.enable': 'تفعيل مستخدم',
-  'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
+  'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
   'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
   deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
   outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر',
@@ -93,13 +94,65 @@ function Table({ head, children, empty, cols }: { head: string[]; children: Reac
   );
 }
 
+// إذن كل قسم لكل موظف (26/12/2026، بطلب ZEKRI): مفتوح أو مغلق، والخادم يرفض كل طلب من قسم مغلق.
+// الفتح فوري، إلا الموردين لأنه يُنشئ دفعات مورد، والإغلاق بعد تأكيد يذكر أثره
+const SECTION_TEXT: Record<SectionId, { title: string; desc: string; off: string }> = {
+  cheques: { title: 'الشيكات', desc: 'تسجيل وإيداع وتسليم', off: 'لن يرى الشيكات ولن يسجّل أو يودع، ولن يظهر بين الزملاء عند تسليم شيك، ولن تصله إشعارات الشيكات. إن كان في عهدته شيك، يسلّمه أو يودعه قبل ذلك.' },
+  transfers: { title: 'التحويلات', desc: 'تحويلات العملاء البنكية', off: 'لن يرى تحويلات العملاء ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
+  customers: { title: 'العملاء', desc: 'ديون عملائه وإقرارها', off: 'لن يرى ديون عملائه، ولن يُطلب منه إقرارها. تبقى ديونهم ظاهرة لك دون إقرار منه.' },
+  vendors: { title: 'الموردون', desc: 'دفعات المورد والتظهير', off: 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.' },
+};
+function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const save = async (s: SectionId, on: boolean) => {
+    await api(`/api/admin/users/${u.id}/section`, { method: 'POST', body: { section: s, on } });
+    toast(`${on ? 'فُتح' : 'أُغلق'} قسم «${SECTION_TEXT[s].title}» لـ ${u.display_name}`);
+    await refresh();
+  };
+  const change = async (s: SectionId, on: boolean) => {
+    const t = SECTION_TEXT[s];
+    if (on && s !== 'vendors') {
+      setBusy(true);
+      try { await save(s, true); } catch (e) { toast(errText(e), 'err'); }
+      setBusy(false);
+      return;
+    }
+    setAsk({
+      title: `${on ? 'فتح' : 'إغلاق'} «${t.title}» لـ ${u.display_name}`, danger: !on, okText: on ? 'افتح القسم' : 'أغلق القسم',
+      text: on ? 'سيسجّل دفعة لمورد من حساب البنك، بشيك أو بتحويل. وإن كان قسم الشيكات مفتوحاً له، يظهّر شيك عميل لمورد. كل ذلك يُنشئ دفعة مورد في زوهو.' : t.off,
+      run: () => save(s, on),
+    });
+  };
+  return (
+    <section aria-label="الأقسام" className="px-4 pb-4">
+      <h3 className="m-0 text-base font-bold">الأقسام</h3>
+      {u.role === 'admin' ? <p className="m-0 mt-1 text-sm text-muted">المدير له كل الأقسام دائماً.</p> : (
+        <ul className="m-0 mt-1 list-none p-0">
+          {(Object.keys(SECTION_TEXT) as SectionId[]).map((s) => {
+            const on = u.sections.includes(s);
+            return (
+              <li key={s} data-section={s} className="flex min-h-[60px] items-center justify-between gap-3 border-b border-line py-2 last:border-b-0">
+                <span className="min-w-0"><span className="block font-semibold">{SECTION_TEXT[s].title}</span><span className="block text-sm text-muted">{SECTION_TEXT[s].desc}</span></span>
+                <Segmented label={'قسم ' + SECTION_TEXT[s].title} className="w-[156px] flex-none" value={on ? 'on' : 'off'}
+                  onChange={(v) => { if (!busy && (v === 'on') !== on) change(s, v === 'on'); }}
+                  options={[{ value: 'on', label: 'مفتوح' }, { value: 'off', label: 'مغلق' }]} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 // إجراءات المستخدم في اللوحة السفلية: الرمز السري، ورمز المندوب، ثم الإيقاف أو التفعيل في آخرها.
 // لا إيقاف لحسابك أنت: الخادم يرفضه، فلا يظهر.
 function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
   const post = (path: string, body?: object) => api(`/api/admin/users/${u.id}/${path}`, { method: 'POST', body: body || {} });
   return (
-    <div className="flex flex-col gap-2 px-4 pb-2">
-      <p className="m-0 text-sm text-muted"><Ltr>{u.username}</Ltr> · {ROLE[u.role] || u.role} · {u.active ? 'نشط' : 'موقوف'}{u.role === 'rep' && u.can_vendor ? ' · دفعة المورد مسموحة' : ''}{u.passkeys ? ' · البصمة مفعّلة' : ''}{u.push ? ' · الإشعارات مفعّلة' : ''}</p>
+    <div className="flex flex-col gap-2 border-t-8 border-surface-alt px-4 pb-2 pt-4">
+      <h3 className="m-0 text-base font-bold">الحساب</h3>
+      <p className="m-0 text-sm text-muted"><Ltr>{u.username}</Ltr> · {ROLE[u.role] || u.role} · {u.active ? 'نشط' : 'موقوف'}{u.passkeys ? ' · البصمة مفعّلة' : ''}{u.push ? ' · الإشعارات مفعّلة' : ''}</p>
       <Button onClick={() => setAsk({ title: 'رمز سري جديد لـ ' + u.display_name, text: 'أعطه الرمز الجديد بنفسك، لا في رسالة مكتوبة.', okText: 'حفظ الرمز', password: true,
         run: async (p) => { await post('password', { password: p }); toast('حُفظ الرمز السري الجديد'); await refresh(); } })}>رمز سري جديد</Button>
       {/* الاسم الظاهر: في قائمة المستخدمين والعهدة والسجل وصفحة الشيك. اسم الدخول لا يتغير */}
@@ -112,17 +165,6 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
         text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على العميل في زوهو. يرى المندوب في «العملاء» عملاء هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون عملائه. اتركه فارغاً لإزالته.',
         okText: 'حفظ الرمز', field: { label: 'رمز المندوب', value: u.rep_code || '', placeholder: 'AMINE' },
         run: async (code) => { await post('rep', { rep_code: code }); toast('حُفظ رمز المندوب'); await refresh(); } })}>رمز المندوب{u.rep_code ? <> (<Ltr>{u.rep_code}</Ltr>)</> : null}</Button>
-      {/* دفعة المورد (25/11/2026، بطلب ZEKRI): التظهير لمورد وشيك الشركة الصادر لمندوب بعينه. المدير له دائماً */}
-      {u.role === 'rep' ? (
-        <Button onClick={() => setAsk({ title: (u.can_vendor ? 'إيقاف دفعة المورد لـ ' : 'السماح بدفعة المورد لـ ') + u.display_name,
-          text: u.can_vendor
-            ? 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.'
-            : 'سيستطيع التظهير لمورد (وجهة «مورد آخر» و«إتمام التظهير»)، وتسجيل دفعة لمورد من حساب البنك، بشيك أو بتحويل بنكي. كل ذلك يُنشئ دفعة مورد في زوهو.',
-          okText: u.can_vendor ? 'أوقفها' : 'اسمح بها', danger: !!u.can_vendor,
-          run: async () => { await post('vendor', { on: !u.can_vendor }); toast(u.can_vendor ? 'أُوقفت دفعة المورد' : 'سُمح بدفعة المورد'); await refresh(); } })}>
-          دفعة المورد: {u.can_vendor ? 'مسموحة' : 'غير مسموحة'}
-        </Button>
-      ) : null}
       {/* حذف أجهزة البصمة: لهاتف ضاع أو تغيّر. يبقى الدخول بالرمز السري */}
       {u.passkeys ? (
         <Button onClick={() => setAsk({ title: 'حذف البصمة لـ ' + u.display_name, okText: 'احذف البصمة', danger: true,
@@ -156,7 +198,9 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
   const [bank, setBank] = useState<BankData | null>(null);
   const [audit, setAudit] = useState<any[] | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [userSheet, setUserSheet] = useState<any | null>(null);
+  // المعرّف لا النسخة: الأقسام المفتوحة تتغير واللوحة مفتوحة
+  const [sheetId, setSheetId] = useState<number | null>(null);
+  const userSheet = users?.find((u) => u.id === sheetId) || null;
   const [adding, setAdding] = useState(false);
   const [nu, setNu] = useState({ display_name: '', username: '', role: 'rep', rep_code: '', password: '' });
   const [nuError, setNuError] = useState('');
@@ -227,6 +271,8 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
     },
   });
 
+  const askFromSheet = (a: Ask) => { setSheetId(null); afterOverlay(() => setAsk(a)); };
+
   return (
     <>
       <ScreenHead title={op?.title || 'الإدارة'} up="admin" />
@@ -241,7 +287,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
               {users.map((u) => (
                 // لمس المستخدم يفتح إجراءاته في لوحة سفلية: الصف يبقى سطرين هادئين
                 <li key={u.id}>
-                  <button type="button" className="user-row flex min-h-[60px] w-full items-center justify-between gap-3 bg-surface px-3 py-2 text-start active:bg-surface-alt" onClick={() => setUserSheet(u)}>
+                  <button type="button" className="user-row flex min-h-[60px] w-full items-center justify-between gap-3 bg-surface px-3 py-2 text-start active:bg-surface-alt" onClick={() => setSheetId(u.id)}>
                     <span className="min-w-0">
                       <span className={cn('block font-semibold', !u.active && 'text-muted')}>{u.display_name}</span>
                       <span className="flex flex-wrap items-center gap-x-1 text-sm text-muted">
@@ -355,14 +401,17 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
               <tr key={i}>
                 <td className="whitespace-nowrap"><Num>{fmtDateTime(a.at)}</Num></td>
                 <td>{a.username ? <Ltr>{a.username}</Ltr> : <span className="text-muted">—</span>}</td>
-                <td>{ACTION[a.action] || a.action}</td><td>{a.target ? <Ltr>{a.target}</Ltr> : ''}</td><td>{RESULT[a.result] || a.result}</td>
+                <td>{ACTION[a.action] || a.action}{a.action === 'user.section' && a.details ? <span className="block text-sm text-muted">{a.details}</span> : null}</td><td>{a.target ? <Ltr>{a.target}</Ltr> : ''}</td><td>{RESULT[a.result] || a.result}</td>
               </tr>
             ))}
           </Table>
         </Section> : null}
       </div>
-      <Sheet open={!!userSheet} onClose={() => setUserSheet(null)} title={userSheet ? userSheet.display_name : ''} action={<Button onClick={() => setUserSheet(null)}>إغلاق</Button>}>
-        {userSheet ? <UserActions u={userSheet} self={userSheet.username === me.user.username} setAsk={(a) => { setUserSheet(null); afterOverlay(() => setAsk(a)); }} refresh={refresh} /> : null}
+      <Sheet open={!!userSheet} onClose={() => setSheetId(null)} title={userSheet ? userSheet.display_name : ''} action={<Button onClick={() => setSheetId(null)}>إغلاق</Button>}>
+        {userSheet ? <>
+          <UserSections u={userSheet} setAsk={askFromSheet} refresh={refresh} />
+          <UserActions u={userSheet} self={userSheet.username === me.user.username} setAsk={askFromSheet} refresh={refresh} />
+        </> : null}
       </Sheet>
       <Modal open={adding} onClose={() => setAdding(false)} title="إضافة مستخدم">
           <form onSubmit={addUser} noValidate>
@@ -380,6 +429,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
               <Field label="رمز المندوب (كما في حقل «Owner» في زوهو)"><Input dir="ltr" autoCapitalize="characters" spellCheck={false} placeholder="AMINE" value={nu.rep_code} onChange={(e) => setNu({ ...nu, rep_code: e.target.value })} /></Field>
               <Field label="الرمز السري (8 أحرف على الأقل)"><PasswordInput autoComplete="new-password" dir="ltr" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} /></Field>
             </div>
+            {nu.role === 'rep' ? <Note>يُفتح له «الشيكات» و«التحويلات» و«العملاء». تفتح له «الموردون» أو تغلق أي قسم بلمس اسمه بعد إضافته.</Note> : null}
             <FormError>{nuError}</FormError>
             <ModalActions><Button type="submit" variant="primary">إضافة المستخدم</Button><Button onClick={() => setAdding(false)}>إلغاء</Button></ModalActions>
           </form>

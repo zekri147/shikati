@@ -1,3 +1,4 @@
+import { can } from '../sections';
 import type { Env, User } from '../env';
 import { HttpError, json, nowSec, readJson } from '../http';
 import { audit } from '../audit';
@@ -318,8 +319,8 @@ export const collectModule: AppModule = {
   id: 'coll',
   title: 'التحصيل',
   roles: ['admin', 'rep'],
-  // المدير يرى القسم دائماً، وغيره إن كان له رمز مندوب
-  allow: (user) => user.role === 'admin' || !!normRep(user.rep_code),
+  // المدير يرى القسم دائماً، وغيره إن فُتح له قسم «العملاء» وكان له رمز مندوب
+  allow: (user) => user.role === 'admin' || (can(user, 'customers') && !!normRep(user.rep_code)),
   async handle(req, env, user, subpath) {
     if (req.method === 'GET' && (subpath === '' || subpath === '/')) return handleCollect(req, env, user);
     if (req.method === 'GET' && subpath === '/status') return ackStatus(env, user);

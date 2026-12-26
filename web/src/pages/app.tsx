@@ -5,11 +5,11 @@ import { ErrorBox, Footer, Main, Note, SkeletonList } from '@/components/shell';
 import { api, errText, logout, type Me } from '@/lib/api';
 import { replaceHash, useHash } from '@/lib/hash';
 import { load, save } from '@/lib/storage';
-import { readCache, writeCache } from '@/lib/cache';
+import { clearCaches, readCache, writeCache } from '@/lib/cache';
 import { ChequesModule } from '@/features/cheques/ChequesModule';
 import { CollModule } from '@/features/coll/CollModule';
 import { LockStrip } from '@/components/nav';
-import { ACK, hasAck as canAck, HOME, openWhileLocked, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
+import { ACK, can, hasAck as canAck, HOME, openFor, openWhileLocked, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
 import { toggleTheme } from '@/lib/theme';
 import { HomeScreen, PlaceScreen } from './places';
 import { ackLeft, initAck, loadAckStatus, setAfterAck, useAckStatus } from '@/lib/ack';
@@ -30,14 +30,28 @@ const FORMS = ['#cheques/new', '#cheques/transfer', '#cheques/out/new', '#cheque
 export function AppPage() {
   const hash = useHash();
   // المستخدم من آخر فتح: تظهر الشاشة فوراً، ويُتحقق من الجلسة في الخلفية (الجلسة المنتهية تعيد إلى الدخول)
-  const [me, setMe] = useState<Me | null>(() => readCache<Me>('me')?.data || null);
+  const [me, setMe] = useState<Me | null>(() => { const m = readCache<Me>('me')?.data; return m?.user.sections ? m : null; });
   const [error, setError] = useState('');
+  // يُعاد السؤال عند العودة إلى التطبيق بعد دقيقة: قسم فتحه المدير أو أغلقه يظهر أثره دون إغلاق التطبيق.
+  // إن أُغلق قسم، تُمسح البيانات المحفوظة على الهاتف حتى لا يبقى منها شيء
   useEffect(() => {
-    api<Me>('/api/me').then((m) => { setMe(m); writeCache('me', m); }).catch((e) => setMe((old) => { if (!old) setError(errText(e)); return old; }));
+    let at = 0;
+    const get = () => {
+      at = Date.now();
+      api<Me>('/api/me').then((m) => {
+        const old = readCache<Me>('me')?.data;
+        if (old?.user.sections?.some((s) => !can(m, s))) clearCaches();
+        writeCache('me', m);
+        setMe(m);
+      }).catch((e) => setMe((old) => { if (!old) setError(errText(e)); return old; }));
+    };
+    get();
+    const onVis = () => { if (document.visibilityState === 'visible' && Date.now() - at > 60_000) get(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
   const places = me ? placesOf(me) : [];
-  const allowed = (id: string) => (id === 'admin' ? me?.user.role === 'admin' : !!me?.modules.some((m) => m.id === id)) && !!MODULES[id];
 
   // إقرار الدين (8/11/2026، بطلب ZEKRI): المندوب الذي لم يُنهِ إقرار صورة الدورة لا يفتح إلا الإقرار والتسجيل وتأكيد الاستلام،
   // والأقسام تعرض الباقي مقفلاً (openWhileLocked).
@@ -78,8 +92,13 @@ export function AppPage() {
   // العنوان: الرئيسية، أو القسم، أو عملية فيه. وما لا يعرفه التطبيق أو لا يحق للمستخدم يعود إلى الرئيسية، ومنه «اليوم» القديم
   const place = placeOfHash(hash);
   const wanted = hash.slice(1).split('/')[0];
-  const known = hash === HOME || (place ? places.includes(place) : allowed(wanted) && hash !== '#cheques/today');
-  useLayoutEffect(() => { if (me && landed.current && !known) replaceHash(HOME); }, [me, known, hash]);
+  const known = hash === HOME || (place ? places.includes(place) : !!me && !!MODULES[wanted] && openFor(me, hash) && hash !== '#cheques/today');
+  useLayoutEffect(() => {
+    if (!me || !landed.current || known) return;
+    // رابط أو إشعار قديم إلى قسم أُغلق له، أو أُغلق وهو فيه
+    if (place || (MODULES[wanted] && !openFor(me, hash))) toast('هذا القسم غير مفتوح لك. اطلب من المدير فتحه.', 'warn');
+    replaceHash(HOME);
+  }, [me, known, hash]);
   const Mod = known && !place && hash !== HOME ? MODULES[wanted] : null;
   useEffect(() => { if (!Mod) document.title = place?.title || 'ميداني'; }, [Mod, place]);
 
@@ -104,7 +123,7 @@ export function AppPage() {
       <Footer />
       {strip ? <LockStrip left={ackLeft(ack)} /> : null}
       {/* الترحيب بعد القفل لا فوقه: ينتظر حالة الإقرار، فيراه المندوب حين يُفتح له التطبيق */}
-      {me && (!hasAck || ack) && !locked && hash !== ACK ? <Welcome name={me.user.display_name} rep={me.user.role === 'rep'} /> : null}
+      {me && (!hasAck || ack) && !locked && hash !== ACK ? <Welcome me={me} /> : null}
       {me ? <PasskeyOffer key={'p' + ask.passkey} now={ask.passkey > 0} /> : null}
       {me ? <NotifyOffer key={'n' + ask.notify} now={ask.notify > 0} admin={me.user.role === 'admin'} /> : null}
     </>
@@ -130,27 +149,30 @@ function useAckRefresh(on: boolean) {
 
 // بطاقة ترحيب تظهر مرة واحدة على كل جهاز عند أول دخول: ثلاث خطوات، ومكان المساعدة
 const WELCOME_KEY = 'shikati-welcome-seen';
-function Welcome({ name, rep }: { name: string; rep: boolean }) {
+function Welcome({ me }: { me: Me }) {
   const [open, setOpen] = useState(() => load(WELCOME_KEY) !== '1');
   const close = () => { save(WELCOME_KEY, '1'); setOpen(false); };
   if (!open) return null;
   return (
-    <Modal open={open} onClose={close} title={'مرحباً ' + name}>
+    <Modal open={open} onClose={close} title={'مرحباً ' + me.user.display_name}>
       <p>ميداني يفتح على «الرئيسية»، وفيها الأقسام. ادخل القسم أولاً، ثم اختر العملية.</p>
       <ol className="my-1 mb-3 ps-6 [&>li]:my-2">
-        <li>كل شيك تستلمه: «الشيكات»، ثم «تسجيل شيك من عميل». والتحويل البنكي في قسم «التحويلات».</li>
-        <li>الشيكات التي سلّمتها للبنك: «الشيكات»، ثم «إيداع». حدّدها، ثم اسحب الزر الأحمر لتأكيد الإيداع.</li>
-        {rep ? (
+        {/* ما فُتح له وحده */}
+        {can(me, 'cheques') ? (
+          <>
+            <li>كل شيك تستلمه: «الشيكات»، ثم «تسجيل شيك من عميل».</li>
+            <li>الشيكات التي سلّمتها للبنك: «الشيكات»، ثم «إيداع». حدّدها، ثم اسحب الزر الأحمر لتأكيد الإيداع.</li>
+          </>
+        ) : null}
+        {can(me, 'transfers') ? <li>التحويل البنكي من عميل: «التحويلات»، ثم «تسجيل تحويل من عميل».</li> : null}
+        {me.user.role === 'rep' && canAck(me) ? (
           <>
             <li>ديون عملائك وفواتيرهم: «العملاء»، ثم «الديون»، ومنها الاتصال وواتساب.</li>
             <li>كل أسبوعين صباح السبت: أقِرّ بدين عملائك قبل أي عمل آخر.</li>
           </>
-        ) : (
-          <>
-            <li>ما ندفعه نحن، بشيك أو تحويل: قسم «الموردون».</li>
-            <li>المستخدمون والتحقق والتقارير: قسم «الإدارة».</li>
-          </>
-        )}
+        ) : null}
+        {can(me, 'vendors') ? <li>ما ندفعه نحن، بشيك أو تحويل: قسم «الموردون».</li> : null}
+        {me.user.role === 'admin' ? <li>المستخدمون والتحقق والتقارير: قسم «الإدارة».</li> : null}
       </ol>
       <Note>العدد الأحمر على القسم هو ما ينتظرك فيه. والمساعدة في «حسابي».</Note>
       <ModalActions>
