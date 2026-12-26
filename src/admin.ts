@@ -14,6 +14,7 @@ import { getView } from './modules/cheques';
 import { STATUS } from './modules/constants';
 import { custodyHeld } from './modules/custody';
 import { isStaffBox, listBoxes } from './modules/box';
+import { handoversOpen } from './modules/cashhandover';
 import { isSection, openDefaults, SECTIONS, sectionsOf, sectionsSql } from './sections';
 
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
@@ -91,6 +92,13 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
       .bind(id).first<{ id: number; username: string; display_name: string; role: Role; rep_code: string | null; box_account: string | null }>();
     if (!target) throw new HttpError(404, 'المستخدم غير موجود.');
 
+    const noOpenHandover = async (t: typeof target, what: string) => {
+      const n = await handoversOpen(env, t.box_account);
+      if (!n) return;
+      await audit(env, admin, 'user.' + action, 'denied', t.username, `تسليم نقد لم ينتهِ: ${n}`);
+      throw new HttpError(409, `${what} لـ ${t.display_name} الآن: له تسليم نقد لم ينتهِ (${n}). يُؤكَّد أو يُلغى أولاً من «الصندوق»، ثم «تسليمات النقد».`);
+    };
+
     // رمز المندوب: يُغيَّر للمندوب، ويُضاف أو يُحذف للمدير. يسري من الطلب التالي دون خروج.
     if (action === 'rep') {
       const b = await readJson<{ rep_code?: string }>(req);
@@ -119,6 +127,8 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
           throw new HttpError(409, `لا يُغلق قسم الشيكات لـ ${target.display_name} الآن: ${why}. يسلّم ما عنده لزميل أو يودعه، ويكتمل كل تسليم، ثم أغلقه.`);
         }
       }
+      // تسليم نقد لم ينتهِ: يؤكده هو أو يُلغى قبل إغلاق القسم
+      if (!on && section === 'box') await noOpenHandover(target, 'لا يُغلق قسم الصندوق');
       await (on
         ? env.DB.prepare('INSERT OR IGNORE INTO user_sections (user_id, section) VALUES (?, ?)').bind(id, section)
         : env.DB.prepare('DELETE FROM user_sections WHERE user_id = ? AND section = ?').bind(id, section)).run();
@@ -129,6 +139,7 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
     // ربط الموظف بصندوقه في زوهو (26/12/2026، بموافقة ZEKRI): في قاعدة التطبيق وحدها. الفارغ يلغي الربط ويغلق القسم
     if (action === 'box') {
       const account = String((await readJson<{ account?: string }>(req)).account || '');
+      if (account !== (target.box_account || '')) await noOpenHandover(target, 'لا يُغيَّر ربط الصندوق');
       if (account) {
         const box = (await listBoxes(env)).data.find((b) => b.id === account);
         if (!box || !isStaffBox(box)) throw new HttpError(400, 'هذا الحساب ليس صندوق موظف.');

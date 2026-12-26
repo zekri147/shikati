@@ -21,8 +21,8 @@ type Person = { id: number; display_name: string; role: string; devices: number 
 type LogRow = { id: number; at: string; body: string; devices: number; to_id: number | null; to_name: string | null; by_name: string | null };
 
 const TYPES: { key: keyof Settings; title: string; desc: string }[] = [
-  { key: 'handover', title: 'شيك سُلّم إليك', desc: 'فوراً للمستلم، ولمن سلّمه حين يؤكد المستلم أو يرفض.' },
-  { key: 'handover_remind', title: 'استلام ينتظر التأكيد', desc: 'كل صباح لمن سُلّمت إليه شيكات ولم يؤكد استلامها.' },
+  { key: 'handover', title: 'شيك أو نقد سُلّم إليك', desc: 'فوراً للمستلم، ولمن سلّمه حين يؤكد المستلم أو يرفض.' },
+  { key: 'handover_remind', title: 'استلام ينتظر التأكيد', desc: 'كل صباح لمن سُلّمت إليه شيكات أو نقد ولم يؤكد الاستلام.' },
   { key: 'rejected', title: 'شيك مرفوض', desc: 'للمدير، ولمندوب العميل، ولمن سجّله، ولمن كان في عهدته.' },
   { key: 'late', title: 'شيكات تأخر إيداعها', desc: 'كل صباح لمن هي في عهدته.' },
   { key: 'admin_daily', title: 'ملخص تنبيهات اليوم', desc: 'كل صباح للمدير.' },
