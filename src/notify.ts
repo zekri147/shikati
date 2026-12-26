@@ -4,8 +4,7 @@ import { getView } from './modules/cheques';
 import { getNotifySettings, type NotifySettings } from './notifysettings';
 import { STATUS, todayAlgiers } from './modules/constants';
 import { lockStates } from './modules/deposit';
-import { normRep } from './modules/collect';
-import { ackLeftByRep, ensureSnapshot } from './modules/debtack';
+import { normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
 import { can, sectionsSql } from './sections';
@@ -17,9 +16,7 @@ import { can, sectionsSql } from './sections';
 // - كل ساعة من 7:00 إلى 20:00 بتوقيت الجزائر (المهمة المجدولة في wrangler.toml):
 //   · شيك صار «مرفوضاً»: للمدير، ولمندوب العميل (cf_owner)، ولمن سجّله، ولمن كان في عهدته.
 //   · صباحاً (8:00 افتراضياً): لكل من في عهدته شيكات تأخر إيداعها (أكثر من 7 أيام افتراضياً)، وللمدير ملخص التنبيهات.
-//   · أول مهمة في كل دورة (14 يوماً من السبت) تأخذ صورة الدين، حتى دون مشتركين في الإشعارات.
-//   · 9:00 كل يوم إلا الجمعة: تذكير إقرار الدين لمن بقي له عملاء لم يُقرّ بدينهم، مرة في اليوم حتى يكمله
-//     (بطلب ZEKRI يوم 8/11/2026، بدل تذكير المراجعة الأسبوعية).
+//   · مرة في اليوم: مندوب كل عميل من أرصدة زوهو، لتصفية «عملائي»، حتى دون مشتركين في الإشعارات.
 // كل إشعار مجدول له مفتاح في notify_sent، فلا يتكرر إن تكررت المهمة. قراءة فقط من زوهو.
 
 // المواعيد وتشغيل كل نوع وأيام التأخر من إعدادات المدير (src/notifysettings.ts، صفحة الإدارة)
@@ -39,18 +36,13 @@ function count(n: number, one: string, two: string, few: string, many: string): 
   return `${n} ${n % 100 >= 3 && n % 100 <= 10 ? few : many}`;
 }
 const cheques = (n: number) => count(n, 'شيك واحد', 'شيكان', 'شيكات', 'شيكاً');
-const customers = (n: number) => count(n, 'عميل واحد', 'عميلان', 'عملاء', 'عميلاً');
 const days = (n: number) => count(n, 'يوم واحد', 'يومين', 'أيام', 'يوماً');
 const chequeUrl = (id: string) => '/#cheques/c/' + id;
 
 // ——— الوقت بتوقيت الجزائر ———
 
-function algiersClock(now: Date): { hour: number; dow: number } {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Algiers', hour: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(now);
-  const hour = Number(parts.find((p) => p.type === 'hour')?.value);
-  const wd = parts.find((p) => p.type === 'weekday')?.value || '';
-  return { hour, dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(wd) };
-}
+const algiersHour = (now: Date) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Algiers', hour: '2-digit', hourCycle: 'h23' })
+  .formatToParts(now).find((p) => p.type === 'hour')?.value);
 
 // يحجز مفتاح الإشعار: true للمرة الأولى فقط، حتى لو تزامنت مهمتان
 async function claim(env: Env, key: string): Promise<boolean> {
@@ -208,7 +200,6 @@ const ADMIN_LINES: [string, string][] = [
   ['late', 'في الحوزة منذ أكثر من 7 أيام'],
   ['wrong_account', 'في حساب خطأ في زوهو'],
   ['box', 'صندوق غير مطابق'],
-  ['reviews', 'مراجعات لم تصل إلى زوهو'],
 ];
 
 async function notifyAdmin(env: Env, users: UserRow[], today: string): Promise<void> {
@@ -219,37 +210,14 @@ async function notifyAdmin(env: Env, users: UserRow[], today: string): Promise<v
   const add = (k: string, id: string) => { if (!ids.has(k)) ids.set(k, new Set()); ids.get(k)!.add(id); };
   for (const a of view.alerts) add(a.kind, a.id);
   for (const [id, state] of Object.entries(await lockStates(env))) if (state === 'unknown') add('unknown_lock', id);
-  const unsent = await env.DB.prepare("SELECT COUNT(*) AS n FROM coll_reviews WHERE zoho_state != 'done'").first<{ n: number }>();
   const lines = ADMIN_LINES
-    .map(([k, label]) => [label, k === 'reviews' ? unsent?.n || 0 : ids.get(k)?.size || 0] as const)
+    .map(([k, label]) => [label, ids.get(k)?.size || 0] as const)
     .filter(([, n]) => n > 0)
     .map(([label, n]) => `${label}: ${n}`);
   if (!lines.length) return;
   for (const a of admins) {
     if (!(await claim(env, `admin:${today}:${a.id}`))) continue;
     await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: '/#cheques/alerts', tag: 'admin-daily' });
-  }
-}
-
-// ——— كل يوم إلا الجمعة: تذكير إقرار الدين حتى يكمله ———
-
-async function notifyAck(env: Env, users: UserRow[], today: string): Promise<void> {
-  // من أُغلق له قسم «العملاء» لا يُطلب منه الإقرار
-  const reps = users.filter((u) => normRep(u.rep_code) && can(u, 'customers'));
-  if (!reps.length) return;
-  const { taken_at, left } = await ackLeftByRep(env);
-  if (!taken_at) return;
-  for (const u of reps) {
-    const n = left.get(normRep(u.rep_code)) || 0;
-    // مرة واحدة في اليوم لكل مندوب، ما دام له عملاء دون إقرار
-    if (!n || !(await claim(env, `ack:${today}:${u.id}`))) continue;
-    await notifyUsers(env, [u.id], {
-      title: 'إقرار الدين',
-      body: u.role === 'admin'
-        ? `صورة ديون عملائك جاهزة: بقي ${customers(n)} دون إقرار.`
-        : `صورة ديون عملائك جاهزة: بقي ${customers(n)} دون إقرار. أكمله لتفتح باقي التطبيق.`,
-      url: '/#coll/ack', tag: 'ack',
-    });
   }
 }
 
@@ -260,15 +228,14 @@ async function step(name: string, fn: () => Promise<void>) {
 }
 
 export async function runScheduled(env: Env, now = new Date()): Promise<void> {
-  // صورة الدين: في أول مهمة من الدورة، فتكون الصورة نفسها لكل المندوبين
-  await step('snapshot', async () => { await ensureSnapshot(env, todayAlgiers(now)); });
+  await step('owners', () => refreshOwners(env));
   // سجل العمليات: يُحفظ سنة واحدة (24/11/2026)، حتى لا يكبر دون حد
   await step('audit', async () => { await env.DB.prepare("DELETE FROM audit_log WHERE at < datetime('now', '-365 days')").run(); });
   // إشعارات بنك AGB: ما لم يُعالج بعد، وما ينتظر (شيك لم يُسجَّل إيداعه) يُعاد فحصه. لا طلب إلى زوهو إن لم يبقَ شيء
   await step('bank', async () => { await processBankNotices(env); });
   // لا طلبات أخرى إلى زوهو ما دام لم يفعّل أحد الإشعارات
   if (!(await hasSubscribers(env))) return;
-  const { hour, dow } = algiersClock(now);
+  const hour = algiersHour(now);
   const today = todayAlgiers(now);
   const users = await activeUsers(env);
   const cfg: NotifySettings = await getNotifySettings(env);
@@ -280,7 +247,6 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
     if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today));
     if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(env, users, today));
   }
-  if (cfg.review && cfg.review_days.includes(dow) && hour >= cfg.review_hour) await step('ack', () => notifyAck(env, users, today));
   // تنظيف المفاتيح القديمة
   await step('cleanup', async () => { await env.DB.prepare("DELETE FROM notify_sent WHERE at < datetime('now', '-120 days') AND key NOT LIKE 'seed:%' AND key NOT LIKE 'rejected:%'").run(); });
 }

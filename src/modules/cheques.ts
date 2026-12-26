@@ -19,7 +19,6 @@ import { custodyMap, custodyPeople, handleCustody, handleCustodyBatch, type Cust
 import { chequeNumber, wrongAccountText } from './fields';
 import { COLLECT_LATE_DAYS, fieldDate, fillDepositDates } from './depositdate';
 import { customerOwners, normRep } from './collect';
-import { requireAckDone } from './debtack';
 import { bankSeen } from './bankmail';
 import { can, requireSection, type Section as SectionId } from '../sections';
 import { appEndorsements, handleOutList, matchEndorsed, vendorCheques } from './outgoing';
@@ -442,12 +441,6 @@ export const chequesModule: AppModule = {
       }
       const alerts = user.role === 'admin' ? view.alerts : view.alerts.filter((a) => !ADMIN_ONLY.includes(a.kind));
       return json({ ...view, alerts, role: user.role, can_deposit: can(user, 'cheques') && canDeposit(env, user), can_register: canRegister(env, user), can_out: canEndorse(user) });
-    }
-    // قفل الإقرار في الخادم: الإيداع والعهدة (عدا الاستلام والرفض والإلغاء) والتعديل والتراجع، كما في الواجهة
-    if (req.method === 'POST' && ['/deposit', '/edit', '/undo', '/out/edit', '/out/delete'].includes(subpath)) await requireAckDone(env, user);
-    if (req.method === 'POST' && (subpath === '/custody' || subpath === '/custody/batch')) {
-      const action = String((await req.clone().json().catch(() => ({})) as { action?: unknown }).action || '');
-      if (action === 'take' || action === 'give') await requireAckDone(env, user);
     }
     if (req.method === 'POST' && subpath === '/deposit') return handleDeposit(req, env, user);
     // التحصيل اليدوي لشيك ELONAC المودع في AGB وللتحويل البنكي المودع، للمدير وحده

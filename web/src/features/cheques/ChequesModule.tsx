@@ -20,7 +20,6 @@ import { cameFrom, goTo, replaceHash, savedScroll } from '@/lib/hash';
 import { placeHash, type PlaceId } from '@/lib/places';
 import { navigate } from '@/lib/back';
 import { readCache, writeCache } from '@/lib/cache';
-import { ackLeft, loadAckStatus, useAckStatus } from '@/lib/ack';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { chequeWord, fmtAmount, fmtDate, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
@@ -182,9 +181,6 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   useEffect(() => { setQ(''); }, [route.view]);
 
   const title = TITLES[route.view];
-  // المندوب الذي لم ينهِ إقرار الدين يؤكد الاستلام وحده (24/11/2026)، والتسليم بعد الإقرار
-  const ack = useAckStatus();
-  const ackLock = !isAdmin && hasRep && ackLeft(ack) > 0;
 
   const matches = (c: Cheque) =>
     (!loc || c.location === loc) &&
@@ -473,8 +469,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     statusText = mine.length ? <><span className="font-semibold text-foreground">{chequeWord(mine.length)}</span> · <Amount value={sum(mine)} /></> : 'لا شيكات بهذا الاختيار';
     body = (
       <>
-        <IncomingSection items={data.all.filter((c) => c.custody?.incoming)} onChanged={() => { load(true); if (hasRep) loadAckStatus().catch(() => {}); }} />
-        {ackLock ? <div className="mt-4"><Empty>{data.all.some((c) => c.custody?.incoming) ? 'التسليم إلى زميل يُفتح بعد إقرار الدين.' : 'لا شيكات تنتظر تأكيدك الآن. التسليم إلى زميل يُفتح بعد إقرار الدين.'}</Empty></div> : (
+        <IncomingSection items={data.all.filter((c) => c.custody?.incoming)} onChanged={() => load(true)} />
           <section className="mt-4">
             <div className="mb-2"><SectionHead title={handTitle} count={mine.length} meta="الأقدم أولاً" primary /></div>
             {mine.length ? (
@@ -487,7 +482,6 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
               </>
             ) : <Empty>{q || loc ? 'لا شيك يطابق البحث أو الموقع.' : 'لا شيكات لتسلّمها. الشيك الذي تسجّله يدخل عهدتك، وكذلك ما تؤكد استلامه.'}</Empty>}
           </section>
-        )}
         {outgoing.length ? (
           <section className="mt-6">
             <div className="mb-2"><SectionHead title="سلّمتها وتنتظر التأكيد" count={outgoing.length} total={sum(outgoing)} /></div>
@@ -618,7 +612,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       {/* شريط السحب أسفل الشاشة (ميداني 2.0): التاريخ، ومكان الرستمية، ثم السحب للتأكيد.
           للتحصيل: المحدد وزر «حصّلت المحدد» */}
       {barShown ? (
-        <div className="actionbar fixed inset-x-4 z-[21] mx-auto flex max-w-[728px] animate-bar-in flex-col gap-2 bg-hero p-3 text-white cut [&_:focus-visible]:outline-white bottom-[calc(var(--nav-h,0px)+16px+env(safe-area-inset-bottom))]">
+        <div className="actionbar fixed inset-x-4 z-[21] mx-auto flex max-w-[728px] animate-bar-in flex-col gap-2 bg-hero p-3 text-white cut [&_:focus-visible]:outline-white bottom-[calc(16px+env(safe-area-inset-bottom))]">
           {selCollect ? (
             <>
               <div className="flex items-center justify-between gap-2">

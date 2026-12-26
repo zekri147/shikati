@@ -92,7 +92,7 @@ export default {
       return errorResponse(e);
     }
   },
-  // المهمة المجدولة (wrangler.toml): صورة الدين، وإشعارات الشيكات المرفوضة والمتأخرة وإقرار الدين
+  // المهمة المجدولة (wrangler.toml): إشعارات الشيكات المرفوضة والمتأخرة، وإشعارات البنك
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (isTrial(env)) return;
     ctx.waitUntil(runScheduled(env, new Date(event.scheduledTime)));
