@@ -2,14 +2,14 @@
 // لا شيء في زوهو قبل التأكيد. والمدير يسلّم من الخزنتين وإليهما مباشرة، ويحذف المسجّل.
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ التحويل.
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronLeft } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 import { Amount, Num } from '@/components/ltr';
 import { PullToRefresh } from '@/components/pull';
 import { Empty, ErrorBox, FormError, Note, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CLOSE_MS, Modal, ModalActions, Sheet, SheetOption } from '@/components/ui/dialog';
+import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { api, errText, isCutOff, isRefused, type Me } from '@/lib/api';
 import { fmtDate, fmtDateTime, isoAddDays, longDate, newRequestId, parseAmount } from '@/lib/format';
 import { goTo, replaceHash } from '@/lib/hash';
@@ -18,6 +18,7 @@ import { placeHash } from '@/lib/places';
 import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell } from '@/features/cheques/regkit';
 import { useBoxData } from './BoxModule';
+import { PickField } from './pick';
 
 const LIST = '#box/handovers';
 
@@ -25,28 +26,8 @@ type Option = { id: string; title: string; confirmer?: string | null; safe?: boo
 type Boxes = { from: { id: string; balance: number; held: number; available: number } | null; boxes: Option[] };
 type Preview = { from: string; to: string; direct: boolean; confirmer: string | null; held: number; balance: number; after: number; to_after: number | null };
 
-// اختيار صندوق من لوحة سفلية، بخط سفلي كباقي حقول التسجيل
-function BoxField({ label, value, options, placeholder, onChange }: { label: string; value: Option | null; options: Option[]; placeholder: string; onChange: (o: Option) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div>
-      <span className="block text-sm text-muted">{label}</span>
-      <button type="button" data-pick={label} aria-label={`${label}: ${value?.title || placeholder}`} aria-haspopup="dialog" onClick={() => setOpen(true)}
-        className="flex min-h-12 w-full items-center justify-between gap-3 border-b-2 border-foreground text-start text-base active:bg-surface-alt">
-        {value ? <span className="font-semibold"><bdi>{value.title}</bdi></span> : <span className="text-muted">{placeholder}</span>}
-        <ChevronDown aria-hidden className="size-5 flex-none text-soft" />
-      </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title={label} action={<Button variant="ghost" onClick={() => setOpen(false)}>إغلاق</Button>}>
-        {options.map((o) => (
-          <SheetOption key={o.id} selected={o.id === value?.id} label={<bdi>{o.title}</bdi>}
-            meta={o.balance !== undefined ? <Amount value={o.balance} /> : o.confirmer ? null : 'يؤكده المدير'}
-            onClick={() => { onChange(o); setOpen(false); }} />
-        ))}
-        {options.length ? null : <p className="px-4 text-base text-muted">لا صندوق آخر يُسلَّم إليه.</p>}
-      </Sheet>
-    </div>
-  );
-}
+const boxMeta = (o: Option) => (o.balance !== undefined ? <Amount value={o.balance} /> : o.confirmer ? null : 'يؤكده المدير');
+const NO_BOX = 'لا صندوق آخر يُسلَّم إليه.';
 
 export function HandoverForm({ me }: { me: Me }) {
   const isAdmin = me.user.role === 'admin';
@@ -90,12 +71,12 @@ export function HandoverForm({ me }: { me: Me }) {
         {isAdmin ? <p className="m-0">من خزنة أو إليها. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
           <>
             <p className="m-0">يبقى المبلغ في صندوقك حتى يؤكد المستلم أنه وصله.</p>
-            {mine ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={mine.available} className="font-semibold text-white" />{mine.held ? <span className="block text-sm">في تسليم لم ينتهِ بعد <Amount value={mine.held} /></span> : null}</p> : null}
+            {mine ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={mine.available} className="font-semibold text-white" />{mine.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={mine.held} /></span> : null}</p> : null}
           </>
         )}
       </div>}>
-      {isAdmin ? <BoxField label="من" placeholder="اختر الخزنة أو الصندوق" value={from} options={data?.boxes || []} onChange={(o) => { setFrom(o); if (to && (to.id === o.id || !(o.safe || o.mine || to.safe))) setTo(null); }} /> : null}
-      <BoxField label={isAdmin ? 'إلى' : 'المستلم'} placeholder={isAdmin ? 'اختر الخزنة أو الصندوق' : 'اختر لمن سلّمت النقد'} value={to} options={targets} onChange={setTo} />
+      {isAdmin ? <PickField meta={boxMeta} empty={NO_BOX} label="من" placeholder="اختر الخزنة أو الصندوق" value={from} options={data?.boxes || []} onChange={(o) => { setFrom(o); if (to && (to.id === o.id || !(o.safe || o.mine || to.safe))) setTo(null); }} /> : null}
+      <PickField meta={boxMeta} empty={NO_BOX} label={isAdmin ? 'إلى' : 'المستلم'} placeholder={isAdmin ? 'اختر الخزنة أو الصندوق' : 'اختر لمن سلّمت النقد'} value={to} options={targets} onChange={setTo} />
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       <label className="flex flex-col gap-0.5 text-sm text-muted">ملاحظة (اختيارية)
         <input dir="auto" autoComplete="off" maxLength={100} value={note} onChange={(e) => setNote(e.target.value)}

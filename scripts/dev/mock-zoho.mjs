@@ -26,6 +26,8 @@
 //   GET /__revert/<id>     حذف الإيداع وإرجاع الحالة «في الحوزة» (كأن المدير ألغاه في زوهو)
 //
 // القبض النقدي (payment_mode: Cash) حسب المبلغ: 7777 زوهو يرفض، و4444 يُنشأ ثم ينقطع الرد، و6666 ينقطع الرد عند حذفه.
+// المصروف النقدي (POST /expenses) حسب المبلغ: 7777 زوهو يرفض، و4444 يُنشأ ثم ينقطع الرد، و6666 ينقطع الرد عند حذفه، و5757 الرمز 57 (صلاحية ناقصة).
+// وصورة الوصل: 5151 تُرفض أول مرة ثم تُقبل، و5252 يرد زوهو بالنجاح دون حفظها.
 // تسجيل شيك جديد (POST /customerpayments) حسب آخر رقم في رقم الشيك:
 //   4 ينقطع الرد بعد الإرسال    7 زوهو يرفض التسجيل    غير ذلك: نجاح
 // والتحويل البنكي (payment_mode «Bank Transfer») حسب آخر حرف في المرجع:
@@ -228,11 +230,19 @@ const BOX_PATTERN = [
 const cashIn = (id) => Object.values(payments).filter((p) => p.payment_mode === 'Cash' && p.account_id === id).reverse();
 // تسليم النقد (transfer_fund): يخرج من صندوق ويدخل آخر
 const fundsOf = (id) => Object.entries(txns).filter(([, t]) => t.transaction_type === 'transfer_fund' && (t.from_account_id === id || t.to_account_id === id)).reverse();
-const boxBalance = (b) => Math.round((b[4] + cashIn(b[0]).reduce((t, p) => t + p.amount, 0) + fundsOf(b[0]).reduce((t, [, f]) => t + (f.to_account_id === b[0] ? f.amount : -f.amount), 0)) * 100) / 100;
+// المصروف المسجّل من التطبيق
+const expenses = {};
+const spentOf = (id) => Object.values(expenses).filter((x) => x.paid_through_account_id === id).reverse();
+const boxBalance = (b) => Math.round((b[4] - spentOf(b[0]).reduce((t, x) => t + x.amount, 0) + cashIn(b[0]).reduce((t, p) => t + p.amount, 0) + fundsOf(b[0]).reduce((t, [, f]) => t + (f.to_account_id === b[0] ? f.amount : -f.amount), 0)) * 100) / 100;
 function boxMoves(id) {
   const box = BOXES.find((b) => b[0] === id);
   const n = { '7418406000000000361': 260, '7418406000000260478': 6, '7418406000000260460': 3 }[id] || 0;
   let left = box ? boxBalance(box) : 0;
+  const spent = spentOf(id).map((x) => {
+    const running_balance = Math.round(left * 100) / 100;
+    left += x.amount;
+    return { transaction_id: x.expense_id, date: x.date, amount: x.amount, transaction_type: 'expense', debit_or_credit: 'credit', payee: '', offset_account_name: 'Transport of Goods', offset_account_code: '624-02', reference_number: '', description: x.description, running_balance };
+  });
   const funds = fundsOf(id).map(([tid, f]) => {
     const running_balance = Math.round(left * 100) / 100;
     const isIn = f.to_account_id === id;
@@ -245,7 +255,7 @@ function boxMoves(id) {
     left -= p.amount;
     return { transaction_id: p.payment_id, date: p.date, amount: p.amount, transaction_type: 'customer_payment', transaction_type_formatted: 'Customer Payment', debit_or_credit: 'debit', payee: p.customer_name, reference_number: '', description: p.description, running_balance };
   });
-  return funds.concat(cash, Array.from({ length: n }, (_, i) => {
+  return spent.concat(funds, cash, Array.from({ length: n }, (_, i) => {
     const [transaction_type, debit_or_credit, amount, payee, offset_account_code, offset_account_name, reference_number = '', description = ''] = BOX_PATTERN[(id.endsWith('478') ? i + 5 : i) % BOX_PATTERN.length];
     const running_balance = Math.round(left * 100) / 100;
     left -= debit_or_credit === 'debit' ? amount : -amount;
@@ -424,6 +434,35 @@ http.createServer((req, res) => {
       log.push(`BOXMOVES ${id} ${page}`);
       const all = boxMoves(id);
       return send({ code: 0, banktransactions: all.slice((page - 1) * per, page * per), page_context: { page, per_page: per, has_more_page: all.length > page * per } });
+    }
+    // المصروف النقدي ووصله
+    if (path === '/books/v3/expenses' && req.method === 'POST') {
+      const j = JSON.parse(body);
+      log.push(`EXPENSE ${body}`);
+      if (j.amount === 5757) return send({ code: 57, message: 'You are not authorized to perform this operation' }, 401);
+      if (j.amount === 7777) return send({ code: 9, message: 'Expense rejected (mock)' }, 400);
+      const id = `74184000000880${String(++txnSeq + 50).padStart(2, '0')}`;
+      expenses[id] = { ...j, expense_id: id, total: j.amount, status: 'nonbillable', expense_receipt_name: '', imported_transactions: [] };
+      if (j.amount === 4444) { req.socket.destroy(); return; }
+      return send({ code: 0, expense: { expense_id: id } });
+    }
+    if ((m = path.match(/^\/books\/v3\/expenses\/(\d+)(\/receipt)?$/))) {
+      const x = expenses[m[1]];
+      if (!x) return send({ code: 1002, message: 'not found' }, 404);
+      if (m[2] && req.method === 'POST') {
+        log.push(`RECEIPT ${m[1]} ${body.length} bytes ${/name="receipt"/.test(body)}`);
+        if (x.amount === 5151 && !x.tried) { x.tried = true; return send({ code: 1, message: 'Receipt rejected (mock)' }, 400); }
+        if (x.amount !== 5252) x.expense_receipt_name = 'recu.jpg';
+        return send({ code: 0, message: 'The expense receipt has been attached.' });
+      }
+      if (m[2]) { if (!x.expense_receipt_name) return send({ code: 1004 }, 404); res.setHeader('Content-Type', 'image/jpeg'); res.end(JPG); return; }
+      if (req.method === 'GET') return send({ code: 0, expense: x });
+      if (req.method === 'DELETE') {
+        log.push(`DELETE EXPENSE ${m[1]}`);
+        delete expenses[m[1]];
+        if (x.amount === 6666) { req.socket.destroy(); return; }
+        return send({ code: 0 });
+      }
     }
     if (path === '/books/v3/bills' && req.method === 'GET') {
       return send({ code: 0, bills: (BILLS[url.searchParams.get('vendor_id')] || []).map((b) => ({ ...b, balance: billLeft(b) })).filter((b) => b.balance > 0) });

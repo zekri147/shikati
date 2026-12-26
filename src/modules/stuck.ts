@@ -13,7 +13,7 @@ import { settleOutOp } from './outedit';
 const STALE_PENDING_SEC = 300;
 const STALE = `-${STALE_PENDING_SEC} seconds`;
 
-type Kind = 'deposit' | 'collect' | 'register' | 'endorse' | 'outcheque' | 'transfer' | 'vendor_transfer' | 'cash_receipt' | 'cash_handover' | 'out_op';
+type Kind = 'deposit' | 'collect' | 'register' | 'endorse' | 'outcheque' | 'transfer' | 'vendor_transfer' | 'cash_receipt' | 'cash_handover' | 'cash_expense' | 'out_op';
 
 interface KindDef {
   table: string;
@@ -76,6 +76,11 @@ const KINDS: Record<Kind, KindDef> = {
     table: 'cash_handovers', key: 'request_id', label: 'تسليم نقد', canDone: true,
     check: 'ابحث في حركات الصندوقين في زوهو عن تحويل بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن لم يُنشأ، يُسجَّل التسليم من جديد.',
     select: "request_id AS key, display_name, from_name || ' ← ' || to_name AS party, NULL AS ref, amount, message, state, started_at, txn_id AS payment_id",
+  },
+  cash_expense: {
+    table: 'cash_expenses', key: 'request_id', label: 'مصروف نقدي', canDone: true,
+    check: 'ابحث في حركات الصندوق في زوهو عن مصروف بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن وُجد فأضف صورة الوصل هناك. وإن لم يُنشأ، يسجّله الموظف من جديد.',
+    select: "request_id AS key, display_name, box_name || '، ' || kind AS party, NULL AS ref, amount, message, state, started_at, expense_id AS payment_id",
   },
   // تعديل شيك الشركة الصادر أو حذفه: العنوان وما يُتحقق منه حسب العملية
   out_op: {

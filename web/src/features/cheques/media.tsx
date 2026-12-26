@@ -30,15 +30,15 @@ export function rotateDataUrl(src: string, deg: number): Promise<string> {
 }
 
 // تصغير الصورة في الهاتف قبل إرسالها، فتصل أسرع وتبقى مقروءة
-export function shrink(file: File): Promise<string> {
+export function shrink(file: File, max = MAX_SIDE): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('تعذّرت قراءة الصورة من الهاتف.'));
     reader.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('صيغة الصورة غير مدعومة. صوّر الشيك من جديد.'));
+      img.onerror = () => reject(new Error('صيغة الصورة غير مدعومة. صوّرها من جديد.'));
       img.onload = () => {
-        const scale = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
@@ -52,7 +52,7 @@ export function shrink(file: File): Promise<string> {
 }
 
 // عارض الصورة بملء الشاشة: «إغلاق» وزر الرجوع في الهاتف يعيدانك، واللمس يكبّر الصورة أو يعيدها
-export function Viewer({ src, onClose }: { src: string | null; onClose: () => void }) {
+export function Viewer({ src, onClose, title = 'صورة الشيك' }: { src: string | null; onClose: () => void; title?: string }) {
   const [zoom, setZoom] = useState(false);
   const open = !!src;
   useBackClose(open, onClose);
@@ -61,13 +61,13 @@ export function Viewer({ src, onClose }: { src: string | null; onClose: () => vo
     <D.Root open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <D.Portal>
         <D.Content aria-describedby={undefined} className="fixed inset-0 z-[55] flex h-dvh w-screen flex-col bg-bar text-white focus:outline-none">
-          <D.Title className="sr-only">صورة الشيك</D.Title>
+          <D.Title className="sr-only">{title}</D.Title>
           <div className="flex flex-none gap-2 px-3 pb-2 pt-[max(10px,env(safe-area-inset-top))]">
             <Button variant="primary" className="flex-1 py-3 text-lg" onClick={onClose}>إغلاق</Button>
             <Button variant="plain" className="flex-1 border-line-on-dark bg-transparent py-3 text-lg text-white" onClick={() => setZoom(!zoom)}>{zoom ? 'تصغير' : 'تكبير'}</Button>
           </div>
           <div className={cn('flex flex-1 touch-pan-x touch-pan-y touch-pinch-zoom items-center justify-center overflow-auto', zoom && 'block')}>
-            {src ? <img src={src} alt="صورة الشيك" onClick={() => setZoom(!zoom)}
+            {src ? <img src={src} alt={title} onClick={() => setZoom(!zoom)}
               className={cn('cursor-zoom-in object-contain', zoom ? 'w-[220%] max-w-none cursor-zoom-out' : 'max-h-full max-w-full')} /> : null}
           </div>
         </D.Content>

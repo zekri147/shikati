@@ -5,6 +5,7 @@ import { audit } from '../audit';
 import { LOCATIONS, todayAlgiers } from './constants';
 import { allocate, searchContacts, type Allocation } from './register';
 import { boxOf, dropBox, holders, listBoxes, titleOf } from './box';
+import { heldOf } from './boxheld';
 
 // القبض النقدي من عميل (بموافقة ZEKRI يوم 26/12/2026): دفعة عميل بطريقة «نقد» في صندوق الموظف المربوط به وحده،
 // موزّعة على أقدم فواتيره، بتاريخ اليوم. والتراجع حذف الدفعة: الموظف ما سجّله هو في يومه، والمدير أي قبض من التطبيق،
@@ -247,7 +248,7 @@ export async function handleReceiptUndo(req: Request, env: Env, user: User): Pro
   let balance: number | undefined;
   try { balance = (await listBoxes(env)).data.find((x) => x.id === row.box)?.balance; } catch { /* يُرفض أدناه */ }
   if (balance === undefined) return deny(502, 'تعذّرت قراءة رصيد الصندوق من زوهو. لم يُحذف شيء.');
-  if (round2(balance - row.amount) < 0) return deny(409, 'حذف هذا القبض يجعل الصندوق بالسالب، لأن جزءاً من المبلغ خرج منه. لم يُحذف شيء.');
+  if (round2(balance - await heldOf(env, row.box) - row.amount) < 0) return deny(409, 'حذف هذا القبض يجعل الصندوق بالسالب، لأن جزءاً من المبلغ خرج منه أو ينتظر الخروج. لم يُحذف شيء.');
 
   // 3. الحذف. لا إعادة تلقائية بعد الطلب
   const NO_RETRY = user.role === 'admin'

@@ -5,11 +5,12 @@ import { cacheGet, cachePut, zohoGet } from '../zoho';
 import { todayAlgiers } from './constants';
 import type { AppModule } from './types';
 import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, listHandovers } from './cashhandover';
+import { countExpenses, expenseOptions, expensePhoto, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses } from './cashexpense';
 import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, searchReceiptCustomers } from './cashreceipt';
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
 // الموظف يرى صندوقه وحده، وهو ما ربطه به المدير (users.box_account). الخزنتان وصندوق الورشة للمدير وحده.
-// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف خطة لاحقة بموافقة ZEKRI.
+// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
 const BOX_CODE = /^53[01]-/;
@@ -200,6 +201,15 @@ export const boxModule: AppModule = {
     if (req.method === 'GET' && subpath === '/handovers/count') return countHandovers(env, user);
     if (req.method === 'POST' && subpath === '/handovers/act') return handleHandoverAct(req, env, user);
     if (req.method === 'POST' && subpath === '/handovers/undo') return handleHandoverUndo(req, env, user);
+    // المصروف من صندوق الموظف: التسجيل، وموافقة المدير فوق الحد، والحذف (cashexpense.ts)
+    if (req.method === 'GET' && subpath === '/expense/options') return expenseOptions(env, user);
+    if (req.method === 'POST' && subpath === '/expense/preview') return handleExpensePreview(req, env, user);
+    if (req.method === 'POST' && subpath === '/expense') return handleExpense(req, env, user);
+    if (req.method === 'GET' && subpath === '/expense/photo') return expensePhoto(env, user, new URL(req.url).searchParams.get('id') || '');
+    if (req.method === 'GET' && subpath === '/expenses') return listExpenses(env, user);
+    if (req.method === 'GET' && subpath === '/expenses/count') return countExpenses(env, user);
+    if (req.method === 'POST' && subpath === '/expenses/act') return handleExpenseAct(req, env, user);
+    if (req.method === 'POST' && subpath === '/expenses/undo') return handleExpenseUndo(req, env, user);
     throw new HttpError(404, 'غير موجود.');
   },
 };

@@ -3,7 +3,7 @@
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
 import { ArrowDownToLine, ArrowLeftRight, Banknote, BanknoteArrowUp, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, Landmark, List, LogOut, PenLine,
-  ReceiptText, Scale, Send, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, Wallet, type LucideIcon } from 'lucide-react';
+  ReceiptText, Scale, ShoppingCart, Send, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
 export const HOME = '#home';
@@ -13,7 +13,7 @@ export type PlaceId = 'cheques' | 'transfers' | 'customers' | 'vendors' | 'box' 
 export const placeHash = (id: PlaceId) => '#s/' + id;
 
 // ما ينتظر المستخدم: يُحسب في counts.ts. العدد على العملية التي يُنهى منها، ومجموعها على القسم
-export type CountKey = 'custody' | 'alerts' | 'transfers' | 'cash' | 'verify';
+export type CountKey = 'custody' | 'alerts' | 'transfers' | 'cash' | 'expense' | 'verify';
 // account: ليست شاشة، بل فعل في «حسابي» (النافذة أو الوضع أو الخروج) تنفّذه places.tsx
 export type AccountAct = 'passkey' | 'notify' | 'theme' | 'logout';
 export type Op = {
@@ -47,12 +47,14 @@ export const PLACES: Place[] = [
     { id: 'transfer', title: 'تحويل لمورد', sub: 'من حساب البنك إلى المورد', Icon: ArrowLeftRight, href: '#cheques/out/transfer' },
     { id: 'paid', title: 'ما دُفع لهم', sub: 'الشيكات والتحويلات والشيكات المظهّرة', Icon: List, href: '#cheques/out' },
   ] },
-  // المصروف عملية لاحقة، تُضاف هنا حين تُبنى
   { id: 'box', title: 'الصندوق', Icon: Wallet, show: (me) => can(me, 'box'), ops: [
     { id: 'in', title: 'قبض نقدي', sub: 'نقد استلمته من عميل، يدخل صندوقك', Icon: Banknote, href: '#box/in', show: (me) => !isAdmin(me) },
+    { id: 'spend', title: 'مصروف', sub: 'ما دفعته نقداً من صندوقك', Icon: ShoppingCart, href: '#box/spend', show: (me) => !isAdmin(me) },
     { id: 'give', title: 'تسليم نقد', sub: 'من صندوقك إلى زميل، ويؤكده هو', Icon: BanknoteArrowUp, href: '#box/give', show: (me) => !isAdmin(me) },
     { id: 'give', title: 'تسليم نقد', sub: 'من خزنة أو إليها', Icon: BanknoteArrowUp, href: '#box/give', show: isAdmin },
     { id: 'handovers', title: 'تسليمات النقد', sub: 'تأكيد ما وصل، ومتابعة ما سُلّم', Icon: Send, href: '#box/handovers', count: 'cash' },
+    { id: 'spent', title: 'مصاريفي', sub: 'ما سجّلته وما ينتظر الموافقة، وحذف الخطأ في يومه', Icon: ClipboardList, href: '#box/spent', show: (me) => !isAdmin(me) },
+    { id: 'spent', title: 'المصاريف', sub: 'ما ينتظر موافقتك، وما سجّله الموظفون', Icon: ClipboardList, href: '#box/spent', count: 'expense', show: isAdmin },
     { id: 'mine', title: 'حركات صندوقي', sub: 'الرصيد، وما دخل وما خرج', Icon: List, href: '#box', show: (me) => !isAdmin(me) },
     { id: 'boxes', title: 'كل الصناديق', sub: 'رصيد كل صندوق وخزنة، وحركاته', Icon: List, href: '#box', show: isAdmin },
     { id: 'received', title: 'ما قبضته', sub: 'ما سجّلته من هنا، وحذف الخطأ في يومه', Icon: ReceiptText, href: '#box/received', show: (me) => !isAdmin(me) },
