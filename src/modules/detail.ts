@@ -108,13 +108,13 @@ export async function handleChequeDetail(env: Env, user: User, pid: string): Pro
   ).bind(pid, `${pid} /`, `${pid} 0`).all<{ at: string; username: string | null; action: string; result: string; details: string | null }>();
 
   const isAdmin = user.role === 'admin';
-  // التحويل البنكي من عميل: في الحوزة مع إيداعه (منذ 25/11/2026)، أو في حساب البنك مباشرة. لا «حساب خطأ» له
+  // التحويل البنكي من عميل: في الحوزة مع إيداعه، أو في حساب البنك مباشرة (الرستمية منذ 26/12/2026، والكل قبل 25/11/2026). لا «حساب خطأ» له
   const transfer = transferBankLabel(p) || (isBankTransfer(p) ? transferFallback(str(cf.cf_d_pos_vers)) : '');
   const deposits = p.deposit_details || [];
   const depositDate = deposits.length
     ? await depositDateFor(env, pid, cf as Record<string, unknown>, str(deposits[0].deposit_id))
     : '';
-  const transferDelete = await transferDeleteForDetail(env, user, pid, str(cf.cf_5d7197));
+  const transferDelete = await transferDeleteForDetail(env, user, pid, str(cf.cf_5d7197), deposits.length > 0);
   // التحويل يُحذف كله من «احذف التحويل»، فلا «حذف تسجيل الشيك» معه (حين يبقى في الحوزة دون إيداع)
   const undoPlanned = await undoForDetail(env, user, p as Parameters<typeof undoForDetail>[2]);
   const undo = transferDelete && undoPlanned?.kind === 'register' ? null : undoPlanned;

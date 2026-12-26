@@ -31,7 +31,8 @@
 //   4 ينقطع الرد بعد الإرسال    7 زوهو يرفض التسجيل    غير ذلك: نجاح
 //   ثم إيداعه (POST /banktransactions): 5 زوهو يرفض الإيداع (فيحذف التطبيق الدفعة)
 //   3 يرفض الإيداع ويرفض حذف الدفعة    6 ينقطع الرد بعد الإيداع    9 تحديث الحالة بعد الإيداع يفشل
-//   وكقاعدة التحقق في زوهو: التحويل نحو ELONAC أو ROSTOMIA في غير حساب الحوزة يُرفض.
+//   وكقاعدة التحقق في زوهو: التحويل نحو ELONAC في غير حساب الحوزة يُرفض، ونحو ROSTOMIA كذلك إن شُغّل بـ MOCK_RULE_ROSTOMIA=1
+//   (القاعدة قبل استثناء الرستمية). تحويل الرستمية يُسجَّل في حسابها مباشرة، فلا تعمل معه سيناريوهات الإيداع.
 //   وGET /customerpayments يحترم filter_by (الشيكات أو التحويلات).
 // قسم التحصيل: GET /contacts دون بحث يعيد العملاء المدينين بحقل «Owner» (cf_owner)،
 // وGET /invoices?status=unpaid يعيد كل الفواتير غير المسدّدة. المندوبون: AMINE وZAKARIA وSMAIL،
@@ -430,7 +431,7 @@ http.createServer((req, res) => {
       // التحويل البنكي: حسب آخر حرف في المرجع، 4 ينقطع الرد بعد الإرسال، و7 زوهو يرفض
       const transfer = j.payment_mode === 'Bank Transfer';
       const ref = String(j.reference_number || '');
-      if (transfer && j.account_id !== CIH && ['ELONAC', 'ROSTOMIA'].includes(cf.cf_d_pos_vers)) {
+      if (transfer && j.account_id !== CIH && ['ELONAC', ...(process.env.MOCK_RULE_ROSTOMIA ? ['ROSTOMIA'] : [])].includes(cf.cf_d_pos_vers)) {
         return send({ code: 9, message: 'Payment Mode: تحويل بنكي نحو ELONAC أو ROSTOMIA: يجب أن يُسجّل في Cheques in Hand' }, 400);
       }
       if (transfer && ref.endsWith('7')) return send({ code: 9, message: 'Payment Mode: قاعدة تحقق (تجربة): الحساب لا يطابق الوجهة' }, 400);
