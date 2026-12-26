@@ -21,8 +21,16 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // معرّفات الشيكات من الخادم الوهمي scripts/dev/mock-zoho.mjs
 const SCREENS = [
-  // «اليوم»: الشاشة الأولى منذ ميداني 2.0 (3/12/2026)
-  { name: 'today', path: '/#cheques/today' },
+  // الرئيسية ثم الأقسام (26/12/2026): الخريطة في web/src/lib/places.ts
+  { name: 'home', path: '/#home' },
+  { name: 'place-cheques', path: '/#s/cheques' },
+  { name: 'place-transfers', path: '/#s/transfers' },
+  { name: 'place-customers', path: '/#s/customers' },
+  { name: 'place-vendors', path: '/#s/vendors' },
+  { name: 'place-admin', path: '/#s/admin' },
+  { name: 'place-me', path: '/#s/me' },
+  { name: 'custody', path: '/#cheques/custody' },
+  { name: 'custody-selected', path: '/#cheques/custody', act: async (p) => { await pick(p, 0); }, full: false },
   { name: 'deposit', path: '/#cheques' },
   // التحديد بلمس اسم العميل (يمين البطاقة): لمس وسطها قد يقع على زر السهم إلى التفاصيل
   { name: 'deposit-selected', path: '/#cheques', act: async (p) => { await pick(p, 0); await pick(p, 1); }, full: false },
@@ -42,9 +50,7 @@ const SCREENS = [
     await p.locator('.status-btn').click();
     await p.locator('.sheet-opt', { hasText: 'مظهّر' }).click();
   }, full: false },
-  { name: 'all-transfers', path: '/#cheques/all', act: async (p) => {
-    await p.locator('.status-btn').click(); await p.getByRole('button', { name: /تحويلات بنكية/ }).click();
-  } },
+  { name: 'transfers', path: '/#cheques/transfers' },
   { name: 'out', path: '/#cheques/out' },
   { name: 'out-transfer', path: '/#cheques/out/c/7418400000990037' },
   { name: 'out-sheet', path: '/#cheques/out', act: async (p) => { await p.locator('.kind-btn').click(); }, full: false },
@@ -61,15 +67,12 @@ const SCREENS = [
   { name: 'alerts', path: '/#cheques/alerts' },
   { name: 'register', path: '/#cheques/new' },
   // التحويل البنكي وشيك المورد بشكل التسجيل نفسه (3/12/2026)
-  { name: 'register-transfer', path: '/#cheques/new', act: async (p) => { await p.getByRole('radio', { name: 'تحويل بنكي' }).click(); } },
-  { name: 'register-out', path: '/#cheques/new', act: async (p) => { await p.getByRole('radio', { name: 'دفعنا لمورد' }).click(); } },
-  { name: 'register-out-transfer', path: '/#cheques/new', act: async (p) => {
-    await p.getByRole('radio', { name: 'دفعنا لمورد' }).click();
-    await p.getByRole('radio', { name: 'تحويل بنكي' }).click();
-  } },
+  { name: 'register-transfer', path: '/#cheques/transfer' },
+  { name: 'register-out', path: '/#cheques/out/new' },
+  { name: 'register-out-transfer', path: '/#cheques/out/transfer' },
   { name: 'detail', path: '/#cheques/c/7418400000000001' },
   { name: 'detail-endorsed', path: '/#cheques/c/7418400000000029' },
-  // قسم التحصيل: المدير يرى الكل (للمندوب: SHOTS_USER=amine أو zakaria)
+  // الديون: المدير يرى الكل (للمندوب: SHOTS_USER=amine أو zakaria)
   { name: 'coll', path: '/#coll', act: async (p) => { try { localStorage.removeItem('shikati-coll-rep'); } catch {} await p.evaluate(() => { try { localStorage.removeItem('shikati-coll-rep'); } catch {} }); } },
   { name: 'coll-old', path: '/#coll', act: async (p) => {
     await p.locator('.cat-btn').click();
@@ -79,13 +82,15 @@ const SCREENS = [
   { name: 'coll-customer', path: '/#coll/c/7418400000200001', full: false },
   { name: 'coll-customer-new', path: '/#coll/c/7418400000200006', full: false },
   // إقرار الدين (حلّ محل المراجعة الأسبوعية يوم 8/11/2026): للمندوب يفتح التطبيق عليه حتى ينهيه (SHOTS_USER=amine)،
-  // والمدير صاحب رمز المندوب يصل إليه من التحصيل
+  // والمدير صاحب رمز المندوب يصل إليه من قسم «العملاء»
   { name: 'ack', path: '/#coll/ack', full: false },
-  { name: 'admin-verify', path: '/admin', act: async (p) => { await p.getByRole('radio', { name: /التحقق/ }).click(); } },
-  { name: 'menu', path: '/#cheques/today', act: async (p) => { await p.locator('#menu-btn').click(); }, full: false },
-  // التبويب المختار يُحفظ على الهاتف، و«admin-verify» قبلها يختار «التحقق»: فتُختار «المستخدمون» أولاً
-  { name: 'admin', path: '/admin', act: async (p) => { await p.getByRole('radio', { name: 'المستخدمون' }).click(); } },
-  { name: 'admin-user-sheet', path: '/admin', act: async (p) => { await p.getByRole('radio', { name: 'المستخدمون' }).click(); await p.locator('.user-row').first().click(); }, full: false },
+  { name: 'admin-users', path: '/#admin/users' },
+  { name: 'admin-user-sheet', path: '/#admin/users', act: async (p) => { await p.locator('.user-row').first().click(); }, full: false },
+  { name: 'admin-verify', path: '/#admin/verify' },
+  { name: 'admin-reconcile', path: '/#admin/reconcile' },
+  { name: 'admin-ack', path: '/#admin/ack' },
+  { name: 'admin-notify', path: '/#admin/notify' },
+  { name: 'admin-audit', path: '/#admin/audit' },
   { name: 'help', path: '/help' },
 ];
 
@@ -98,7 +103,8 @@ async function pick(p, i) {
 
 (async () => {
   const browser = await chromium.launch();
-  for (const theme of ['dark', 'light']) {
+  // الوضعان معاً، كل واحد في سياقه
+  await Promise.all(['dark', 'light'].map(async (theme) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     // بطاقة الترحيب تظهر مرة واحدة عند أول دخول، فتُعلَّم كأنها شوهدت حتى لا تغطي الشاشات
     await ctx.addInitScript((t) => { try { localStorage.setItem('shikati-theme', t); localStorage.setItem('shikati-welcome-seen', '1'); localStorage.setItem('shikati-passkey-asked', '1'); localStorage.setItem('shikati-notify-asked', '1'); } catch {} }, theme);
@@ -123,6 +129,6 @@ async function pick(p, i) {
       console.log(file + (bad ? `  ← تنبيه: ${bad} نص غريب (null أو undefined أو NaN)` : ''));
     }
     await ctx.close();
-  }
+  }));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

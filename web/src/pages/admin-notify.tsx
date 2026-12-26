@@ -140,7 +140,7 @@ export function NotifyTab() {
             options={DAYS.map(([value, label]) => ({ value, label }))} />
         </div>
       </Block>
-      <Note>تنطبق على كل المستخدمين، وتبدأ من الفحص التالي (كل ساعة من 7:00 إلى 20:00). أيام التأخر هنا للإشعار وحده، وشاشة التنبيهات تبقى على 7 أيام.</Note>
+      <Note>تنطبق على كل المستخدمين، وتبدأ من الفحص التالي (كل ساعة من 7:00 إلى 20:00). أيام التأخر هنا للإشعار وحده، وشاشة «ما يحتاج متابعة» تبقى على 7 أيام.</Note>
       <Button variant="primary" size="lg" disabled={saving} blocked={!dirty} onClick={save}>{saving ? 'جارٍ الحفظ…' : 'احفظ الإعدادات'}</Button>
 
       <Block title="إشعار يدوي">

@@ -125,7 +125,7 @@
   --text-2xl--line-height: 1.2;
   --text-3xl: 32px;
   --text-3xl--line-height: 1.15;
-  /* الرقم الكبير في رأس «اليوم» والإيداع (ميداني 2.0): رقم واحد في الشاشة */
+  /* الرقم الكبير في رأس الإيداع (ميداني 2.0): رقم واحد في الشاشة */
   --text-4xl: 44px;
   --text-4xl--line-height: 1.1;
 
@@ -257,7 +257,7 @@
 @keyframes fold-close { from { height: var(--radix-collapsible-content-height); } to { height: 0; opacity: 0; } }
 
 /* الانتقال بين الصفحات (View Transitions): إلى الأمام تدخل الصفحة من اليسار كما يُقرأ العربي،
-   وإلى الخلف تعود من اليمين، وبين التبويبات تلاشٍ سريع. الشريط العلوي وشريط التنقل ثابتان. */
+   وإلى الخلف تعود من اليمين، وبين التبويبات تلاشٍ سريع. سطر القفل ثابت. */
 @keyframes vt-in-left { from { transform: translateX(-28%); opacity: 0; } }
 @keyframes vt-out-right { to { transform: translateX(14%); opacity: 0; } }
 @keyframes vt-in-right { from { transform: translateX(28%); opacity: 0; } }

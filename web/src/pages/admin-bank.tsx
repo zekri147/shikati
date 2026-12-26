@@ -1,4 +1,4 @@
-// إشعارات بنك AGB بالبريد في تبويب «التحقق» (6/12/2026، بموافقة ZEKRI): التطبيق يحصّل آلياً الشيك المطابق بالرقم والمبلغ،
+// إشعارات بنك AGB بالبريد في «التحقق» (6/12/2026، بموافقة ZEKRI): التطبيق يحصّل آلياً الشيك المطابق بالرقم والمبلغ،
 // وهنا ما لم يُحصَّل (لا شيك، أو مبلغ مختلف، أو لم يُسجَّل إيداعه، أو رفضه زوهو)، والتحويلات المقترحة، وآخر ما عولج.
 // «أعد الفحص» و«أغلقه» في قاعدة التطبيق وحدها، والخادم في src/modules/bankmail.ts.
 import { useState } from 'react';
@@ -11,19 +11,7 @@ import { toast } from '@/components/toast';
 import { LIST_BOX } from '@/features/cheques/ui';
 import { api, errText } from '@/lib/api';
 import { fmtDate, fmtDateTime } from '@/lib/format';
-
-export type BankRow = {
-  id: number; ref: string; kind: 'cheque' | 'transfer'; label: string; cheque_number: string | null; party: string | null;
-  amount: number; op_date: string; state: string; reason: string | null; payment_id: string | null; customer: string | null;
-  message: string | null; received_at: string; handled_at: string | null;
-};
-export type BankData = {
-  configured: boolean; last_received: string | null; last_op: string | null;
-  month: { count: number; total: number }; open: BankRow[]; recent: BankRow[];
-};
-
-// ما يحتاج المدير، لعدد «بانتظار التحقق». المنقطع يظهر في قائمة العمليات المنقطعة أعلاه، فلا يُعدّ مرتين
-export const bankNeeds = (b: BankData | null) => (b?.open || []).filter((r) => r.state === 'review').length;
+import type { BankData, BankRow } from '@/lib/bankneeds';
 
 const REASON: Record<string, string> = {
   nomatch: 'لا يطابق شيئاً', mismatch: 'المبلغ مختلف', ambiguous: 'أكثر من تطابق', not_deposited: 'لم يُسجَّل إيداعه',

@@ -1,10 +1,10 @@
-// قسم «التحصيل»: أرصدة العملاء المدينين لكل مندوب (7/11/2026، بطلب ZEKRI).
+// قسم «العملاء» (كان «التحصيل» حتى 26/12/2026): أرصدة العملاء المدينين لكل مندوب (7/11/2026، بطلب ZEKRI).
 // المندوب يرى عملاءه فقط، والمدير يختار المندوب.
 // منذ 8/11/2026 (بطلب ZEKRI) إقرار الدين كل 14 يوماً بدل المراجعة الأسبوعية: صورة لديون العملاء،
 // يقرّ المندوب بدين كل عميل أو يعترض عليه، والاعتراض وحده يُكتب تعليقاً على العميل في زوهو.
 // العنوان بعد #: ‎#coll للقائمة، و‎#coll/c/<معرّف العميل> لبطاقة العميل، و‎#coll/ack لشاشة الإقرار.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronLeft, PenLine } from 'lucide-react';
+import { Check, ChevronLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/input';
@@ -12,9 +12,9 @@ import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { Fold } from '@/components/ui/collapsible';
 import { FilterButton, ListTools } from '@/components/search';
 import { AnimatedAmount, Amount, Ltr, Num } from '@/components/ltr';
-import { Ring } from '@/features/cheques/today';
+import { Ring } from '@/components/ring';
 import { PullToRefresh } from '@/components/pull';
-import { Empty, ErrorBox, FormError, Note, RefreshButton, ScreenHead, SkeletonList, Slab, SlabBack, SlabTop } from '@/components/shell';
+import { Empty, ErrorBox, FormError, Note, RefreshButton, ScreenHead, SkeletonList, Slab, SlabTop } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
@@ -28,7 +28,8 @@ import { ChequeCard, LIST_BOX, LateMark } from '@/features/cheques/ui';
 import type { ChequesData } from '@/features/cheques/types';
 import { Block, KV } from '@/features/cheques/pickers';
 import { loadAckStatus, peekAfterAck, setAckCounts, takeAfterAck, useAckStatus } from '@/lib/ack';
-import { registerFor } from '@/features/cheques/register';
+import { goTo } from '@/lib/hash';
+import { placeHash } from '@/lib/places';
 import { AdminUndoAck } from './undo-ack';
 
 const STALE_MS = 5 * 60_000;
@@ -152,7 +153,7 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
     const p = prev.current;
     fromList.current = route.view === 'customer' && p === 'list';
     prev.current = route.view;
-    document.title = 'التحصيل';
+    document.title = 'الديون';
     window.scrollTo(0, route.view === 'list' ? savedScroll(hash) : 0);
   }, [route.view, route.id]);
 
@@ -165,17 +166,17 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   }
 
   // شاشة الإقرار تقرأ صورة المستخدم نفسه من الخادم، وتحدّث القائمة حين يعود منها
-  if (route.view === 'ack') return <AckFlow me={me} onChanged={() => load(false)} />;
+  if (route.view === 'ack') return <AckFlow onChanged={() => load(false)} />;
 
   if (route.view === 'customer') {
     return (
-      <CustomerPage data={data} id={route.id} me={me} onBack={() => { if (fromList.current) history.back(); else location.hash = '#coll'; }} onChanged={() => load(false)} />
+      <CustomerPage data={data} id={route.id} me={me} onBack={() => { if (fromList.current) history.back(); else goTo('#coll'); }} onChanged={() => load(false)} />
     );
   }
 
-  const title = me.user.role === 'admin' ? 'التحصيل' : 'عملائي';
-  if (error && !data) return <><ScreenHead title={title} /><ErrorBox>{error}</ErrorBox></>;
-  if (!data) return <><ScreenHead title={title} /><SkeletonList rows={8} /></>;
+  const title = 'الديون';
+  if (error && !data) return <><ScreenHead title={title} up="customers" /><ErrorBox>{error}</ErrorBox></>;
+  if (!data) return <><ScreenHead title={title} up="customers" /><SkeletonList rows={8} /></>;
 
   const list = data.customers;
   const ackItems = data.ack ? data.ack.items : {};
@@ -199,7 +200,7 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       {/* ميداني 2.0: العنوان، ثم سطر الحالة بزر التحديث كباقي القوائم (6/12/2026)، ثم لوح أسود فيه حلقة تحصيل الدورة ومجموع الديون */}
-      <ScreenHead title={title} />
+      <ScreenHead title={title} up="customers" />
       <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
         <div className="min-w-0 text-sm text-muted" aria-live="polite">
           {list.length ? <><span className="font-semibold text-foreground">{customersWord(list.length)}</span>{old.length ? <> · <Num>{String(old.length)}</Num> تجاوز 90 يوماً</> : null}</> : 'لا رصيد مفتوح'}
@@ -332,7 +333,7 @@ function cycleOf(data: CollData, rep: string): { pct: number; got: number; snap:
   return { pct, got, snap, taken: ak.taken_at, self: !data.is_admin || code === data.own_rep };
 }
 
-// إقرار الدين في شاشة التحصيل: للمدير سطر واحد يفتح التفاصيل في لوحة سفلية، وللمندوب التقدّم وزر الإقرار
+// إقرار الدين في شاشة التحصيل: للمدير سطر واحد يفتح التفاصيل في لوحة سفلية، وللمندوب التقدّم وحده (الإقرار نفسه عملية في قسم العملاء)
 function AckBlock({ data, rep, cat, setCat, onOpen }: { data: CollData; list: Cust[]; rep: string; cat: string; setCat: (v: string) => void; onOpen: () => void }) {
   const ak = data.ack;
   // «بلا مندوب»: لا إقرار لهؤلاء العملاء
@@ -348,9 +349,6 @@ function AckBlock({ data, rep, cat, setCat, onOpen }: { data: CollData; list: Cu
     if (!prog.length && !unsent && !ad?.history.length) return null;
     const finished = prog.filter((p) => p.done === p.total).length;
     const disputes = ad?.disputes.length || 0;
-    // إقراري أنا (بطلب ZEKRI يوم 15/11/2026): المدير صاحب رمز مندوب يصل إلى شاشة إقراره وأجوبته من هنا،
-    // كما يصل المندوب، فيكمل أو يتراجع عن أي إقرار. دون قفل عليه
-    const mine = ak.can_ack && data.own_rep ? prog.find((p) => p.rep === data.own_rep) : undefined;
     return (
       <>
       <button type="button" onClick={onOpen} aria-haspopup="dialog"
@@ -363,11 +361,6 @@ function AckBlock({ data, rep, cat, setCat, onOpen }: { data: CollData; list: Cu
         </span>
         <ChevronLeft aria-hidden className="size-4.5 flex-none text-soft" />
       </button>
-      {mine ? (
-        <Button asChild className="ack-self mt-2 w-full">
-          <a href="#coll/ack">{mine.done < mine.total ? `أكمل إقراري: بقي ${customersWord(mine.total - mine.done)}` : 'راجع أجوبتي في الإقرار'}</a>
-        </Button>
-      ) : null}
       </>
     );
   }
@@ -391,12 +384,10 @@ function AckBlock({ data, rep, cat, setCat, onOpen }: { data: CollData; list: Cu
         <div className={cn('h-full transition-[width] duration-200', all ? 'bg-foreground' : 'bg-warning')} style={{ width: `${Math.round((done / total) * 100)}%` }} />
       </div>
       {disputes ? <p className="mb-2 mt-0 text-sm text-muted">{self ? 'اعترضت على' : 'اعترض على'} دين {customersWord(disputes)}.</p> : null}
-      {!all && self ? (
-        <Button asChild variant="primary" className="ack-start w-full"><a href="#coll/ack">{done ? `أكمل الإقرار: بقي ${customersWord(left)}` : 'ابدأ الإقرار'}</a></Button>
-      ) : !all ? (
+      {self ? null : !all ? (
         <Button className={cn('cut-sm w-full border-0 bg-chip', cat === 'ack' && 'bg-selected text-selected-ink hover:bg-selected')} aria-pressed={cat === 'ack'} onClick={() => setCat(cat === 'ack' ? '' : 'ack')}>
           {cat === 'ack' ? 'اعرض كل المدينين' : `اعرض من بقي دون إقرار (${left})`}</Button>
-      ) : self ? <Button asChild className="w-full"><a href="#coll/ack">راجع أجوبتك</a></Button> : null}
+      ) : null}
     </section>
   );
 }
@@ -545,7 +536,7 @@ function UnsentList({ list, reload }: { list: Unsent[]; reload: () => void }) {
 // ——— شاشة إقرار الدين (8/11/2026، بطلب ZEKRI): عميلاً بعد عميل، بلمسة لكل عميل ———
 // اللوح الأحمر: التقدّم، ثم العميل ورصيده في الصورة. تحته المقارنة بالصورة السابقة.
 // «الدين صحيح» يُحفظ في التطبيق ويظهر التالي فوراً. «فيه خطأ» يفتح الأسباب، والاعتراض يُكتب في زوهو.
-// المندوب الذي لم ينهِ لا يخرج منها إلا إلى تسجيل الشيك (القفل في app.tsx). المدير يرجع إلى التحصيل.
+// المندوب الذي لم ينهِ يفتح الأقسام ويجد فيها ما يبقى مفتوحاً له وحده (free في lib/places.ts، والقفل في app.tsx).
 type AckRow = {
   id: string; name: string; balance: number; late: number | null; invoices: number; prev: number | null;
   now: number; opening: number; inv: Inv[];
@@ -555,14 +546,13 @@ type AckList = { cycle: string; next: string; state: 'ready' | 'pending' | 'erro
 // بعد كل انتقال يتوقف زرّا الجواب لحظة، فلا تقع لمسة مزدوجة على العميل التالي
 const COOL_MS = 450;
 // اسم الشاشة التي طلبها المندوب والتطبيق مقفل، لزر آخر الإقرار
-const afterLabel = (h: string) => (h.startsWith('#cheques/c/') ? 'افتح الشيك' : h === '#cheques/alerts' ? 'إلى التنبيهات' : h.startsWith('#coll') ? 'إلى التحصيل' : 'تابع إلى ما طلبته');
+const afterLabel = (h: string) => (h.startsWith('#cheques/c/') ? 'افتح الشيك' : h === '#cheques/alerts' ? 'إلى ما يحتاج متابعة' : h.startsWith('#coll') ? 'إلى الديون' : 'تابع إلى ما طلبته');
 
 // الاعتراض المرسل إلى زوهو (أو المنقطع) لا يُغيَّر
 const fixed = (r: AckRow) => r.answer === 'dispute' && r.zoho !== 'none' && r.zoho !== 'failed';
 const snapLate = (r: AckRow) => (r.late === null ? 'رصيد افتتاحي' : r.late > 0 ? `متأخر ${daysWord(r.late)}` : 'لم يحن موعدها');
 
-function AckFlow({ me, onChanged }: { me: Me; onChanged: () => void }) {
-  const locked = me.user.role === 'rep';
+function AckFlow({ onChanged }: { onChanged: () => void }) {
   const [list, setList] = useState<AckList | null>(null);
   const [error, setError] = useState('');
   const [pos, setPos] = useState(0);
@@ -594,7 +584,7 @@ function AckFlow({ me, onChanged }: { me: Me; onChanged: () => void }) {
     }
   }
   useEffect(() => { load(); document.title = 'إقرار الدين'; }, []);
-  // القائمة في التحصيل تُحدَّث بعد الخروج إن تغيّر شيء
+  // قائمة الديون تُحدَّث بعد الخروج إن تغيّر شيء
   useEffect(() => () => { if (changed.current) onChanged(); }, []);
   // القفل وسطر التذكير يتبعان الأجوبة فوراً
   useEffect(() => { if (list) setAckCounts(list.cycle, list.rows.filter((r) => r.answer).length, list.rows.length); }, [list]);
@@ -669,28 +659,16 @@ function AckFlow({ me, onChanged }: { me: Me; onChanged: () => void }) {
     go(nextFrom(pos, after));
   }
 
-  const back = () => { location.hash = '#coll'; };
-  const toRegister = () => { location.hash = '#cheques/new'; };
+  const back = () => goTo(placeHash('customers'));
   // شيكات سُلّمت إليه وتنتظر تأكيده: تأكيدها لا ينتظر إنهاء الإقرار (24/11/2026)
   const ackSt = useAckStatus();
   const incomingN = ackSt?.incoming || 0;
   const incomingLine = incomingN ? (
-    <a href="#cheques/alerts" className="ack-incoming flex min-h-11 items-center justify-between gap-3 border-s-4 border-s-brand bg-brand-tint px-3 py-2 text-base font-semibold text-foreground no-underline">
-      <span>{incomingN === 1 ? 'شيك سُلّم إليك ينتظر تأكيدك' : `${incomingN} شيكات سُلّمت إليك تنتظر تأكيدك`}</span>
-      <span className="flex items-center gap-1 text-sm underline underline-offset-4">أكّد الاستلام<ChevronLeft aria-hidden className="size-4 flex-none" /></span>
-    </a>
+    <Note className="ack-incoming">{incomingN === 1 ? 'شيك سُلّم إليك ينتظر تأكيدك' : `${incomingN} شيكات سُلّمت إليك تنتظر تأكيدك`} في قسم «الشيكات»، ثم «تسليم واستلام». تأكيدها لا ينتظر إنهاء الإقرار.</Note>
   ) : null;
   const head = (
     <>
-      <div className="flex min-h-11 items-center justify-between gap-3">
-        {locked ? <span className="text-sm font-semibold">إقرار الدين</span> : <SlabBack onClick={back} />}
-        {locked ? (
-          // تسجيل الشيك مفتوح دائماً، حتى قبل إنهاء الإقرار
-          <Button asChild variant="ghost" className="-me-2 gap-1 px-2 text-sm font-semibold text-white hover:bg-press-on-brand active:bg-press-on-brand">
-            <a href="#cheques/new"><PenLine aria-hidden className="size-4.5" />سجّل شيكاً</a>
-          </Button>
-        ) : <span className="text-sm font-semibold">إقرار الدين</span>}
-      </div>
+      <SlabTop onBack={back} extra="إقرار الدين" />
       {list && list.state === 'ready' && rows.length ? (
         <>
           <div className="mt-1 flex items-baseline justify-between gap-3 text-sm">
@@ -755,7 +733,7 @@ function AckFlow({ me, onChanged }: { me: Me; onChanged: () => void }) {
         </div>
         <div className={bar}>
           {peekAfterAck() ? <Button variant="primary" className="!flex-[2] py-2" onClick={() => { location.hash = takeAfterAck(); }}>{afterLabel(peekAfterAck())}</Button>
-            : <Button variant="primary" className="!flex-[2] py-2" onClick={locked ? toRegister : back}>{locked ? 'إلى التسجيل' : 'رجوع إلى التحصيل'}</Button>}
+            : <Button variant="primary" className="!flex-[2] py-2" onClick={back}>رجوع إلى العملاء</Button>}
           {rows.length ? <Button className="py-2" onClick={() => setPos(0)}>راجع أجوبتك</Button> : null}
         </div>
       </>
@@ -965,9 +943,7 @@ function CustomerPage({ data, id, me, onBack, onChanged }: { data: CollData | nu
         {ak && ak.state === 'ready' && c.owner ? (
           !a ? <Note>{`دين جديد بعد صورة يوم ${day}، يدخل في الصورة التالية يوم السبت ${dm(ak.next)}.`}</Note>
             : !a.answer ? (mine ? (
-              <Block title="إقرار الدين: لم تُقرّ بعد" className="border-s-3 border-s-warning ps-3">
-                <Button asChild className="w-full"><a href="#coll/ack">أكمل الإقرار</a></Button>
-              </Block>
+              <Note tone="warn">لم تُقرّ بدينه بعد. أقِرّ به من «إقرار الدين» في قسم العملاء.</Note>
             ) : <Note tone="warn">{`لم يُقرّ المندوب بدين هذا العميل في صورة يوم ${day}.`}</Note>)
               : a.answer === 'ok' ? (
                 <div className="flex flex-col gap-2">
@@ -985,9 +961,6 @@ function CustomerPage({ data, id, me, onBack, onChanged }: { data: CollData | nu
                 </Block>
               )
         ) : null}
-
-        {/* المندوب أمام العميل واستلم شيكاً: التسجيل والعميل مختار */}
-        <Button className="reg-for w-full" onClick={() => registerFor({ id: c.id, name: c.name })}><PenLine aria-hidden className="size-4.5" />سجّل شيكاً من هذا العميل</Button>
 
         <Block title="الرصيد">
           <dl className="m-0 flex flex-col">

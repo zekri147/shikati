@@ -254,14 +254,14 @@ export async function processBankNotices(env: Env): Promise<ProcessResult> {
       body: collected.length === 1
         ? `حُصّل شيك ${collected[0].customer} بمبلغ ${fmt(total)} في AGB.`
         : `حُصّلت ${collected.length} شيكات مجموعها ${fmt(total)} في AGB.`,
-      url: '/#cheques', tag: 'bank-collect',
+      url: '/#cheques/all', tag: 'bank-collect',
     });
   }
   if (newReview) {
     await notifySafe(env, admins, {
       title: 'إشعار من البنك يحتاج مراجعتك',
-      body: newReview === 1 ? 'عملية من إشعارات AGB لم تُحصَّل آلياً. راجعها في الإدارة، تبويب «التحقق».' : `${newReview} عمليات من إشعارات AGB لم تُحصَّل آلياً. راجعها في الإدارة، تبويب «التحقق».`,
-      url: '/admin', tag: 'bank-review',
+      body: newReview === 1 ? 'عملية من إشعارات AGB لم تُحصَّل آلياً. راجعها في «الإدارة»، ثم «التحقق».' : `${newReview} عمليات من إشعارات AGB لم تُحصَّل آلياً. راجعها في «الإدارة»، ثم «التحقق».`,
+      url: '/#admin/verify', tag: 'bank-review',
     });
   }
   return result;

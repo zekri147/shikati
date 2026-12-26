@@ -4,7 +4,7 @@
 // يُرسل كل شيك مرة واحدة، وإن انقطع الرد يتوقف الإيداع ولا يُحاوَل أي شيك آخر (لا إعادة تلقائية).
 import { useEffect, useRef, useState } from 'react';
 import * as D from '@radix-ui/react-dialog';
-import { ArrowLeft, ChevronLeft } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Amount, BigAmount, Ltr, Num } from '@/components/ltr';
 import { api, errText, isCutOff } from '@/lib/api';
@@ -68,8 +68,8 @@ export function SlideConfirm({ label, disabled, onConfirm, onBlocked }: { label:
 // وإلا تبقى داكنة وتعرض تحت كل شيك ما حدث له، دون زر إعادة.
 type Row = { state: 'wait' | 'busy' | 'ok' | 'warn' | 'err' | 'skip'; text: string };
 
-export function DepositRun({ items, date, to, nextIncoming, onClosed }: {
-  items: Cheque[]; date: string; to: Recipient; nextIncoming?: { from: string; count: number } | null;
+export function DepositRun({ items, date, to, onClosed }: {
+  items: Cheque[]; date: string; to: Recipient;
   onClosed: (r: DepositResult) => void;
 }) {
   const rost = items[0]?.destination === 'ROSTOMIA';
@@ -159,23 +159,13 @@ export function DepositRun({ items, date, to, nextIncoming, onClosed }: {
               })}
             </ul>
             {note ? <p className="m-0 border-s-3 border-s-warning bg-warning-tint px-3 py-2 text-sm">{note}</p> : null}
-            {phase !== 'busy' && ok && nextIncoming ? (
-              <a href="#cheques/alerts" onClick={leave('#cheques/alerts')} className="cut-md flex items-center gap-3 bg-surface-alt px-4 py-3 text-foreground no-underline active:bg-line">
-                <span aria-hidden className="flex size-9 flex-none items-center justify-center bg-hero font-bold text-white">{nextIncoming.from.charAt(0)}</span>
-                <span className="flex min-w-0 flex-1 flex-col leading-snug">
-                  <span className="text-sm text-muted">التالي</span>
-                  <span className="text-base font-bold">{nextIncoming.count === 1 ? 'شيك' : nextIncoming.count === 2 ? 'شيكان' : chequeWord(nextIncoming.count)} من {nextIncoming.from} {nextIncoming.count === 1 ? 'ينتظر' : 'تنتظر'} تأكيدك</span>
-                </span>
-                <ChevronLeft aria-hidden className="size-5 flex-none" />
-              </a>
-            ) : null}
             {phase !== 'busy' ? (
               <>
-                <Button size="lg" className="cut-md w-full border-0 bg-hero py-4 text-white hover:bg-hero-raised active:bg-hero-raised dark:bg-surface-alt" onClick={leave('#cheques/today')}>العودة إلى اليوم</Button>
+                <Button size="lg" className="cut-md w-full border-0 bg-hero py-4 text-white hover:bg-hero-raised active:bg-hero-raised dark:bg-surface-alt" onClick={close}>{ok ? 'تم' : 'رجوع إلى الشيكات الباقية'}</Button>
                 {ok ? (n === 1
                   ? <a href={detailHash(items[0].id)} onClick={leave(detailHash(items[0].id))} className="flex min-h-11 items-center justify-center text-sm font-semibold text-muted no-underline">أخطأت؟ افتح الشيك وتراجع من «المزيد»</a>
                   : <p className="m-0 text-center text-sm text-muted">أخطأت في شيك؟ المسه أعلاه، ثم تراجع من «المزيد».</p>)
-                  : <Button className="w-full py-3" onClick={close}>إغلاق</Button>}
+                  : null}
               </>
             ) : <p className="m-0 text-center text-sm text-muted">لا تغلق التطبيق حتى ينتهي التسجيل.</p>}
           </section>

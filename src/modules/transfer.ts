@@ -233,14 +233,14 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
     .map((d) => d.slice(0, 10)).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today).sort().pop() || '';
   const depositDate = posted > date ? posted : date;
   const DEP_UNKNOWN = admin
-    ? 'أُنشئ التحويل في الحوزة، ولم يصل رد واضح عند إيداعه في البنك. لا تعد المحاولة: تحقق في زوهو هل له إيداع، ثم احسمه من تبويب «التحقق».'
+    ? 'أُنشئ التحويل في الحوزة، ولم يصل رد واضح عند إيداعه في البنك. لا تعد المحاولة: تحقق في زوهو هل له إيداع، ثم احسمه من «الإدارة»، ثم «التحقق».'
     : 'لم يصل رد واضح عند إيداع التحويل في البنك. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.';
   // رفض صريح قبل أن يتم الإيداع: نحذف الدفعة التي أنشأناها للتو، فلا يبقى شيء في زوهو
   const rollback = async (why: string): Promise<never> => {
     const del = await deletePayment(env, pid);
     if (del === 'ok') return fail(502, `${why} فحُذفت الدفعة، ولم يُسجَّل شيء.`);
     return unknown(admin
-      ? `${why} وتعذّر حذف الدفعة التي أُنشئت في الحوزة (${made?.payment_number || pid}). احذفها في زوهو، ثم احسم التحويل من تبويب «التحقق».`
+      ? `${why} وتعذّر حذف الدفعة التي أُنشئت في الحوزة (${made?.payment_number || pid}). احذفها في زوهو، ثم احسم التحويل من «الإدارة»، ثم «التحقق».`
       : `${why} وبقيت دفعة في زوهو. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.`, pid);
   };
   const deposit: Record<string, unknown> = {
@@ -286,7 +286,7 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
     const del = await deleteDeposit(env, tid);
     if (del !== 'ok') {
       return unknown(admin
-        ? 'أُنشئ إيداع للتحويل غير مربوط بدفعته، وتعذّر حذفه. احذف الإيداع والدفعة في زوهو، ثم احسم التحويل من تبويب «التحقق».'
+        ? 'أُنشئ إيداع للتحويل غير مربوط بدفعته، وتعذّر حذفه. احذف الإيداع والدفعة في زوهو، ثم احسم التحويل من «الإدارة»، ثم «التحقق».'
         : DEP_UNKNOWN, pid);
     }
     return rollback('لم يُربط الإيداع بالدفعة فأُلغي،');
@@ -372,7 +372,7 @@ export async function transferDeleteForDetail(env: Env, user: User, pid: string,
   if (status === STATUS.COLLECTED) {
     blocker = user.role === 'admin' ? 'التحويل محصّل. تراجع عن تحصيله أولاً، ثم احذفه.' : 'التحويل محصّل، فلا يُحذف. أخبر المدير.';
   } else if (await collectUnsettled(env, pid)) {
-    blocker = 'تحصيل هذا التحويل لم تُعرف نتيجته. يحسمه المدير من تبويب «التحقق» أولاً.';
+    blocker = 'تحصيل هذا التحويل لم تُعرف نتيجته. يحسمه المدير من «الإدارة»، ثم «التحقق» أولاً.';
   }
   return { allowed: !blocker, blocker, effect };
 }
@@ -425,7 +425,7 @@ export async function handleTransferUndo(req: Request, env: Env, user: User): Pr
       ? 'هذا التحويل محصّل. تراجع عن تحصيله أولاً من صفحته، ثم احذفه.'
       : 'هذا التحويل محصّل، فلا يُحذف. أخبر المدير.');
   }
-  if (await collectUnsettled(env, pid)) return deny(409, 'تحصيل هذا التحويل لم تُعرف نتيجته. يحسمه المدير من تبويب «التحقق» أولاً.');
+  if (await collectUnsettled(env, pid)) return deny(409, 'تحصيل هذا التحويل لم تُعرف نتيجته. يحسمه المدير من «الإدارة»، ثم «التحقق» أولاً.');
 
   // 2. الإيداع أولاً (الشكل الحالي): زوهو لا يحذف دفعة مودعة. يُفحص كما في التراجع عن إيداع الشيك
   const deps = acc === ACCOUNT_CHEQUES_IN_HAND ? (p.deposit_details || []) : [];

@@ -99,7 +99,7 @@ async function findRow(env: Env, p: VendorPayment): Promise<Row | null> {
 const bindRow = (env: Env, row: Row | null, pid: string) => (row
   ? env.DB.prepare('UPDATE out_cheques SET vendor_payment_id = ? WHERE request_id = ? AND vendor_payment_id IS NULL').bind(pid, row.request_id).run() : null);
 
-const UNSETTLED = 'عملية سابقة على هذا الشيك لم تُعرف نتيجتها. يحسمها المدير في الإدارة من تبويب «التحقق».';
+const UNSETTLED = 'عملية سابقة على هذا الشيك لم تُعرف نتيجتها. يحسمها المدير في «الإدارة»، ثم «التحقق».';
 
 // سبب منع التعديل والحذف معاً، أو null
 function blocker(user: User, p: VendorPayment, row: Row | null): string | null {
@@ -328,7 +328,7 @@ export async function settleOutOp(env: Env, pid: string, outcome: 'done' | 'fail
 }
 
 const noRetry = (user: User, what: string) => (user.role === 'admin'
-  ? `لم يصل رد واضح من زوهو بعد ${what}. لا تعد المحاولة: تحقق من دفعات المورد في زوهو، ثم احسم العملية في الإدارة من تبويب «التحقق».`
+  ? `لم يصل رد واضح من زوهو بعد ${what}. لا تعد المحاولة: تحقق من دفعات المورد في زوهو، ثم احسم العملية في «الإدارة»، ثم «التحقق».`
   : `لم يصل رد واضح بعد ${what}. لا تعد المحاولة: أخبر المدير باسم المورد ورقم الشيك.`);
 
 export async function handleOutEdit(req: Request, env: Env, user: User): Promise<Response> {

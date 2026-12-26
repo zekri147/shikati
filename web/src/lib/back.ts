@@ -9,7 +9,8 @@ export function useBackClose(open: boolean, close: () => void) {
     if (!open) return;
     let popped = false;
     const onPop = () => { popped = true; closeRef.current(); };
-    history.pushState({ overlay: true }, '');
+    // رقم الشاشة (hash.ts) يبقى في خطوة النافذة، لأنها فوق الشاشة نفسها
+    history.pushState({ ...(history.state || {}), overlay: true }, '');
     window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('popstate', onPop);

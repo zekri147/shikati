@@ -223,7 +223,7 @@ export async function handlePush(req: Request, env: Env, user: User, path: strin
     const n = await notifyUsers(env, [user.id], {
       title: 'ميداني',
       body: 'الإشعارات تعمل على هذا الهاتف. ستصلك هنا تنبيهات الشيكات والمراجعة.',
-      url: '/#cheques/alerts',
+      url: '/',
       tag: 'test',
     });
     if (!n) throw new HttpError(502, 'لم يصل الإشعار التجريبي. أوقف الإشعارات ثم فعّلها من جديد.');

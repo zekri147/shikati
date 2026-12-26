@@ -12,7 +12,7 @@ function HelpBar() {
   useEffect(() => { api<Me>('/api/me', { noRedirect: true }).then(setMe).catch(() => setAnon(true)); }, []);
   const links: MenuLink[] = anon ? [{ href: '/login', label: 'الدخول' }] : [
     { href: '/', label: 'التطبيق' },
-    ...(me?.user.role === 'admin' ? [{ href: '/admin', label: 'الإدارة' }] : []),
+    ...(me?.user.role === 'admin' ? [{ href: '/#s/admin', label: 'الإدارة' }] : []),
   ];
   return (
     <PageTop name={me?.user.display_name} links={links} showLogout={!anon} title="طريقة الاستعمال"

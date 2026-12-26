@@ -105,7 +105,7 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
       </Slab>
       <div className="mt-4 flex flex-col gap-3" aria-live="polite">
         {editing ? <OutEditPanel d={d} onSaved={reload} onCancel={() => setEditing(false)} /> : null}
-        {d.unsettled ? <Note tone="alert">بانتظار التحقق: انقطع الرد أثناء عملية على هذا الشيك. {isAdmin ? 'تحقق في زوهو، ثم احسمها في الإدارة من تبويب «التحقق».' : 'أخبر المدير ليتحقق منها.'}</Note> : null}
+        {d.unsettled ? <Note tone="alert">بانتظار التحقق: انقطع الرد أثناء عملية على هذا الشيك. {isAdmin ? 'تحقق في زوهو، ثم احسمها في «الإدارة»، ثم «التحقق».' : 'أخبر المدير ليتحقق منها.'}</Note> : null}
 
         {d.has_image ? (
           <figure className="m-0">

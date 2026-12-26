@@ -5,19 +5,19 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { CLOSE_MS, Modal, ModalActions, Sheet } from '@/components/ui/dialog';
-import { Segmented } from '@/components/ui/segmented';
 import { LIST_BOX } from '@/features/cheques/ui';
-import { load, save } from '@/lib/storage';
 import { afterOverlay } from '@/lib/back';
 import { Amount, Ltr, Num } from '@/components/ltr';
-import { ErrorBox, Footer, FormError, Main, Note, PageTop } from '@/components/shell';
+import { ErrorBox, FormError, ScreenHead } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { NotifyTab } from './admin-notify';
 import { AckTab } from './admin-ack';
-import { BankSection, bankNeeds, type BankData } from './admin-bank';
+import { BankSection } from './admin-bank';
+import type { BankData } from '@/lib/bankneeds';
+import { PLACES } from '@/lib/places';
 
 // دوران فقط منذ 7/11/2026: كل مستخدم غير المدير مندوب، يرى كل الشيكات ويسجّل ويودع
 const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
@@ -93,8 +93,6 @@ function Table({ head, children, empty, cols }: { head: string[]; children: Reac
   );
 }
 
-const TAB_KEY = 'shikati-admin-tab';
-
 // إجراءات المستخدم في اللوحة السفلية: الرمز السري، ورمز المندوب، ثم الإيقاف أو التفعيل في آخرها.
 // لا إيقاف لحسابك أنت: الخادم يرفضه، فلا يظهر.
 function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
@@ -111,7 +109,7 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
         run: async (name) => { await post('name', { display_name: name }); toast('حُفظ الاسم'); await refresh(); } })}>تغيير الاسم الظاهر</Button>
       {/* رمز المندوب: يربط المستخدم بعملائه في زوهو (حقل «Owner») فيرى تحصيلهم */}
       <Button onClick={() => setAsk({ title: 'رمز المندوب لـ ' + u.display_name,
-        text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على العميل في زوهو. يرى المندوب في التحصيل عملاء هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى قسم التحصيل لعملائه. اتركه فارغاً لإزالته.',
+        text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على العميل في زوهو. يرى المندوب في «العملاء» عملاء هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون عملائه. اتركه فارغاً لإزالته.',
         okText: 'حفظ الرمز', field: { label: 'رمز المندوب', value: u.rep_code || '', placeholder: 'AMINE' },
         run: async (code) => { await post('rep', { rep_code: code }); toast('حُفظ رمز المندوب'); await refresh(); } })}>رمز المندوب{u.rep_code ? <> (<Ltr>{u.rep_code}</Ltr>)</> : null}</Button>
       {/* دفعة المورد (25/11/2026، بطلب ZEKRI): التظهير لمورد وشيك الشركة الصادر لمندوب بعينه. المدير له دائماً */}
@@ -134,7 +132,7 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
       {/* حذف أجهزة الإشعارات: مثل البصمة، لهاتف ضاع أو تغيّر. يفعّلها هو من جديد من «إشعارات الهاتف» */}
       {u.push ? (
         <Button onClick={() => setAsk({ title: 'حذف الإشعارات لـ ' + u.display_name, okText: 'احذف الإشعارات', danger: true,
-          text: `ستتوقف الإشعارات على ${u.push === 1 ? 'هاتفه' : 'هواتفه (' + u.push + ')'}، ولن تعود وحدها عند فتح التطبيق. يمكنه تفعيلها من جديد من «القائمة» ثم «إشعارات الهاتف».`,
+          text: `ستتوقف الإشعارات على ${u.push === 1 ? 'هاتفه' : 'هواتفه (' + u.push + ')'}، ولن تعود وحدها عند فتح التطبيق. يمكنه تفعيلها من جديد من «حسابي»، ثم «إشعارات الهاتف».`,
           run: async () => { await post('push'); toast('حُذفت الإشعارات'); await refresh(); } })}>حذف الإشعارات ({u.push})</Button>
       ) : null}
       {self ? null : u.active ? (
@@ -147,15 +145,17 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
   );
 }
 
-export function AdminPage() {
-  const [me, setMe] = useState<Me | null>(null);
+// عمليات قسم «الإدارة» (26/12/2026): كل واحدة بعنوانها ‎#admin/<العملية> داخل التطبيق، وقائمتها في lib/places.ts
+export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
+  const op = PLACES.find((p) => p.id === 'admin')!.ops.find((o) => o.href === hash);
+  const tab = op?.id || '';
+  useEffect(() => { document.title = op?.title || 'الإدارة'; window.scrollTo(0, 0); }, [op?.id]);
   const [users, setUsers] = useState<any[] | null>(null);
   const [deposits, setDeposits] = useState<any[] | null>(null);
   const [stuck, setStuck] = useState<any[] | null>(null);
   const [bank, setBank] = useState<BankData | null>(null);
   const [audit, setAudit] = useState<any[] | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [tab, setTab] = useState(() => load(TAB_KEY) || 'users');
   const [userSheet, setUserSheet] = useState<any | null>(null);
   const [adding, setAdding] = useState(false);
   const [nu, setNu] = useState({ display_name: '', username: '', role: 'rep', rep_code: '', password: '' });
@@ -174,7 +174,7 @@ export function AdminPage() {
       setUsers(u.users); setDeposits(d.deposits); setAudit(a.entries); setStuck(k.items); setBank(b);
     } catch (e) { toast(errText(e), 'err'); }
   }, []);
-  useEffect(() => { api<Me>('/api/me').then(setMe).catch(() => {}); refresh(); }, [refresh]);
+  useEffect(() => { refresh(); }, [refresh]);
   const loadReps = useCallback(async () => {
     try { setReps((await api<{ reps: any[] }>('/api/admin/reps')).reps); setRepsError(''); } catch (e) { setRepsError(errText(e)); }
   }, []);
@@ -213,8 +213,6 @@ export function AdminPage() {
 
   // كل العمليات المنقطعة أو العالقة من كل الأنواع (الإيداع والتسجيل والتظهير وشيك المورد والتحويل)
   // ومعها إشعارات البنك التي لم تُحصَّل آلياً (admin-bank.tsx)
-  const needs = stuck ? stuck.length + bankNeeds(bank) : null;
-  const attention = !!needs;
   const resolve = (k: any, outcome: 'failed' | 'done') => setAsk({
     title: outcome === 'done' ? `${k.label}: ${k.yes}` : `${k.label}: ${k.no} في زوهو`,
     danger: outcome === 'failed',
@@ -231,25 +229,13 @@ export function AdminPage() {
 
   return (
     <>
-      {/* ميداني 2.0: العنوان على اللوح الأسود، ومعه رقمان: المستخدمون النشطون وما ينتظر التحقق */}
-      <PageTop title="الإدارة" name={me?.user.display_name} links={[{ href: '/', label: 'التطبيق' }, { href: '/help', label: 'المساعدة وطريقة الاستعمال' }]}>
-        <dl className="m-0 mt-4 flex gap-8">
-          <div className="flex flex-col"><dt className="text-sm text-on-dark-muted">مستخدمون نشطون</dt>
-            <dd className="num m-0 font-display text-3xl font-semibold">{users ? users.filter((u) => u.active).length : '—'}</dd></div>
-          <div className="flex flex-col"><dt className="text-sm text-on-dark-muted">بانتظار التحقق</dt>
-            <dd className={cn('num m-0 font-display text-3xl font-semibold', attention && 'text-brand')}>{needs ?? '—'}</dd></div>
-        </dl>
-      </PageTop>
-      <Main>
-        {/* تبويبات بدل صفحة طويلة: يفتح المدير ما يريده مباشرة، وتنبيه الإيداعات المعلّقة على تبويبها. ثلاثة في كل صف حتى لا تتجاوز عرض الهاتف */}
-        <Segmented label="أقسام الإدارة" className="grid grid-cols-3" value={tab} onChange={(v) => { setTab(v); save(TAB_KEY, v); }}
-          options={[{ value: 'users', label: 'المستخدمون' }, { value: 'deposits', label: attention ? `⚠ التحقق ${needs}` : 'التحقق' }, { value: 'audit', label: 'السجل' }, { value: 'reconcile', label: 'المطابقة' }, { value: 'notify', label: 'الإشعارات' }, { value: 'ack', label: 'الإقرار' }]} />
-
+      <ScreenHead title={op?.title || 'الإدارة'} up="admin" />
+      <div className="mt-4">
         {tab === 'ack' ? <Section title="إقرار الدين" meta="تقرير لكل دورة" className="border-0 bg-transparent px-0"><AckTab /></Section> : null}
 
         {tab === 'notify' ? <Section title="الإشعارات" meta="لكل المستخدمين" className="border-0 bg-transparent px-0"><NotifyTab /></Section> : null}
 
-        {tab === 'users' ? <Section title="المستخدمون">
+        {tab === 'users' ? <Section title="كل الحسابات">
           {!users ? <p className="text-muted">جارٍ التحميل…</p> : (
             <ul className={LIST_BOX}>
               {users.map((u) => (
@@ -260,7 +246,7 @@ export function AdminPage() {
                       <span className={cn('block font-semibold', !u.active && 'text-muted')}>{u.display_name}</span>
                       <span className="flex flex-wrap items-center gap-x-1 text-sm text-muted">
                         <Ltr>{u.username}</Ltr><span aria-hidden>·</span><span>{u.active ? 'نشط' : 'موقوف'}</span>
-                        {u.rep_code ? <><span aria-hidden>·</span><span>الرمز <Ltr>{u.rep_code}</Ltr></span></> : u.role === 'rep' ? <><span aria-hidden>·</span><span className="text-warning">بلا رمز، فلا يرى التحصيل</span></> : null}
+                        {u.rep_code ? <><span aria-hidden>·</span><span>الرمز <Ltr>{u.rep_code}</Ltr></span></> : u.role === 'rep' ? <><span aria-hidden>·</span><span className="text-warning">بلا رمز، فلا يرى ديوناً</span></> : null}
                       </span>
                     </span>
                     <Badge tone={u.active ? 'neutral' : 'warn'}>{ROLE[u.role] || u.role}</Badge>
@@ -314,7 +300,7 @@ export function AdminPage() {
           ) : null}
         </Section> : null}
 
-        {tab === 'deposits' ? <>
+        {tab === 'verify' ? <>
           <Section title="بانتظار التحقق" meta="كل العمليات المنقطعة">
             <p className="mt-0 text-sm text-muted">عملية انقطع ردّها بعد الإرسال إلى زوهو، أو توقفت في منتصفها. تبقى مقفلة حتى تتحقق منها في زوهو وتحسمها هنا. الحسم في التطبيق وحده، ولا يُكتب شيء في زوهو.</p>
             {!stuck ? <p className="text-muted">جارٍ التحميل…</p> : !stuck.length ? <p className="mb-0 text-muted">لا شيء بانتظار التحقق.</p> : (
@@ -374,10 +360,9 @@ export function AdminPage() {
             ))}
           </Table>
         </Section> : null}
-      </Main>
-      <Footer />
+      </div>
       <Sheet open={!!userSheet} onClose={() => setUserSheet(null)} title={userSheet ? userSheet.display_name : ''} action={<Button onClick={() => setUserSheet(null)}>إغلاق</Button>}>
-        {userSheet ? <UserActions u={userSheet} self={userSheet.username === me?.user.username} setAsk={(a) => { setUserSheet(null); afterOverlay(() => setAsk(a)); }} refresh={refresh} /> : null}
+        {userSheet ? <UserActions u={userSheet} self={userSheet.username === me.user.username} setAsk={(a) => { setUserSheet(null); afterOverlay(() => setAsk(a)); }} refresh={refresh} /> : null}
       </Sheet>
       <Modal open={adding} onClose={() => setAdding(false)} title="إضافة مستخدم">
           <form onSubmit={addUser} noValidate>

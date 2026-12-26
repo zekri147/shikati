@@ -25,7 +25,7 @@ type Form = {
 // المورد والموقع من الشاشة الأم، فيبقيان عند التبديل بين الشيك والتحويل
 export function OutChequeForm({ shell, opts, vendor, setVendor, location, setLocation, onDone }: {
   shell: Shell; opts: Options; vendor: Party | null; setVendor: (p: Party | null) => void;
-  location: string; setLocation: (v: string) => void; onDone: () => void;
+  location: string; setLocation: (v: string) => void; onDone: (pid: string) => void;
 }) {
   const banks = opts.out_banks || [];
   const [suggest, setSuggest] = useState<Suggest | null>(null);
@@ -106,7 +106,7 @@ export function OutChequeForm({ shell, opts, vendor, setVendor, location, setLoc
           if (cut) locked.current = true;
           if (res) {
             toast(res.warning || `سُجّل شيك ${form.cheque_number} للمورد ${form.vendor.name}`, res.warning ? 'warn' : 'ok');
-            setTimeout(onDone, 0);
+            setTimeout(() => onDone(res.vendor_payment_id), 0);
           }
         }} />
       ) : null}
