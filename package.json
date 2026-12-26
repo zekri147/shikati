@@ -10,9 +10,11 @@
     "db:migrate:local": "wrangler d1 migrations apply shikati --local",
     "db:migrate:remote": "wrangler d1 migrations apply shikati --remote",
     "create-user": "node scripts/create-user.mjs",
-    "deploy:ci": "vite build && wrangler d1 migrations apply shikati --remote && wrangler deploy",
+    "deploy:trial": "node scripts/ci-guard.mjs midani-trial trial && vite build --mode trial && wrangler d1 migrations apply midani-trial --remote -c wrangler.trial.toml && wrangler deploy -c wrangler.trial.toml",
+    "deploy:ci": "node scripts/ci-guard.mjs shikati main && vite build && wrangler d1 migrations apply shikati --remote && wrangler deploy",
     "mock": "node scripts/dev/mock-zoho.mjs",
-    "build": "vite build"
+    "build": "vite build",
+    "build:trial": "vite build --mode trial"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261023.1",

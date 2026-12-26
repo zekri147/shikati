@@ -1,3 +1,5 @@
+import { TRIAL_TEXT } from './trial';
+
 export class HttpError extends Error {
   constructor(public status: number, public publicMessage: string) {
     super(publicMessage);
@@ -18,6 +20,8 @@ export function json(data: unknown, status = 200, extra: Record<string, string> 
 }
 
 export function errorResponse(e: unknown): Response {
+  // نسخة التجربة: النص وحده، دون «زوهو رفض …»
+  if (e instanceof HttpError && e.publicMessage.includes(TRIAL_TEXT)) return json({ error: TRIAL_TEXT }, 409);
   if (e instanceof HttpError) return json({ error: e.publicMessage }, e.status);
   // التفاصيل تُكتب في سجل الخادم فقط، ولا تُعرض للمستخدم
   console.error('unhandled', e instanceof Error ? e.stack : e);

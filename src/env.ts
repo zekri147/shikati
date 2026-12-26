@@ -26,6 +26,8 @@ export interface Env {
   PUSH_ALLOW_LOCAL?: string;
   // رمز سكربت غوغل الذي يرسل إشعارات بنك AGB بالبريد (relay/agb-bank-mail.gs). سر يُضاف بـ wrangler secret put
   BANK_MAIL_KEY?: string;
+  // "1" في نسخة التجربة وحدها (wrangler.trial.toml): لا كتابة في زوهو ولا إشعارات ولا مهمة مجدولة (src/trial.ts)
+  TRIAL?: string;
 }
 
 // دوران فقط منذ 7/11/2026 (بطلب ZEKRI): كل مستخدم غير المدير مندوب (rep). يرى كل الشيكات ويسجّل ويودع،

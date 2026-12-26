@@ -1,5 +1,6 @@
 import type { Env } from './env';
 import { HttpError, nowSec } from './http';
+import { isTrial, trialRefusal } from './trial';
 
 // طلبات زوهو بوكس. طلبات الكتابة لا تُستعمل إلا من وحدتي الإيداع والتسجيل (modules/deposit.ts وmodules/register.ts).
 
@@ -148,6 +149,7 @@ export async function zohoRequest<T>(
   path: string,
   opts: { params?: Record<string, string | number>; body?: unknown; timeoutMs?: number } = {},
 ): Promise<{ status: number; data: (ZohoResult & T) | null }> {
+  if (method !== 'GET' && isTrial(env)) return trialRefusal() as { status: number; data: ZohoResult & T };
   const url = new URL(env.ZOHO_API_BASE + path);
   url.searchParams.set('organization_id', env.ZOHO_ORG_ID);
   for (const [k, v] of Object.entries(opts.params || {})) url.searchParams.set(k, String(v));
@@ -227,6 +229,7 @@ export async function zohoUpload(
   field: string,
   file: { name: string; type: string; bytes: Uint8Array },
 ): Promise<{ status: number; data: ZohoResult | null }> {
+  if (isTrial(env)) return trialRefusal();
   const url = new URL(env.ZOHO_API_BASE + path);
   url.searchParams.set('organization_id', env.ZOHO_ORG_ID);
   for (let attempt = 0; attempt < 2; attempt++) {
