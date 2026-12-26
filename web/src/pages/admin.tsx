@@ -28,7 +28,7 @@ const ACTION: Record<string, string> = {
   'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
   deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
   outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر',
-  vendor_transfer: 'تحويل لمورد', 'undo.vendor_transfer': 'حذف تحويل لمورد',
+  vendor_transfer: 'تحويل لمورد', 'undo.vendor_transfer': 'حذف تحويل لمورد', cash_receipt: 'قبض نقدي', 'undo.cash_receipt': 'حذف قبض نقدي',
   collect: 'تحصيل يدوي', 'collect.bank': 'تحصيل من إشعار البنك', 'bank.ingest': 'استقبال إشعارات البنك', 'bank.recheck': 'إعادة فحص إشعار البنك', 'bank.close': 'إغلاق إشعار البنك',
   'coll.ack.undo': 'تراجع عن إقرار دين', 'coll.dispute': 'اعتراض على دين', 'coll.dispute.comment': 'تعليق اعتراض في زوهو', 'coll.dispute.resolve': 'حسم تعليق اعتراض', 'coll.dispute.close': 'إغلاق اعتراض',
   'push.subscribe': 'تفعيل الإشعارات', 'push.unsubscribe': 'إيقاف الإشعارات', 'push.clear': 'حذف الإشعارات', 'notify.settings': 'إعدادات الإشعارات', 'notify.send': 'إشعار يدوي',
@@ -111,7 +111,7 @@ const SECTION_TEXT: Record<SectionId, { title: string; desc: string; off: string
   transfers: { title: 'التحويلات', desc: 'تحويلات العملاء البنكية', off: 'لن يرى تحويلات العملاء ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
   customers: { title: 'العملاء', desc: 'ديون عملائه وفواتيرهم', off: 'لن يرى ديون عملائه. تبقى ظاهرة لك.' },
   vendors: { title: 'الموردون', desc: 'دفعات المورد والتظهير', off: 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.' },
-  box: { title: 'الصندوق', desc: 'رصيد صندوقه وحركاته', off: 'لن يرى رصيد صندوقه ولا حركاته. ويبقى ربطه بصندوقه محفوظاً.' },
+  box: { title: 'الصندوق', desc: 'رصيد صندوقه وحركاته، وقبض النقد من العملاء', off: 'لن يرى رصيد صندوقه ولا حركاته، ولن يسجّل قبضاً نقدياً. ويبقى ربطه بصندوقه محفوظاً.' },
 };
 function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);

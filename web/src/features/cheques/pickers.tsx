@@ -13,8 +13,10 @@ export type Suggest = { name: string; list: Party[] };
 
 // بحث واختيار جهة اتصال: عميل أو مورد. البحث في الخادم يستبعد النوع الآخر.
 // underline: حقل بخط سفلي كالمبلغ والرقم، في نماذج التسجيل الثلاثة (6/12/2026)
-export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underline }: {
+export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underline, searchPath }: {
   kind: 'customer' | 'vendor'; value: Party | null; onChange: (p: Party | null) => void; autoFocus?: boolean; suggest?: Suggest | null; underline?: boolean;
+  // بحث قسم آخر بإذنه: «الصندوق» يبحث في عملائه من عنوانه
+  searchPath?: string;
 }) {
   const isVendor = kind === 'vendor';
   const errId = useId();
@@ -29,7 +31,7 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
     if (q.trim().length < 2) { setList(null); setError(''); return; }
     const t = setTimeout(async () => {
       try {
-        const data = await api(`/api/m/cheques/register/${isVendor ? 'vendors' : 'customers'}?q=` + encodeURIComponent(q.trim()));
+        const data = await api((searchPath || `/api/m/cheques/register/${isVendor ? 'vendors' : 'customers'}`) + '?q=' + encodeURIComponent(q.trim()));
         if (my !== seq.current) return;
         setList(isVendor ? data.vendors : data.customers);
         setError('');
@@ -38,7 +40,7 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
       }
     }, 300);
     return () => clearTimeout(t);
-  }, [q, isVendor]);
+  }, [q, isVendor, searchPath]);
 
   // نص البحث يُمسح عند الاختيار، وإلا ظهر الاسم القديم في الحقل حين يُفرَّغ النموذج بعد التسجيل
   const pick = (c: Party) => { onChange(c); setQ(''); setList(null); };
