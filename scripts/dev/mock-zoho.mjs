@@ -25,6 +25,7 @@
 //   التراجع: DELETE للإيداع ودفعة المورد ودفعة العميل، و GET /vendorpayments?amount=
 //   GET /__revert/<id>     حذف الإيداع وإرجاع الحالة «في الحوزة» (كأن المدير ألغاه في زوهو)
 //
+// القبض النقدي (payment_mode: Cash) حسب المبلغ: 7777 زوهو يرفض، و4444 يُنشأ ثم ينقطع الرد، و6666 ينقطع الرد عند حذفه.
 // تسجيل شيك جديد (POST /customerpayments) حسب آخر رقم في رقم الشيك:
 //   4 ينقطع الرد بعد الإرسال    7 زوهو يرفض التسجيل    غير ذلك: نجاح
 // والتحويل البنكي (payment_mode «Bank Transfer») حسب آخر حرف في المرجع:
@@ -223,16 +224,24 @@ const BOX_PATTERN = [
   ['transfer_fund', 'credit', 660500, '', '530-01', 'COFFER ALGER', 'JARD CAISSE 2026'], ['vendorpayment_refund', 'debit', 740000.01, 'BADR', '', ''],
   ['expense', 'credit', 2800, '', '624-01', 'Delivery Companies Fees', '', 'توصيل طلبية إلى سطيف'], ['fancy_type', 'debit', 1000, '', '', '', ''],
 ];
+// القبض النقدي المسجّل من التطبيق: يزيد رصيد الصندوق، وحركته فوق النمط
+const cashIn = (id) => Object.values(payments).filter((p) => p.payment_mode === 'Cash' && p.account_id === id).reverse();
+const boxBalance = (b) => Math.round((b[4] + cashIn(b[0]).reduce((t, p) => t + p.amount, 0)) * 100) / 100;
 function boxMoves(id) {
   const box = BOXES.find((b) => b[0] === id);
   const n = { '7418406000000000361': 260, '7418406000000260478': 6, '7418406000000260460': 3 }[id] || 0;
-  let left = box ? box[4] : 0;
-  return Array.from({ length: n }, (_, i) => {
+  let left = box ? boxBalance(box) : 0;
+  const cash = cashIn(id).map((p) => {
+    const running_balance = Math.round(left * 100) / 100;
+    left -= p.amount;
+    return { transaction_id: p.payment_id, date: p.date, amount: p.amount, transaction_type: 'customer_payment', transaction_type_formatted: 'Customer Payment', debit_or_credit: 'debit', payee: p.customer_name, reference_number: '', description: p.description, running_balance };
+  });
+  return cash.concat(Array.from({ length: n }, (_, i) => {
     const [transaction_type, debit_or_credit, amount, payee, offset_account_code, offset_account_name, reference_number = '', description = ''] = BOX_PATTERN[(id.endsWith('478') ? i + 5 : i) % BOX_PATTERN.length];
     const running_balance = Math.round(left * 100) / 100;
     left -= debit_or_credit === 'debit' ? amount : -amount;
     return { transaction_id: `9${id.slice(-6)}${String(i).padStart(4, '0')}`, date: day(-Math.floor(i / 4)), amount, transaction_type, transaction_type_formatted: 'Other', debit_or_credit, payee, offset_account_code, offset_account_name, reference_number, description, running_balance };
-  });
+  }));
 }
 
 const log = [];
@@ -377,7 +386,7 @@ http.createServer((req, res) => {
       if (!c) return send({ code: 1002, message: 'Contact does not exist.' }, 404);
       const n = Number(m[1].slice(-2));
       const owner = c.cf_owner ?? (n <= 2 ? 'AMINE' : n <= 4 ? 'ZAKARIA' : '');
-      return send({ code: 0, contact: { ...c, currency_code: c.currency_code || 'DZD', cf_owner: owner, custom_field_hash: { cf_owner: owner } } });
+      return send({ code: 0, contact: { outstanding_receivable_amount: 750000, ...c, currency_code: c.currency_code || 'DZD', cf_owner: owner, custom_field_hash: { cf_owner: owner } } });
     }
     if (path === '/books/v3/contacts' && req.method === 'GET' && !url.searchParams.get('search_text')) {
       const page = Number(url.searchParams.get('page') || 1);
@@ -398,7 +407,7 @@ http.createServer((req, res) => {
     // قسم «الصندوق»: كل الحسابات النقدية والبنكية، وحركات صندوق صفحة صفحة (الأحدث أولاً)
     if (path === '/books/v3/bankaccounts' && req.method === 'GET') {
       log.push('BOXES');
-      return send({ code: 0, bankaccounts: BOXES.map(([account_id, account_name, account_code, account_type, balance]) => ({ account_id, account_name, account_code, account_type, balance })) });
+      return send({ code: 0, bankaccounts: BOXES.map((b) => ({ account_id: b[0], account_name: b[1], account_code: b[2], account_type: b[3], balance: boxBalance(b) })) });
     }
     if (path === '/books/v3/banktransactions' && req.method === 'GET') {
       const id = url.searchParams.get('account_id');
@@ -424,7 +433,7 @@ http.createServer((req, res) => {
     if (path === '/books/v3/vendorpayments' && req.method === 'GET') {
       const amt = Number(url.searchParams.get('amount'));
       const ven = url.searchParams.get('vendor_id');
-      const mode = { 'PaymentMode.Check': 'Check', 'PaymentMode.BankTransfer': 'Bank Transfer' }[url.searchParams.get('filter_by')];
+      const mode = { 'PaymentMode.Cash': 'Cash', 'PaymentMode.Check': 'Check', 'PaymentMode.BankTransfer': 'Bank Transfer' }[url.searchParams.get('filter_by')];
       const list = Object.values(vendorPayments).filter((v) => (!amt || Number(v.amount) === amt) && (!ven || v.vendor_id === ven) && (!mode || (v.payment_mode || 'Check') === mode))
         .map((v) => ({ ...v, location_name: v.location_name || 'ALGER', date: v.date || day(0) }));
       return send({ code: 0, vendorpayments: list, page_context: { has_more_page: false } });
@@ -467,8 +476,11 @@ http.createServer((req, res) => {
     }
     if (path === '/books/v3/customerpayments' && req.method === 'POST') {
       const j = JSON.parse(body);
-      const cf = Object.fromEntries(j.custom_fields.map((f) => [f.api_name, f.value]));
+      const cf = Object.fromEntries((j.custom_fields || []).map((f) => [f.api_name, f.value]));
       log.push(`CREATE ${body}`);
+      const cash = j.payment_mode === 'Cash';
+      if (cash && j.amount === 7777) return send({ code: 9, message: 'Cash payment rejected (mock)' }, 400);
+      if (cash) cf.cf_n_cheque = '0000000';
       const chq = String(cf.cf_n_cheque || '');
       // التحويل البنكي: حسب آخر حرف في المرجع، 4 ينقطع الرد بعد الإرسال، و7 زوهو يرفض
       const transfer = j.payment_mode === 'Bank Transfer';
@@ -494,7 +506,7 @@ http.createServer((req, res) => {
         deposit_details: [], has_attachment: false, documents: [], last_modified_time: new Date().toISOString(),
         custom_field_hash: { ...cf, cf_023de7: '✔ كاملة', cf_a1dfce: `CHQ-${chq}`, cf_a1dfce_unformatted: `74184000008${String(newSeq).padStart(5, '0')}` },
       };
-      if (transfer ? ref.endsWith('4') : chq.endsWith('4')) { req.socket.destroy(); return; }
+      if (cash ? j.amount === 4444 : transfer ? ref.endsWith('4') : chq.endsWith('4')) { req.socket.destroy(); return; }
       return send({ code: 0, payment: { payment_id: id } });
     }
     if ((m = path.match(/^\/books\/v3\/customerpayments\/(\d+)\/attachment$/)) && req.method === 'POST') {
@@ -518,7 +530,7 @@ http.createServer((req, res) => {
     if (path === '/books/v3/customerpayments' && req.method === 'GET') {
       const cust = url.searchParams.get('customer_id');
       // طريقة الدفع كما في زوهو: الشيكات وحدها، أو التحويلات وحدها
-      const mode = { 'PaymentMode.Check': 'Check', 'PaymentMode.BankTransfer': 'Bank Transfer' }[url.searchParams.get('filter_by')];
+      const mode = { 'PaymentMode.Cash': 'Cash', 'PaymentMode.Check': 'Check', 'PaymentMode.BankTransfer': 'Bank Transfer' }[url.searchParams.get('filter_by')];
       const list = Object.values(payments).filter((p) => (!cust || p.customer_id === cust) && (!mode || (p.payment_mode || 'Check') === mode))
         .map((p) => ({ ...p, ...p.custom_field_hash }));
       return send({ code: 0, customerpayments: list, page_context: { has_more_page: false } });
@@ -538,6 +550,7 @@ http.createServer((req, res) => {
         log.push(`DELETE PAYMENT ${m[1]}`);
         if (p.deposit_details.length) return send({ code: 9, message: 'The payment has been deposited. Delete the deposit first.' }, 400);
         if (p.payment_mode === 'Bank Transfer' && p.reference_number.endsWith('3')) return send({ code: 9, message: 'refus (تجربة)' }, 400);
+        if (p.payment_mode === 'Cash' && p.amount === 6666) { delete payments[m[1]]; req.socket.destroy(); return; }
         delete payments[m[1]];
         return send({ code: 0, message: 'The payment has been deleted.' });
       }

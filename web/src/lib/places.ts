@@ -2,7 +2,7 @@
 // كل قسم أو عملية جديدة تُضاف هنا وحده، فتظهر في الرئيسية وفي شاشة قسمها، وتأخذ شاشتها زر الرجوع إليه.
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
-import { ArrowDownToLine, ArrowLeftRight, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, Landmark, List, LogOut, PenLine,
+import { ArrowDownToLine, ArrowLeftRight, Banknote, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, Landmark, List, LogOut, PenLine,
   ReceiptText, Scale, Send, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
@@ -47,10 +47,13 @@ export const PLACES: Place[] = [
     { id: 'transfer', title: 'تحويل لمورد', sub: 'من حساب البنك إلى المورد', Icon: ArrowLeftRight, href: '#cheques/out/transfer' },
     { id: 'paid', title: 'ما دُفع لهم', sub: 'الشيكات والتحويلات والشيكات المظهّرة', Icon: List, href: '#cheques/out' },
   ] },
-  // قراءة فقط. القبض والمصروف وتسليم النقد عمليات لاحقة، تُضاف هنا حين تُبنى
+  // المصروف وتسليم النقد عمليتان لاحقتان، تُضافان هنا حين تُبنيان
   { id: 'box', title: 'الصندوق', Icon: Wallet, show: (me) => can(me, 'box'), ops: [
+    { id: 'in', title: 'قبض نقدي', sub: 'نقد استلمته من عميل، يدخل صندوقك', Icon: Banknote, href: '#box/in', show: (me) => !isAdmin(me) },
     { id: 'mine', title: 'حركات صندوقي', sub: 'الرصيد، وما دخل وما خرج', Icon: List, href: '#box', show: (me) => !isAdmin(me) },
     { id: 'boxes', title: 'كل الصناديق', sub: 'رصيد كل صندوق وخزنة، وحركاته', Icon: List, href: '#box', show: isAdmin },
+    { id: 'received', title: 'ما قبضته', sub: 'ما سجّلته من هنا، وحذف الخطأ في يومه', Icon: ReceiptText, href: '#box/received', show: (me) => !isAdmin(me) },
+    { id: 'received', title: 'المقبوضات النقدية', sub: 'ما سجّله الموظفون من التطبيق', Icon: ReceiptText, href: '#box/received', show: isAdmin },
   ] },
   { id: 'admin', title: 'الإدارة', Icon: ShieldCheck, show: isAdmin, ops: [
     { id: 'users', title: 'المستخدمون', sub: 'الحسابات والأدوار والأذونات', Icon: Users, href: '#admin/users' },

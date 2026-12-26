@@ -13,7 +13,7 @@ import { settleOutOp } from './outedit';
 const STALE_PENDING_SEC = 300;
 const STALE = `-${STALE_PENDING_SEC} seconds`;
 
-type Kind = 'deposit' | 'collect' | 'register' | 'endorse' | 'outcheque' | 'transfer' | 'vendor_transfer' | 'out_op';
+type Kind = 'deposit' | 'collect' | 'register' | 'endorse' | 'outcheque' | 'transfer' | 'vendor_transfer' | 'cash_receipt' | 'out_op';
 
 interface KindDef {
   table: string;
@@ -66,6 +66,11 @@ const KINDS: Record<Kind, KindDef> = {
     table: 'vendor_transfers', key: 'request_id', label: 'تحويل لمورد', canDone: true,
     check: 'ابحث في دفعات المورد في زوهو عن التحويل بالمبلغ والتاريخ والمرجع: هل أُنشئت الدفعة؟',
     select: "request_id AS key, display_name, vendor AS party, reference AS ref, amount, message, state, started_at, payment_id",
+  },
+  cash_receipt: {
+    table: 'cash_receipts', key: 'request_id', label: 'قبض نقدي', canDone: true,
+    check: 'ابحث في دفعات العميل في زوهو عن دفعة نقدية بهذا المبلغ وهذا اليوم في صندوق الموظف: هل أُنشئت؟',
+    select: "request_id AS key, display_name, customer AS party, NULL AS ref, amount, message, state, started_at, payment_id",
   },
   // تعديل شيك الشركة الصادر أو حذفه: العنوان وما يُتحقق منه حسب العملية
   out_op: {

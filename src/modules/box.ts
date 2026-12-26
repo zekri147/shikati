@@ -4,10 +4,11 @@ import { requireSection } from '../sections';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
 import { todayAlgiers } from './constants';
 import type { AppModule } from './types';
+import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, searchReceiptCustomers } from './cashreceipt';
 
-// قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة فقط من زوهو.
+// قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
 // الموظف يرى صندوقه وحده، وهو ما ربطه به المدير (users.box_account). الخزنتان وصندوق الورشة للمدير وحده.
-// لا كتابة هنا: القبض والمصروف والتسليم خطط لاحقة، كل واحدة بموافقة ZEKRI.
+// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، والمصروف والتسليم خطط لاحقة، كل واحدة بموافقة ZEKRI.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
 const BOX_CODE = /^53[01]-/;
@@ -57,6 +58,25 @@ export const listBoxes = (env: Env, refresh = false) => cached<Box[]>(env, LIST_
     .map((a) => ({ id: a.account_id, code: a.account_code!, name: a.account_name, balance: Number(a.balance) || 0 }));
 });
 
+// بعد كل قبض أو حذف: الأرصدة وحركات الصندوق تُقرأ من جديد
+export const dropBox = (env: Env, id: string) =>
+  env.DB.prepare('DELETE FROM cache WHERE key = ? OR key LIKE ?').bind(LIST_KEY, `box_moves:${id}:%`).run();
+
+// الحساب المربوط بالمستخدم. من ربط المدير وحده، لا من الطلب أبداً
+async function linkedBox(env: Env, user: User): Promise<string> {
+  const row = await env.DB.prepare('SELECT box_account FROM users WHERE id = ?').bind(user.id).first<{ box_account: string | null }>();
+  return row?.box_account || '';
+}
+
+// صندوق المستخدم للكتابة فيه
+export async function boxOf(env: Env, user: User): Promise<Box> {
+  const id = await linkedBox(env, user);
+  if (!id) throw new HttpError(409, 'لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».');
+  const box = (await listBoxes(env)).data.find((b) => b.id === id);
+  if (!box || !isStaffBox(box)) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
+  return box;
+}
+
 // أسماء أنواع المصاريف بالعربية، برمز الحساب. ما ليس هنا يظهر باسمه في زوهو
 const KINDS: Record<string, string> = {
   '604-01': 'عمالة خارجية', '607': 'مشتريات متفرقة', '607-01': 'لوازم المكتب', '607-02': 'لوازم المخزن', '607-03': 'معدات صغيرة', '607-04': 'لوازم سكن العمال',
@@ -104,11 +124,11 @@ function toMove(t: Txn, boxes: Map<string, string>): Move {
 }
 
 // الموظف المربوط بكل صندوق
-async function holders(env: Env): Promise<Map<string, string>> {
+export async function holders(env: Env): Promise<Map<string, string>> {
   const { results } = await env.DB.prepare('SELECT box_account, display_name FROM users WHERE box_account IS NOT NULL').all<{ box_account: string; display_name: string }>();
   return new Map(results.map((r) => [r.box_account, r.display_name]));
 }
-const titleOf = (b: Box, who: Map<string, string>) => NAMES[b.id] || (who.has(b.id) ? `صندوق ${who.get(b.id)}` : b.name);
+export const titleOf = (b: Box, who: Map<string, string>) => NAMES[b.id] || (who.has(b.id) ? `صندوق ${who.get(b.id)}` : b.name);
 
 async function handleList(env: Env, refresh: boolean): Promise<Response> {
   const [s, who] = await Promise.all([listBoxes(env, refresh), holders(env)]);
@@ -129,8 +149,7 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   let id = asked;
   if (user.role !== 'admin') {
     // الحساب من ربط المدير وحده، لا من الطلب: طلب صندوق آخر يُرفض
-    const row = await env.DB.prepare('SELECT box_account FROM users WHERE id = ?').bind(user.id).first<{ box_account: string | null }>();
-    id = row?.box_account || '';
+    id = await linkedBox(env, user);
     if (asked && asked !== id) throw new HttpError(403, 'هذا الصندوق ليس لك.');
     if (!id) return json({ linked: false });
   }
@@ -166,6 +185,12 @@ export const boxModule: AppModule = {
       if (user.role !== 'admin') throw new HttpError(403, 'كل الصناديق للمدير وحده.');
       return handleList(env, new URL(req.url).searchParams.get('refresh') === '1');
     }
+    // القبض النقدي من عميل، والتراجع عنه (cashreceipt.ts)
+    if (req.method === 'GET' && subpath === '/receipt/customers') return searchReceiptCustomers(env, new URL(req.url).searchParams.get('q') || '');
+    if (req.method === 'POST' && subpath === '/receipt/preview') return handleReceiptPreview(req, env, user);
+    if (req.method === 'POST' && subpath === '/receipt') return handleReceipt(req, env, user);
+    if (req.method === 'GET' && subpath === '/receipts') return listReceipts(env, user);
+    if (req.method === 'POST' && subpath === '/receipts/undo') return handleReceiptUndo(req, env, user);
     throw new HttpError(404, 'غير موجود.');
   },
 };
