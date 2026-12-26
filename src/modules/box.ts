@@ -4,11 +4,12 @@ import { requireSection } from '../sections';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
 import { todayAlgiers } from './constants';
 import type { AppModule } from './types';
+import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, listHandovers } from './cashhandover';
 import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, searchReceiptCustomers } from './cashreceipt';
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
 // الموظف يرى صندوقه وحده، وهو ما ربطه به المدير (users.box_account). الخزنتان وصندوق الورشة للمدير وحده.
-// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، والمصروف والتسليم خطط لاحقة، كل واحدة بموافقة ZEKRI.
+// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف خطة لاحقة بموافقة ZEKRI.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
 const BOX_CODE = /^53[01]-/;
@@ -63,7 +64,7 @@ export const dropBox = (env: Env, id: string) =>
   env.DB.prepare('DELETE FROM cache WHERE key = ? OR key LIKE ?').bind(LIST_KEY, `box_moves:${id}:%`).run();
 
 // الحساب المربوط بالمستخدم. من ربط المدير وحده، لا من الطلب أبداً
-async function linkedBox(env: Env, user: User): Promise<string> {
+export async function linkedBox(env: Env, user: User): Promise<string> {
   const row = await env.DB.prepare('SELECT box_account FROM users WHERE id = ?').bind(user.id).first<{ box_account: string | null }>();
   return row?.box_account || '';
 }
@@ -191,6 +192,14 @@ export const boxModule: AppModule = {
     if (req.method === 'POST' && subpath === '/receipt') return handleReceipt(req, env, user);
     if (req.method === 'GET' && subpath === '/receipts') return listReceipts(env, user);
     if (req.method === 'POST' && subpath === '/receipts/undo') return handleReceiptUndo(req, env, user);
+    // تسليم النقد بين الصناديق: التسليم، ثم التأكيد أو الرفض أو الإلغاء، والحذف للمدير (cashhandover.ts)
+    if (req.method === 'GET' && subpath === '/handover/boxes') return handoverBoxes(env, user);
+    if (req.method === 'POST' && subpath === '/handover/preview') return handleHandoverPreview(req, env, user);
+    if (req.method === 'POST' && subpath === '/handover') return handleHandover(req, env, user);
+    if (req.method === 'GET' && subpath === '/handovers') return listHandovers(env, user);
+    if (req.method === 'GET' && subpath === '/handovers/count') return countHandovers(env, user);
+    if (req.method === 'POST' && subpath === '/handovers/act') return handleHandoverAct(req, env, user);
+    if (req.method === 'POST' && subpath === '/handovers/undo') return handleHandoverUndo(req, env, user);
     throw new HttpError(404, 'غير موجود.');
   },
 };

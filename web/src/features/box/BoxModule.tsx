@@ -1,4 +1,4 @@
-// قسم «الصندوق» (26/12/2026، بموافقة ZEKRI). القبض النقدي وقائمته في receipt.tsx، وهنا القراءة: الموظف يفتح حركات صندوقه مباشرة،
+// قسم «الصندوق» (26/12/2026، بموافقة ZEKRI). القبض النقدي وقائمته في receipt.tsx، وتسليم النقد في handover.tsx، وهنا القراءة: الموظف يفتح حركات صندوقه مباشرة،
 // والمدير يفتح قائمة كل الصناديق والخزنتين (‎#box)، ثم حركات أي منها (‎#box/c/<معرّف>).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ChevronLeft, TriangleAlert } from 'lucide-react';
@@ -12,6 +12,7 @@ import { api, ApiError, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
 import { countNoun, fmtAmount, isoAddDays, longDate, round2, todayIso } from '@/lib/format';
 import { goTo, savedScroll } from '@/lib/hash';
+import { HandoverForm, HandoverList } from './handover';
 import { ReceiptForm, ReceiptList } from './receipt';
 
 type Box = { id: string; title: string; zoho: string; balance: number; linked: boolean };
@@ -58,6 +59,8 @@ export function useBoxData<T extends object>(key: string, path: string) {
 
 export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   const id = hash.match(/^#box\/c\/(\d{10,25})$/)?.[1] || '';
+  if (hash === '#box/give') return <HandoverForm me={me} />;
+  if (hash === '#box/handovers') return <HandoverList me={me} />;
   if (hash === '#box/received') return <ReceiptList me={me} />;
   // المدير لا يقبض من هنا: يفتح له العنوان قائمة الصناديق
   if (hash === '#box/in' && me.user.role !== 'admin') return <ReceiptForm />;

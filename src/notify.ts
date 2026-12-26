@@ -7,11 +7,14 @@ import { lockStates } from './modules/deposit';
 import { normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
+import { confirmers } from './modules/cashhandover';
+import { isTrial } from './trial';
 import { can, sectionsSql } from './sections';
 
 // ما يُرسل من إشعارات (8/11/2026، بطلب ZEKRI). النص يذكر اسم العميل والمبلغ (اختيار ZEKRI).
 // - فوراً، من الخادم عند العملية: شيك سُلّم إليك (وحين يؤكد المستلم أو يرفض، يصل من سلّمه). التسليم لعدة شيكات بإشعار واحد.
 //   هذه الثلاثة برنّة (chime): بصوت الهاتف، أو برنّة داخل التطبيق إن كان مفتوحاً أمامه (24/11/2026، بطلب ZEKRI).
+//   والنقد مثلها (26/12/2026): تسليم إليك، ثم تأكيده أو رفضه أو إلغاؤه لمن سلّم، وما ينقله المدير من خزنة أو إليها لصاحب الصندوق.
 // - صباحاً مع التأخر: تذكير المستلم بما سُلّم إليه ولم يؤكد استلامه، مرة في اليوم.
 // - كل ساعة من 7:00 إلى 20:00 بتوقيت الجزائر (المهمة المجدولة في wrangler.toml):
 //   · شيك صار «مرفوضاً»: للمدير، ولمندوب العميل (cf_owner)، ولمن سجّله، ولمن كان في عهدته.
@@ -97,6 +100,53 @@ export async function notifyCustody(env: Env, actor: User, action: string, items
     }
   } catch (e) {
     console.error('notify custody', e instanceof Error ? e.message : e);
+  }
+}
+
+// ——— فوراً: تسليم النقد بين الصناديق (26/12/2026) ———
+
+type CashRow = { amount: number; from_name: string; to_name: string; display_name: string | null };
+const CASH_URL = '/#box/handovers';
+
+export async function notifyCash(env: Env, actor: User, kind: 'give' | 'accept' | 'refuse' | 'cancel' | 'direct', r: CashRow, to: (number | undefined)[]): Promise<void> {
+  try {
+    const ids = to.filter((x): x is number => !!x && x !== actor.id);
+    if (!ids.length || isTrial(env) || !(await getNotifySettings(env)).handover) return;
+    const m = money(r.amount);
+    const text: Record<typeof kind, [string, string]> = {
+      give: ['نقد سُلّم إليك', `سلّمك ${r.display_name} ${m}. عُدّ المبلغ، ثم أكّد الاستلام في التطبيق.`],
+      accept: ['أُكّد استلام النقد', `أكّد ${actor.display_name} استلام ${m}، فخرج المبلغ من صندوقك.`],
+      refuse: ['رُفض استلام النقد', `رفض ${actor.display_name} استلام ${m}، فبقي المبلغ في صندوقك.`],
+      cancel: ['أُلغي تسليم النقد', `ألغى ${actor.display_name} تسليم ${m}، فبقي المبلغ في صندوقك.`],
+      direct: ['نقد سجّله المدير', `نقل ${actor.display_name} ${m} من ${r.from_name} إلى ${r.to_name}.`],
+    };
+    await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: CASH_URL, tag: kind === 'give' ? 'cash-in' : 'cash-out', chime: true });
+  } catch (e) {
+    console.error('notify cash', e instanceof Error ? e.message : e);
+  }
+}
+
+// كل صباح: نقد سُلّم ولم يُؤكَّد استلامه. لصاحب الصندوق، وللمدير إن لم يكن للصندوق موظف في التطبيق
+async function notifyCashPending(env: Env, users: UserRow[], today: string): Promise<void> {
+  const [{ results }, who] = await Promise.all([
+    env.DB.prepare("SELECT to_box, amount FROM cash_handovers WHERE state = 'waiting' AND created_at <= datetime('now', '-1 hour')").all<{ to_box: string; amount: number }>(),
+    confirmers(env),
+  ]);
+  const sums = new Map<number, { n: number; amount: number }>();
+  for (const r of results) {
+    const c = who.get(r.to_box);
+    for (const uid of c ? [c.id] : users.filter((u) => u.role === 'admin').map((u) => u.id)) {
+      const s = sums.get(uid) || { n: 0, amount: 0 };
+      sums.set(uid, { n: s.n + 1, amount: s.amount + r.amount });
+    }
+  }
+  for (const [uid, s] of sums) {
+    if (!(await claim(env, `cash:${today}:${uid}`))) continue;
+    await notifyUsers(env, [uid], {
+      title: 'نقد ينتظر تأكيدك',
+      body: `${s.n === 1 ? 'سُلّم إليك' : `${count(s.n, '', 'تسليمان', 'تسليمات', 'تسليماً')} مجموعها`} ${money(s.amount)} ولم تؤكد الاستلام. أكّد ما وصلك، وارفض ما لم يصلك.`,
+      url: CASH_URL, tag: 'cash-in',
+    });
   }
 }
 
@@ -246,6 +296,7 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
     if (cfg.late) await step('late', () => notifyLate(env, users, today, cfg.late_days));
     if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today));
     if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(env, users, today));
+    if (cfg.handover_remind) await step('cash', () => notifyCashPending(env, users, today));
   }
   // تنظيف المفاتيح القديمة
   await step('cleanup', async () => { await env.DB.prepare("DELETE FROM notify_sent WHERE at < datetime('now', '-120 days') AND key NOT LIKE 'seed:%' AND key NOT LIKE 'rejected:%'").run(); });

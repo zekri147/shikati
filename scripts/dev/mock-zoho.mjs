@@ -226,17 +226,26 @@ const BOX_PATTERN = [
 ];
 // القبض النقدي المسجّل من التطبيق: يزيد رصيد الصندوق، وحركته فوق النمط
 const cashIn = (id) => Object.values(payments).filter((p) => p.payment_mode === 'Cash' && p.account_id === id).reverse();
-const boxBalance = (b) => Math.round((b[4] + cashIn(b[0]).reduce((t, p) => t + p.amount, 0)) * 100) / 100;
+// تسليم النقد (transfer_fund): يخرج من صندوق ويدخل آخر
+const fundsOf = (id) => Object.entries(txns).filter(([, t]) => t.transaction_type === 'transfer_fund' && (t.from_account_id === id || t.to_account_id === id)).reverse();
+const boxBalance = (b) => Math.round((b[4] + cashIn(b[0]).reduce((t, p) => t + p.amount, 0) + fundsOf(b[0]).reduce((t, [, f]) => t + (f.to_account_id === b[0] ? f.amount : -f.amount), 0)) * 100) / 100;
 function boxMoves(id) {
   const box = BOXES.find((b) => b[0] === id);
   const n = { '7418406000000000361': 260, '7418406000000260478': 6, '7418406000000260460': 3 }[id] || 0;
   let left = box ? boxBalance(box) : 0;
+  const funds = fundsOf(id).map(([tid, f]) => {
+    const running_balance = Math.round(left * 100) / 100;
+    const isIn = f.to_account_id === id;
+    left -= isIn ? f.amount : -f.amount;
+    const other = BOXES.find((b) => b[0] === (isIn ? f.from_account_id : f.to_account_id));
+    return { transaction_id: tid, date: f.date, amount: f.amount, transaction_type: 'transfer_fund', debit_or_credit: isIn ? 'debit' : 'credit', payee: '', offset_account_name: other?.[1], offset_account_code: other?.[2], reference_number: '', description: f.description, running_balance };
+  });
   const cash = cashIn(id).map((p) => {
     const running_balance = Math.round(left * 100) / 100;
     left -= p.amount;
     return { transaction_id: p.payment_id, date: p.date, amount: p.amount, transaction_type: 'customer_payment', transaction_type_formatted: 'Customer Payment', debit_or_credit: 'debit', payee: p.customer_name, reference_number: '', description: p.description, running_balance };
   });
-  return cash.concat(Array.from({ length: n }, (_, i) => {
+  return funds.concat(cash, Array.from({ length: n }, (_, i) => {
     const [transaction_type, debit_or_credit, amount, payee, offset_account_code, offset_account_name, reference_number = '', description = ''] = BOX_PATTERN[(id.endsWith('478') ? i + 5 : i) % BOX_PATTERN.length];
     const running_balance = Math.round(left * 100) / 100;
     left -= debit_or_credit === 'debit' ? amount : -amount;
@@ -583,6 +592,15 @@ http.createServer((req, res) => {
     }
     if (path === '/books/v3/banktransactions' && req.method === 'POST') {
       const j = JSON.parse(body);
+      // تسليم النقد بين صندوقين حسب المبلغ: 7777 زوهو يرفض، و4444 ينقطع الرد بعد الإنشاء، و6666 يُحذف وينقطع الرد
+      if (j.transaction_type === 'transfer_fund') {
+        log.push(`FUND ${body}`);
+        if (j.amount === 7777) return send({ code: 9, message: 'Transfer rejected (mock)' }, 400);
+        const id = `74184000000770${String(++txnSeq + 50).padStart(2, '0')}`;
+        txns[id] = { ...j, transaction_id: id, imported_transactions: [] };
+        if (j.amount === 4444) { req.socket.destroy(); return; }
+        return send({ code: 0, banktransaction: { transaction_id: id } });
+      }
       const pid = j.line_items[0].transaction_id;
       log.push(`POST ${pid} ${body}`);
       // التحويل البنكي: السيناريو حسب آخر حرف في مرجعه، لا في معرّف دفعته
@@ -607,7 +625,9 @@ http.createServer((req, res) => {
       if (req.method === 'GET') return send({ code: 0, banktransaction: txns[m[1]] });
       if (req.method === 'DELETE') {
         log.push(`DELETE ${m[1]}`);
+        const gone = txns[m[1]];
         delete txns[m[1]];
+        if (gone.transaction_type === 'transfer_fund') { if (gone.amount === 6666) { req.socket.destroy(); return; } return send({ code: 0 }); }
         const owner = Object.values(payments).find((p) => p.deposit_details.some((d) => d.deposit_id === m[1]));
         for (const p of Object.values(payments)) p.deposit_details = p.deposit_details.filter((d) => d.deposit_id !== m[1]);
         // الدفعة المنتهية بـ 8: الحذف يُنفَّذ ثم ينقطع الرد (تجربة التراجع المنقطع)

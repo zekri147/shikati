@@ -17,6 +17,8 @@ export function useCounts(me: Me): Counts {
   const vKey = 'verify:' + me.user.username;
   const [data, setData] = useState<ChequesData | null>(() => readCache<ChequesData>(key)?.data || null);
   const [verify, setVerify] = useState(() => (isAdmin ? readCache<number>(vKey)?.data || 0 : 0));
+  const cKey = 'cash:' + me.user.username;
+  const [cash, setCash] = useState(() => (can(me, 'box') ? readCache<number>(cKey)?.data || 0 : 0));
   useEffect(() => {
     let off = false;
     const get = (force: boolean) => {
@@ -26,6 +28,7 @@ export function useCounts(me: Me): Counts {
         // إن تعذّر الطلب تبقى آخر الأعداد: الشاشة نفسها تعرض الخطأ حين تُفتح
         api<ChequesData>('/api/m/cheques').then((d) => { writeCache(key, d); if (!off) setData(d); }).catch(() => {});
       }
+      if (can(me, 'box')) api<{ n: number }>('/api/m/box/handovers/count').then(({ n }) => { writeCache(cKey, n); if (!off) setCash(n); }).catch(() => {});
       if (isAdmin) {
         Promise.all([api<{ items: unknown[] }>('/api/admin/stuck'), api<BankData>('/api/admin/bank')])
           .then(([s, b]) => { const n = s.items.length + bankNeeds(b); writeCache(vKey, n); if (!off) setVerify(n); }).catch(() => {});
@@ -44,8 +47,8 @@ export function useCounts(me: Me): Counts {
     alerts: data ? countAlerts(data, savedScope(me)) : 0,
     // التحويل ينتظر المدير وحده: هو من يحصّله
     transfers: data && isAdmin ? data.agb_pending_collection.items.filter((c) => c.transfer && !c.clock).length : 0,
-    verify,
-  }), [data, verify, me]);
+    cash, verify,
+  }), [data, cash, verify, me]);
 }
 
 // مجموع القسم

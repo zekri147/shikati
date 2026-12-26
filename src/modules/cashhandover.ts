@@ -1,0 +1,337 @@
+import type { Env, User } from '../env';
+import { HttpError, json, readJson } from '../http';
+import { zohoRequest } from '../zoho';
+import { audit } from '../audit';
+import { notifyCash } from '../notify';
+import { can, sectionsSql } from '../sections';
+import { todayAlgiers } from './constants';
+import { boxOf, dropBox, holders, isStaffBox, linkedBox, listBoxes, titleOf, type Box } from './box';
+
+// تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): الموظف يسلّم من صندوقه، والمستلم يؤكد أو يرفض.
+// لا شيء في زوهو قبل التأكيد، ثم تحويل واحد بين الصندوقين (transfer_fund) بتاريخ يوم الاستلام.
+// الخزنتان للمدير وحده: يسلّم منهما وإليهما دون انتظار تأكيد. والصندوق الذي لا موظف له في التطبيق يؤكد المدير استلامه.
+// بعد التأكيد لا يحذف التحويل إلا المدير، ويُمنع إن كان يجعل صندوق المستلم بالسالب.
+// القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
+
+const ID_RE = /^\d{10,25}$/;
+const REQUEST_RE = /^[a-zA-Z0-9-]{16,64}$/;
+const NOTE_MAX = 100;
+
+const str = (v: unknown) => String(v ?? '').trim();
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
+const isSafe = (b: Box) => b.code.startsWith('530-');
+
+interface Row {
+  request_id: string; state: string; user_id: number | null; display_name: string | null; from_box: string; from_name: string; to_box: string; to_name: string;
+  amount: number; note: string | null; confirmed_by: string | null; date: string | null; txn_id: string | null; message: string | null; created_at: string;
+}
+const COLS = 'request_id, state, user_id, display_name, from_box, from_name, to_box, to_name, amount, note, confirmed_by, date, txn_id, message, created_at';
+const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cash_handovers WHERE request_id = ?`).bind(id).first<Row>();
+
+// من يؤكد استلام كل صندوق: الموظف النشط المربوط به وقسمه مفتوح. غيره يؤكده المدير
+export async function confirmers(env: Env): Promise<Map<string, { id: number; name: string }>> {
+  const { results } = await env.DB.prepare(`SELECT id, role, display_name, box_account, ${sectionsSql('users')} FROM users WHERE active = 1 AND box_account IS NOT NULL`)
+    .all<{ id: number; role: User['role']; display_name: string; box_account: string; sections: string | null }>();
+  return new Map(results.filter((u) => can(u, 'box')).map((u) => [u.box_account, { id: u.id, name: u.display_name }]));
+}
+const confirms = (user: User, toBox: string, who: Map<string, { id: number }>) => {
+  const c = who.get(toBox);
+  return c ? c.id === user.id : user.role === 'admin';
+};
+
+// ما خرج من الصندوق ولم يظهر في رصيده بعد: ينتظر التأكيد، أو لم تُعرف نتيجته
+const HELD = "SELECT COALESCE(SUM(amount), 0) AS s FROM cash_handovers WHERE from_box = ? AND state IN ('waiting', 'pending', 'unknown')";
+const heldOf = async (env: Env, box: string) => round2((await env.DB.prepare(HELD).bind(box).first<number>('s')) || 0);
+
+// تسليمات الموظف المعلّقة في صندوقه: تمنع إغلاق القسم وتغيير الربط (admin.ts)
+export async function handoversOpen(env: Env, box: string | null): Promise<number> {
+  if (!box) return 0;
+  return (await env.DB.prepare("SELECT COUNT(*) AS n FROM cash_handovers WHERE (from_box = ?1 OR to_box = ?1) AND state IN ('waiting', 'pending', 'unknown')").bind(box).first<number>('n')) || 0;
+}
+
+// رصيد طازج من زوهو، لا المحفوظ
+async function freshBoxes(env: Env, ...ids: string[]): Promise<Box[]> {
+  for (const id of ids) await dropBox(env, id);
+  return (await listBoxes(env, true)).data;
+}
+
+// ——— الصناديق التي يختار منها ———
+
+export async function handoverBoxes(env: Env, user: User): Promise<Response> {
+  const [who, names, linked] = await Promise.all([confirmers(env), holders(env), linkedBox(env, user)]);
+  if (user.role === 'admin') {
+    const boxes = (await listBoxes(env)).data;
+    return json({
+      from: null,
+      boxes: boxes.map((b) => ({ id: b.id, title: titleOf(b, names), safe: isSafe(b), mine: b.id === linked, balance: b.balance }))
+        .sort((a, b) => Number(b.safe) - Number(a.safe)),
+    });
+  }
+  const mine = await boxOf(env, user);
+  const [{ data }, held] = await Promise.all([listBoxes(env), heldOf(env, mine.id)]);
+  return json({
+    from: { id: mine.id, balance: mine.balance, held, available: round2(mine.balance - held) },
+    // أرصدة الزملاء لا تُرسل
+    boxes: data.filter((b) => isStaffBox(b) && b.id !== mine.id).map((b) => ({ id: b.id, title: titleOf(b, names), confirmer: who.get(b.id)?.name || null }))
+      .sort((a, b) => Number(!!b.confirmer) - Number(!!a.confirmer)),
+  });
+}
+
+// ——— الطلب: من أين وإلى أين وكم، ومن المسموح له ———
+
+interface Body { request_id?: string; from?: string; to?: string; amount?: number; note?: string }
+
+async function readPlan(env: Env, user: User, b: Body) {
+  const amount = round2(Number(b.amount));
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
+  const note = str(b.note).replace(/\s+/g, ' ').slice(0, NOTE_MAX) || null;
+  const admin = user.role === 'admin';
+  // الموظف: من صندوقه المربوط به دائماً، لا من الطلب
+  const own = admin ? null : await boxOf(env, user);
+  const [who, names, linked] = await Promise.all([confirmers(env), holders(env), linkedBox(env, user)]);
+  const boxes = await freshBoxes(env, own?.id || str(b.from));
+  const from = boxes.find((x) => x.id === (own?.id || str(b.from)));
+  const to = boxes.find((x) => x.id === str(b.to));
+  if (!from) throw new HttpError(400, admin ? 'اختر الصندوق الذي يخرج منه النقد.' : 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
+  if (!to || (!admin && !isStaffBox(to))) throw new HttpError(400, 'اختر لمن تسلّم النقد.');
+  if (from.id === to.id) throw new HttpError(400, 'اختر صندوقين مختلفين.');
+  // المدير دون انتظار تأكيد حين يكون أحد الطرفين خزنة. وبين صندوقي موظفين: من صندوقه هو فقط، وبالتأكيد
+  const direct = admin && (isSafe(from) || isSafe(to));
+  if (admin && !direct && !(from.id === linked && isStaffBox(to))) throw new HttpError(400, 'اختر خزنة في أحد الطرفين. التسليم بين موظفين يبدأ من هاتف من يسلّم، ويؤكده المستلم.');
+  const held = await heldOf(env, from.id);
+  return { amount, note, from, to, fromName: titleOf(from, names), toName: titleOf(to, names), direct, held, available: round2(from.balance - held), confirmer: who.get(to.id) || null };
+}
+
+const shortText = (p: { available: number; held: number }) =>
+  p.held > 0 ? 'المبلغ أكبر من المتاح في الصندوق: جزء من رصيده في تسليم لم ينتهِ بعد.' : 'المبلغ أكبر من رصيد الصندوق.';
+
+export async function handleHandoverPreview(req: Request, env: Env, user: User): Promise<Response> {
+  const p = await readPlan(env, user, await readJson<Body>(req));
+  if (p.available < p.amount) throw new HttpError(409, shortText(p));
+  return json({ from: p.fromName, to: p.toName, direct: p.direct, confirmer: p.confirmer?.name || null, held: p.held, balance: p.from.balance, after: round2(p.available - p.amount), to_after: p.direct ? round2(p.to.balance + p.amount) : null });
+}
+
+// ——— الكتابة في زوهو: السجل في الحالة pending من قبل ———
+
+// back: الحالة بعد رفض صريح. التسليم المؤكَّد يعود إلى الانتظار فيعيد المستلم التأكيد، وتسليم المدير المباشر ينتهي
+async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed'): Promise<Response> {
+  const id = row.request_id;
+  const date = todayAlgiers();
+  const finish = async (state: string, message: string, txn: string | null = null) => {
+    await env.DB.prepare(
+      `UPDATE cash_handovers SET state = ?, message = ?, date = ?, confirmed_by = ?, txn_id = ?, finished_at = ${state === 'waiting' ? 'NULL' : "datetime('now')"} WHERE request_id = ? AND state = 'pending'`,
+    ).bind(state, message, state === 'waiting' ? null : date, state === 'waiting' ? null : user.display_name, txn, id).run();
+    if (state === 'done' || state === 'unknown') { await dropBox(env, row.from_box); await dropBox(env, row.to_box); }
+    await audit(env, user, 'cash_handover', state === 'done' ? 'ok' : state === 'unknown' ? 'error' : 'denied', `${txn || id} / ${row.amount}`, `${state}: ${row.from_name} ← ${row.to_name}: ${message}`);
+  };
+  const fail = async (status: number, message: string): Promise<never> => { await finish(back, message); throw new HttpError(status, message); };
+
+  // 1. الرصيد من جديد: قد يكون الموظف صرف أو سلّم بعد أن سجّل التسليم. يُطرح ما هو قيد الكتابة في تسليم آخر
+  let boxes: Box[];
+  try { boxes = await freshBoxes(env, row.from_box, row.to_box); }
+  catch { return fail(502, 'تعذّرت قراءة رصيد الصندوق من زوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.'); }
+  const from = boxes.find((b) => b.id === row.from_box);
+  if (!from || !boxes.some((b) => b.id === row.to_box)) return fail(409, 'أحد الصندوقين غير موجود في زوهو أو أُوقف. لم يُسجَّل شيء.');
+  const others = (await env.DB.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM cash_handovers WHERE from_box = ? AND request_id != ? AND state IN ('pending', 'unknown')")
+    .bind(row.from_box, id).first<number>('s')) || 0;
+  if (round2(from.balance - others) < row.amount) {
+    return fail(409, others > 0 ? `في ${row.from_name} تسليم آخر لم تُعرف نتيجته بعد، والباقي لا يكفي. لم يُسجَّل شيء.` : `رصيد ${row.from_name} لم يعد يكفي لهذا المبلغ. لم يُسجَّل شيء.`);
+  }
+
+  // 2. التحويل. بعد هذا الطلب لا إعادة تلقائية أبداً
+  const NO_RETRY = user.role === 'admin'
+    ? 'لم يصل رد واضح من زوهو بعد إرسال التحويل. لا تعد المحاولة: تحقق من حركات الصندوقين في زوهو، ثم احسمه من «الإدارة»، ثم «التحقق».'
+    : 'لم يصل رد واضح، فلا نعرف هل سُجّل التسليم. لا تعد المحاولة: أخبر المدير بالمبلغ ومن سلّمك.';
+  const unknown = async (): Promise<never> => { await finish('unknown', NO_RETRY); throw new HttpError(504, NO_RETRY); };
+  let r;
+  try {
+    r = await zohoRequest<{ banktransaction?: { transaction_id?: string } }>(env, 'POST', '/banktransactions', { timeoutMs: 30_000, body: {
+      transaction_type: 'transfer_fund',
+      from_account_id: row.from_box,
+      to_account_id: row.to_box,
+      amount: row.amount,
+      date,
+      description: `تسليم نقد: سلّمه ${row.display_name}${user.id === row.user_id ? '' : `، وأكّد استلامه ${user.display_name}`}، من تطبيق ميداني${row.note ? ` — ${row.note}` : ''}`,
+    } });
+  } catch { return unknown(); }
+  if (!r.data) return unknown();
+  if (r.data.code !== 0) return fail(502, `زوهو رفض التحويل: ${str(r.data.message || r.data.code).slice(0, 200)}`);
+  const txn = str(r.data.banktransaction?.transaction_id);
+  if (!ID_RE.test(txn)) return unknown();
+  await finish('done', 'تم التسجيل', txn);
+  return json({ ok: true, state: 'done' });
+}
+
+// ——— التسليم ———
+
+export async function handleHandover(req: Request, env: Env, user: User): Promise<Response> {
+  const b = await readJson<Body>(req);
+  const id = str(b.request_id);
+  if (!REQUEST_RE.test(id)) throw new HttpError(400, 'طلب غير صالح. أعد فتح الشاشة.');
+  // الطلب نفسه وصل من قبل (ضغط مزدوج أو إعادة من الهاتف): يُجاب بحالته
+  const again = await getRow(env, id);
+  if (again) {
+    if (again.user_id === user.id && (again.state === 'waiting' || again.state === 'done')) return json({ ok: true, state: again.state, repeated: true });
+    throw new HttpError(409, 'هذه المحاولة سُجّلت من قبل. راجعها في «تسليمات النقد».');
+  }
+  const p = await readPlan(env, user, b);
+
+  // إدخال ذرّي بشرط المتاح: تسليمان معاً لا يتجاوزان الرصيد
+  let added = 0;
+  try {
+    added = (await env.DB.prepare(
+      `INSERT INTO cash_handovers (request_id, state, user_id, display_name, from_box, from_name, to_box, to_name, amount, note)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+       WHERE ROUND(?11 - (SELECT COALESCE(SUM(amount), 0) FROM cash_handovers WHERE from_box = ?5 AND state IN ('waiting', 'pending', 'unknown')), 2) >= ?9`,
+    ).bind(id, p.direct ? 'pending' : 'waiting', user.id, user.display_name, p.from.id, p.fromName, p.to.id, p.toName, p.amount, p.note, p.from.balance).run()).meta.changes;
+  } catch {
+    await audit(env, user, 'cash_handover', 'denied', `${p.to.id} / ${p.amount}`, 'locked');
+    throw new HttpError(409, `المبلغ نفسه مسلَّم إلى ${p.toName} ولم ينتهِ بعد. راجعه في «تسليمات النقد» قبل أن تسلّمه مرة ثانية.`);
+  }
+  if (!added) throw new HttpError(409, shortText(p));
+  const row = (await getRow(env, id))!;
+  if (p.direct) {
+    const res = await execute(env, user, row, 'failed');
+    await notifyCash(env, user, 'direct', row, [p.confirmer?.id, (await confirmers(env)).get(p.from.id)?.id]);
+    return res;
+  }
+  await audit(env, user, 'cash_handover', 'ok', `${id} / ${p.amount}`, `waiting: ${p.fromName} ← ${p.toName}`);
+  await notifyCash(env, user, 'give', row, p.confirmer ? [p.confirmer.id] : await admins(env));
+  return json({ ok: true, state: 'waiting' });
+}
+
+const admins = async (env: Env) => (await env.DB.prepare("SELECT id FROM users WHERE active = 1 AND role = 'admin'").all<{ id: number }>()).results.map((u) => u.id);
+
+// ——— التأكيد والرفض والإلغاء ———
+
+export async function handleHandoverAct(req: Request, env: Env, user: User): Promise<Response> {
+  const b = await readJson<{ id?: string; action?: string }>(req);
+  const id = str(b.id);
+  const action = str(b.action);
+  if (!REQUEST_RE.test(id) || !['accept', 'refuse', 'cancel'].includes(action)) throw new HttpError(400, 'طلب غير صالح.');
+  const row = await getRow(env, id);
+  const mine = !!row && (action === 'cancel' ? row.user_id === user.id || user.role === 'admin' : confirms(user, row.to_box, await confirmers(env)));
+  if (!row || (!mine && user.role !== 'admin')) throw new HttpError(404, 'هذا التسليم غير موجود.');
+  if (!mine) throw new HttpError(403, 'المستلم وحده يؤكد هذا التسليم أو يرفضه.');
+  const gone = () => new HttpError(409, 'تغيّرت حالة هذا التسليم. حدّث القائمة.');
+
+  if (action !== 'accept') {
+    const state = action === 'refuse' ? 'refused' : 'cancelled';
+    const r = await env.DB.prepare("UPDATE cash_handovers SET state = ?, confirmed_by = ?, finished_at = datetime('now') WHERE request_id = ? AND state = 'waiting'")
+      .bind(state, user.display_name, id).run();
+    if (!r.meta.changes) throw gone();
+    await audit(env, user, 'cash_handover.' + action, 'ok', `${id} / ${row.amount}`, `${row.from_name} ← ${row.to_name}`);
+    if (row.user_id && row.user_id !== user.id) await notifyCash(env, user, action === 'refuse' ? 'refuse' : 'cancel', row, [row.user_id]);
+    return json({ ok: true, state });
+  }
+
+  // القفل: الأول وحده ينقله إلى pending، فلا يُكتب التحويل مرتين
+  const r = await env.DB.prepare("UPDATE cash_handovers SET state = 'pending', started_at = datetime('now'), message = NULL WHERE request_id = ? AND state = 'waiting'").bind(id).run();
+  if (!r.meta.changes) {
+    const now = await getRow(env, id);
+    if (now?.state === 'done') return json({ ok: true, state: 'done', repeated: true });
+    throw now?.state === 'pending' ? new HttpError(409, 'تأكيد هذا التسليم قيد التنفيذ الآن. انتظر قليلاً ثم حدّث القائمة.') : gone();
+  }
+  const res = await execute(env, user, row, 'waiting');
+  if (row.user_id && row.user_id !== user.id) await notifyCash(env, user, 'accept', row, [row.user_id]);
+  return res;
+}
+
+// ——— القائمة والعدد ———
+
+// ما ينتظر تأكيد هذا المستخدم
+async function incoming(env: Env, user: User): Promise<Row[]> {
+  const [{ results }, who] = await Promise.all([
+    env.DB.prepare(`SELECT ${COLS} FROM cash_handovers WHERE state = 'waiting' ORDER BY created_at`).all<Row>(), confirmers(env)]);
+  return results.filter((r) => confirms(user, r.to_box, who));
+}
+export const countHandovers = async (env: Env, user: User) => json({ n: (await incoming(env, user)).length });
+
+function deleteBlocker(user: User, r: Row): string | null {
+  if (r.state !== 'done') return null;
+  if (user.role !== 'admin') return 'سُجّل في زوهو. إن كان فيه خطأ فاطلب من المدير حذفه.';
+  return r.txn_id ? null : 'حسمه المدير بعد انقطاع، فلا يُحذف من التطبيق. احذفه في زوهو مباشرة.';
+}
+
+export async function listHandovers(env: Env, user: User): Promise<Response> {
+  const admin = user.role === 'admin';
+  const box = await linkedBox(env, user);
+  // المعلّق دائماً مهما قدُم، والباقي 30 يوماً. الموظف يرى ما خرج من صندوقه أو دخله، وما سجّله هو
+  const stmt = env.DB.prepare(
+    `SELECT ${COLS} FROM cash_handovers WHERE (state IN ('waiting', 'pending', 'unknown') OR (state IN ('done', 'refused', 'failed') AND created_at >= datetime('now', '-30 days')))` +
+    `${admin ? '' : ' AND (from_box = ?1 OR to_box = ?1 OR user_id = ?2)'} ORDER BY created_at DESC LIMIT 200`);
+  const [{ results }, who] = await Promise.all([(admin ? stmt : stmt.bind(box || '-', user.id)).all<Row>(), confirmers(env)]);
+  return json({
+    at: Date.now(), today: todayAlgiers(),
+    handovers: results.map((r) => {
+      const accept = r.state === 'waiting' && confirms(user, r.to_box, who);
+      return {
+        id: r.request_id, state: r.state, from: r.from_name, to: r.to_name, dir: r.from_box === box ? 'out' : r.to_box === box ? 'in' : '',
+        amount: r.amount, note: r.note, by: r.display_name, confirmer: who.get(r.to_box)?.name || 'المدير', confirmed_by: r.confirmed_by, at: r.created_at, date: r.date,
+        accept, cancel: r.state === 'waiting' && (admin || r.user_id === user.id), remove: admin && r.state === 'done' && !!r.txn_id,
+        // نص رفض زوهو أو نقص الرصيد في آخر محاولة تأكيد
+        message: r.state === 'waiting' || r.state === 'failed' ? r.message : null,
+        blocker: deleteBlocker(user, r),
+      };
+    }),
+  });
+}
+
+// ——— الحذف: للمدير وحده ———
+
+interface Txn { transaction_type?: string; from_account_id?: string; to_account_id?: string; amount?: number; date?: string; imported_transactions?: unknown[]; status?: string }
+
+export async function handleHandoverUndo(req: Request, env: Env, user: User): Promise<Response> {
+  const id = str((await readJson<{ id?: string }>(req)).id);
+  if (user.role !== 'admin') throw new HttpError(403, 'حذف التسليم المسجّل للمدير وحده.');
+  if (!REQUEST_RE.test(id)) throw new HttpError(400, 'طلب غير صالح.');
+  const row = await getRow(env, id);
+  const deny = async (status: number, message: string): Promise<never> => {
+    await audit(env, user, 'undo.cash_handover', 'denied', id, message);
+    throw new HttpError(status, message);
+  };
+  if (!row || row.state !== 'done') return deny(404, 'هذا التسليم غير مسجّل، أو حُذف من قبل.');
+  const blocker = deleteBlocker(user, row);
+  if (blocker || !row.txn_id) return deny(403, blocker || 'لا يُحذف من التطبيق.');
+  const markDeleted = async (message: string) => {
+    await env.DB.prepare("UPDATE cash_handovers SET state = 'deleted', message = ?, finished_at = datetime('now') WHERE request_id = ? AND state = 'done'").bind(message, id).run();
+    await dropBox(env, row.from_box);
+    await dropBox(env, row.to_box);
+  };
+
+  // 1. التحويل من جديد: ما زال كما سُجّل، دون مطابقة
+  const r = await zohoRequest<{ banktransaction?: Txn }>(env, 'GET', `/banktransactions/${row.txn_id}`, { timeoutMs: 15_000 }).catch(() => null);
+  if (r && (r.status === 404 || r.data?.code === 1002)) {
+    await markDeleted('حُذف تحويله من زوهو مباشرة.');
+    return json({ ok: true, message: 'هذا التسليم محذوف من زوهو من قبل، فأُزيل من القائمة.' });
+  }
+  const t = r?.data?.banktransaction;
+  if (!r?.data || r.data.code !== 0 || !t) return deny(502, 'تعذّرت قراءة التحويل من زوهو. لم يُحذف شيء.');
+  if (t.transaction_type !== 'transfer_fund' || str(t.from_account_id) !== row.from_box || str(t.to_account_id) !== row.to_box || !same(Number(t.amount), row.amount) || t.date !== row.date) {
+    return deny(409, 'تغيّر هذا التحويل في زوهو بعد تسجيله، فلا يُحذف من التطبيق. راجعه هناك.');
+  }
+  if ((t.imported_transactions || []).length || ['matched', 'reconciled'].includes(str(t.status))) return deny(409, 'التحويل مطابَق في زوهو، فلا يُحذف من التطبيق.');
+
+  // 2. صندوق المستلم يبقى موجباً بعد الحذف، مع ما سلّمه منه ولم ينتهِ
+  let boxes: Box[];
+  try { boxes = await freshBoxes(env, row.from_box, row.to_box); } catch { return deny(502, 'تعذّرت قراءة رصيد الصندوق من زوهو. لم يُحذف شيء.'); }
+  const to = boxes.find((b) => b.id === row.to_box);
+  if (!to) return deny(409, 'صندوق المستلم غير موجود في زوهو أو أُوقف.');
+  if (round2(to.balance - await heldOf(env, to.id)) < row.amount) return deny(409, `المبلغ لم يعد كله في ${row.to_name}، فحذف التسليم يجعله بالسالب. لم يُحذف شيء.`);
+
+  // 3. الحذف. لا إعادة تلقائية
+  const cut = async (): Promise<never> => {
+    await dropBox(env, row.from_box);
+    await dropBox(env, row.to_box);
+    await audit(env, user, 'undo.cash_handover', 'error', row.txn_id, 'unknown');
+    throw new HttpError(504, 'لم يصل رد واضح من زوهو على الحذف. حدّث القائمة، ثم افتح التسليم من جديد: إن حُذف فعلاً فسيُزال منها.');
+  };
+  let d;
+  try { d = await zohoRequest(env, 'DELETE', `/banktransactions/${row.txn_id}`, { timeoutMs: 30_000 }); } catch { return cut(); }
+  if (!d.data) return cut();
+  if (d.data.code !== 0) return deny(502, `زوهو رفض الحذف: ${str(d.data.message || d.data.code).slice(0, 200)}`);
+  await markDeleted(`حذفه ${user.display_name}`);
+  await audit(env, user, 'undo.cash_handover', 'ok', `${row.txn_id} / ${row.amount}`, `${row.from_name} ← ${row.to_name}`);
+  return json({ ok: true, message: 'حُذف التسليم، وعاد المبلغ إلى الصندوق الأول.' });
+}
