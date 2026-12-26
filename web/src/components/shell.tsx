@@ -126,7 +126,7 @@ export function FormError({ children }: { children?: React.ReactNode }) {
   return <div role="alert" className="mt-2 min-h-[1.6em] text-base text-danger">{children}</div>;
 }
 
-// اللوح الأسود في أعلى الشاشة (ميداني 2.0، 3/12/2026): رأس الرئيسية وصفحة الشيك وصفحة العميل والإقرار.
+// اللوح الأسود في أعلى الشاشة (ميداني 2.0، 3/12/2026): رأس الرئيسية وصفحة الشيك وصفحة العميل.
 // بعرض الشاشة كاملاً من حافتها العليا، وتُقطع زاويته السفلية اليمنى وحدها (هوية إيلوناك). يوضع أول عنصر داخل Main.
 export function Slab({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div className={cn('slab cut-hero -mx-4 -mt-[calc(16px+env(safe-area-inset-top))] bg-hero px-4 pb-8 pt-[calc(12px+env(safe-area-inset-top))] text-white [&_:focus-visible]:outline-white', className)}>{children}</div>;

@@ -10,23 +10,20 @@ export interface NotifySettings {
   handover: boolean;       // شيك سُلّم إليك، ورفض الاستلام
   rejected: boolean;       // شيك مرفوض
   late: boolean;           // شيكات تأخر إيداعها في العهدة
-  review: boolean;         // تذكير إقرار الدين (كان تذكير المراجعة الأسبوعية)
   admin_daily: boolean;    // ملخص «تنبيهات اليوم» للمدير
   handover_remind: boolean; // تذكير صباحي بتسليم ينتظر تأكيد المستلم (منذ 23/11/2026)
   morning_hour: number;    // ساعة التأخر وملخص المدير، بتوقيت الجزائر
-  review_hour: number;     // ساعة تذكير الإقرار
-  review_days: number[];   // أيام التذكير: 0 الأحد ... 6 السبت
   late_days: number;       // الشيك متأخر بعد هذا العدد من الأيام في الحوزة
 }
 
 export const DEFAULTS: NotifySettings = {
-  handover: true, rejected: true, late: true, review: true, admin_daily: true, handover_remind: true,
-  morning_hour: 8, review_hour: 9, review_days: [6, 0, 1, 2, 3, 4], late_days: 7,
+  handover: true, rejected: true, late: true, admin_daily: true, handover_remind: true,
+  morning_hour: 8, late_days: 7,
 };
 // المهمة المجدولة تعمل من 7:00 إلى 20:00 (wrangler.toml)، فلا ساعة خارجها
 export const HOUR_MIN = 7;
 export const HOUR_MAX = 20;
-const BOOLS = ['handover', 'rejected', 'late', 'review', 'admin_daily', 'handover_remind'] as const;
+const BOOLS = ['handover', 'rejected', 'late', 'admin_daily', 'handover_remind'] as const;
 const BODY_MAX = 200;
 
 function clean(raw: Partial<NotifySettings>, base: NotifySettings): NotifySettings {
@@ -34,8 +31,6 @@ function clean(raw: Partial<NotifySettings>, base: NotifySettings): NotifySettin
   for (const k of BOOLS) if (typeof raw[k] === 'boolean') out[k] = raw[k] as boolean;
   const hour = (v: unknown, d: number) => (Number.isInteger(v) && (v as number) >= HOUR_MIN && (v as number) <= HOUR_MAX ? (v as number) : d);
   out.morning_hour = hour(raw.morning_hour, base.morning_hour);
-  out.review_hour = hour(raw.review_hour, base.review_hour);
-  if (Array.isArray(raw.review_days)) out.review_days = [...new Set(raw.review_days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
   if (Number.isInteger(raw.late_days) && (raw.late_days as number) >= 1 && (raw.late_days as number) <= 60) out.late_days = raw.late_days as number;
   return out;
 }
@@ -68,7 +63,6 @@ export async function handleNotifyAdmin(req: Request, env: Env, admin: User, pat
   if (req.method === 'POST' && path === '/notify/settings') {
     const b = await readJson<Partial<NotifySettings>>(req);
     const next = clean(b, await getNotifySettings(env));
-    if (!next.review_days.length && next.review) throw new HttpError(400, 'اختر يوماً واحداً على الأقل لتذكير الإقرار، أو أوقف التذكير.');
     await env.DB.prepare(
       "INSERT INTO notify_settings (id, value, updated_by) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = datetime('now')",
     ).bind(JSON.stringify(next), admin.id).run();

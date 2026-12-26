@@ -1,4 +1,4 @@
-// صفحة الإدارة: المستخدمون، وإضافة مستخدم، ومطابقة الأسبوع، والإيداعات، وسجل العمليات، والإشعارات، وتقرير إقرار الدين.
+// صفحة الإدارة: المستخدمون، وإضافة مستخدم، ومطابقة الأسبوع، والإيداعات، وسجل العمليات، والإشعارات.
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -14,10 +14,10 @@ import { api, errText, type Me, type SectionId } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { NotifyTab } from './admin-notify';
-import { AckTab } from './admin-ack';
 import { BankSection } from './admin-bank';
 import type { BankData } from '@/lib/bankneeds';
-import { PLACES } from '@/lib/places';
+import { replaceHash } from '@/lib/hash';
+import { PLACES, placeHash } from '@/lib/places';
 import { Segmented } from '@/components/ui/segmented';
 
 // دوران فقط منذ 7/11/2026: كل مستخدم غير المدير مندوب، يرى كل الشيكات ويسجّل ويودع
@@ -99,7 +99,7 @@ function Table({ head, children, empty, cols }: { head: string[]; children: Reac
 const SECTION_TEXT: Record<SectionId, { title: string; desc: string; off: string }> = {
   cheques: { title: 'الشيكات', desc: 'تسجيل وإيداع وتسليم', off: 'لن يرى الشيكات ولن يسجّل أو يودع، ولن يظهر بين الزملاء عند تسليم شيك، ولن تصله إشعارات الشيكات. إن كان في عهدته شيك، يسلّمه أو يودعه قبل ذلك.' },
   transfers: { title: 'التحويلات', desc: 'تحويلات العملاء البنكية', off: 'لن يرى تحويلات العملاء ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
-  customers: { title: 'العملاء', desc: 'ديون عملائه وإقرارها', off: 'لن يرى ديون عملائه، ولن يُطلب منه إقرارها. تبقى ديونهم ظاهرة لك دون إقرار منه.' },
+  customers: { title: 'العملاء', desc: 'ديون عملائه وفواتيرهم', off: 'لن يرى ديون عملائه. تبقى ظاهرة لك.' },
   vendors: { title: 'الموردون', desc: 'دفعات المورد والتظهير', off: 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.' },
 };
 function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
@@ -191,7 +191,8 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
 export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
   const op = PLACES.find((p) => p.id === 'admin')!.ops.find((o) => o.href === hash);
   const tab = op?.id || '';
-  useEffect(() => { document.title = op?.title || 'الإدارة'; window.scrollTo(0, 0); }, [op?.id]);
+  // رابط قديم إلى عملية حُذفت: إلى قسم الإدارة
+  useEffect(() => { if (!op) { replaceHash(placeHash('admin')); return; } document.title = op.title; window.scrollTo(0, 0); }, [op?.id]);
   const [users, setUsers] = useState<any[] | null>(null);
   const [deposits, setDeposits] = useState<any[] | null>(null);
   const [stuck, setStuck] = useState<any[] | null>(null);
@@ -277,7 +278,6 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
     <>
       <ScreenHead title={op?.title || 'الإدارة'} up="admin" />
       <div className="mt-4">
-        {tab === 'ack' ? <Section title="إقرار الدين" meta="تقرير لكل دورة" className="border-0 bg-transparent px-0"><AckTab /></Section> : null}
 
         {tab === 'notify' ? <Section title="الإشعارات" meta="لكل المستخدمين" className="border-0 bg-transparent px-0"><NotifyTab /></Section> : null}
 

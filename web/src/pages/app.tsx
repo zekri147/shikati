@@ -9,11 +9,9 @@ import { TRIAL } from '@/lib/trial';
 import { clearCaches, readCache, writeCache } from '@/lib/cache';
 import { ChequesModule } from '@/features/cheques/ChequesModule';
 import { CollModule } from '@/features/coll/CollModule';
-import { LockStrip } from '@/components/nav';
-import { ACK, can, hasAck as canAck, HOME, openFor, openWhileLocked, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
+import { can, HOME, openFor, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
 import { toggleTheme } from '@/lib/theme';
 import { HomeScreen, PlaceScreen } from './places';
-import { ackLeft, initAck, loadAckStatus, setAfterAck, useAckStatus } from '@/lib/ack';
 import { toast } from '@/components/toast';
 import { enablePasskey, passkeyOnDevice, passkeySupported } from '@/lib/passkey';
 import { disablePush, enablePush, pushState, syncPush, testPush, type PushState } from '@/lib/push';
@@ -24,9 +22,6 @@ const MODULES: Record<string, React.ComponentType<{ me: Me; hash: string }>> = {
 
 // العنوان لحظة فتح التطبيق: فارغ عند الفتح من الأيقونة وبعد الدخول، وفيه الشاشة عند الفتح من إشعار أو رابط
 const OPENED_AT = typeof location !== 'undefined' ? location.hash.replace(/^#/, '') : '';
-// التسجيل تحل صفحة ما سُجّل محله: يُعرف به أن الشاشة المقفلة جاءت بعد تسجيل ناجح
-const FORMS = ['#cheques/new', '#cheques/transfer', '#cheques/out/new', '#cheques/out/transfer'];
-
 // الهيكل العام: يقرأ المستخدم والأقسام المتاحة له، ويعرض القسم المطلوب بحسب العنوان بعد #
 export function AppPage() {
   const hash = useHash();
@@ -54,41 +49,14 @@ export function AppPage() {
 
   const places = me ? placesOf(me) : [];
 
-  // إقرار الدين (8/11/2026، بطلب ZEKRI): المندوب الذي لم يُنهِ إقرار صورة الدورة لا يفتح إلا الإقرار والتسجيل وتأكيد الاستلام،
-  // والأقسام تعرض الباقي مقفلاً (openWhileLocked).
-  // المدير لا يُقفل عليه. الحالة الأخيرة محفوظة على الهاتف، فيعمل القفل فوراً، ثم تُحدَّث من الخادم.
-  if (me) initAck(me.user.username);
-  const ack = useAckStatus();
-  const hasAck = !!me && canAck(me);
-  useAckRefresh(hasAck);
-  const locked = hasAck && me!.user.role === 'rep' && ackLeft(ack) > 0;
-
-  // شاشة البداية: الرئيسية في كل فتح للتطبيق (منذ 26/12/2026، وقبلها «اليوم»)،
-  // أو الإقرار للمندوب ما دام لم ينهه (المدير لا يُقفل عليه).
+  // شاشة البداية: الرئيسية في كل فتح للتطبيق (منذ 26/12/2026، وقبلها «اليوم»).
   // مرة واحدة عند الفتح، وقبل الرسم. الفتح من إشعار أو رابط يبقى على شاشته.
   const landed = useRef(false);
-  const autoHash = useRef('');
   useLayoutEffect(() => {
     if (!me || landed.current) return;
     landed.current = true;
-    if (!OPENED_AT) { autoHash.current = locked ? ACK : HOME; replaceHash(autoHash.current); }
+    if (!OPENED_AT) replaceHash(HOME);
   }, [me]);
-  // القفل: أي شاشة أخرى تعود إلى الإقرار، وتُحفظ لتُفتح بعده. وإن وصلت الحالة بعد أن فتح التطبيق على الرئيسية تلقائياً، يُنقل إلى الإقرار
-  useLayoutEffect(() => {
-    if (!locked) return;
-    const auto = hash === HOME && autoHash.current === HOME;
-    if (openWhileLocked(hash) && !auto) return;
-    if (!auto && hash && hash !== '#') {
-      setAfterAck(hash);
-      // بعد تسجيل شيك: رسالة النجاح نفسها تذكر أن الشيك يُفتح بعد الإقرار
-      if (FORMS.includes(prevHash.current) && /\/c\//.test(hash)) toast('تم التسجيل. أكمل إقرار الدين، ثم افتح ما سجّلته من آخر الشاشة.');
-      else toast('أكمل إقرار الدين أولاً، ثم تُفتح لك الشاشة التي طلبتها.', 'warn');
-    }
-    autoHash.current = ACK;
-    replaceHash(ACK);
-  }, [locked, hash]);
-  const prevHash = useRef(hash);
-  useEffect(() => { prevHash.current = hash; }, [hash]);
 
   // العنوان: الرئيسية، أو القسم، أو عملية فيه. وما لا يعرفه التطبيق أو لا يحق للمستخدم يعود إلى الرئيسية، ومنه «اليوم» القديم
   const place = placeOfHash(hash);
@@ -110,42 +78,22 @@ export function AppPage() {
     else if (a === 'logout') logout();
     else setAsk((s) => ({ ...s, [a]: s[a] + 1 }));
   };
-  const strip = locked && hash !== ACK && !FORMS.includes(hash);
 
   return (
     <>
       <Main className="pt-[calc(16px+env(safe-area-inset-top))]">
         {error ? <ErrorBox>{error}</ErrorBox>
           : !me ? <SkeletonList className="mt-0" />
-            : place && places.includes(place) ? <PlaceScreen key={place.id} place={place} me={me} locked={locked} onAct={onAct} />
+            : place && places.includes(place) ? <PlaceScreen key={place.id} place={place} me={me} onAct={onAct} />
               : Mod ? <Suspense fallback={<SkeletonList className="mt-0" />}><Mod key={wanted} me={me} hash={hash} /></Suspense>
-                : <HomeScreen me={me} locked={locked} />}
+                : <HomeScreen me={me} />}
       </Main>
       <Footer />
-      {strip ? <LockStrip left={ackLeft(ack)} /> : null}
-      {/* الترحيب بعد القفل لا فوقه: ينتظر حالة الإقرار، فيراه المندوب حين يُفتح له التطبيق */}
-      {me && (!hasAck || ack) && !locked && hash !== ACK ? <Welcome me={me} /> : null}
+      {me ? <Welcome me={me} /> : null}
       {me ? <PasskeyOffer key={'p' + ask.passkey} now={ask.passkey > 0} /> : null}
       {me && !TRIAL ? <NotifyOffer key={'n' + ask.notify} now={ask.notify > 0} admin={me.user.role === 'admin'} /> : null}
     </>
   );
-}
-
-// حالة إقرار الدين لصاحب رمز المندوب: تُطلب عند الفتح، وعند العودة إلى التطبيق بعد خمس دقائق.
-// شاشة الإقرار تحدّثها بعد كل جواب.
-function useAckRefresh(on: boolean) {
-  useEffect(() => {
-    if (!on) return;
-    let at = 0;
-    const get = () => {
-      at = Date.now();
-      loadAckStatus().catch(() => { /* إن تعذّر الطلب تبقى الحالة الأخيرة */ });
-    };
-    get();
-    const onVis = () => { if (document.visibilityState === 'visible' && Date.now() - at > 5 * 60_000) get(); };
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, [on]);
 }
 
 // بطاقة ترحيب تظهر مرة واحدة على كل جهاز عند أول دخول: ثلاث خطوات، ومكان المساعدة
@@ -166,12 +114,7 @@ function Welcome({ me }: { me: Me }) {
           </>
         ) : null}
         {can(me, 'transfers') ? <li>التحويل البنكي من عميل: «التحويلات»، ثم «تسجيل تحويل من عميل».</li> : null}
-        {me.user.role === 'rep' && canAck(me) ? (
-          <>
-            <li>ديون عملائك وفواتيرهم: «العملاء»، ثم «الديون»، ومنها الاتصال وواتساب.</li>
-            <li>كل أسبوعين صباح السبت: أقِرّ بدين عملائك قبل أي عمل آخر.</li>
-          </>
-        ) : null}
+        {me.user.role === 'rep' && can(me, 'customers') ? <li>ديون عملائك وفواتيرهم: «العملاء»، ثم «الديون»، ومنها الاتصال وواتساب.</li> : null}
         {can(me, 'vendors') ? <li>ما ندفعه نحن، بشيك أو تحويل: قسم «الموردون».</li> : null}
         {me.user.role === 'admin' ? <li>المستخدمون والتحقق والتقارير: قسم «الإدارة».</li> : null}
       </ol>
@@ -268,8 +211,8 @@ function NotifyOffer({ now, admin }: { now: boolean; admin: boolean }) {
   }
   if (!state) return null;
   const what = admin
-    ? 'سُلّم إليك شيك، أو رُفض شيك، أو تأخر إيداع شيك في عهدتك، أو جاءت صورة دين عملائك للإقرار. وكل صباح ملخص تنبيهات اليوم.'
-    : 'سُلّم إليك شيك، أو رُفض شيك لعميلك، أو تأخر إيداع شيك في عهدتك، أو جاءت صورة دين عملائك للإقرار.';
+    ? 'سُلّم إليك شيك، أو رُفض شيك، أو تأخر إيداع شيك في عهدتك. وكل صباح ملخص تنبيهات اليوم.'
+    : 'سُلّم إليك شيك، أو رُفض شيك لعميلك، أو تأخر إيداع شيك في عهدتك.';
   return (
     <Modal open onClose={close} busy={!!busy} title="إشعارات الهاتف">
       {state === 'on' ? (
