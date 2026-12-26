@@ -13,6 +13,7 @@ import { importReps, listMissingReps } from './reps';
 import { getView } from './modules/cheques';
 import { STATUS } from './modules/constants';
 import { custodyHeld } from './modules/custody';
+import { isStaffBox, listBoxes } from './modules/box';
 import { isSection, openDefaults, SECTIONS, sectionsOf, sectionsSql } from './sections';
 
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
@@ -49,7 +50,7 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
   // GET /api/admin/users
   if (req.method === 'GET' && path === '/users') {
     const { results } = await env.DB.prepare(
-      `SELECT id, username, display_name, role, rep_code, ${sectionsSql('users')}, active, created_at, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = users.id) AS passkeys, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = users.id) AS push FROM users ORDER BY id`,
+      `SELECT id, username, display_name, role, rep_code, box_account, ${sectionsSql('users')}, active, created_at, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = users.id) AS passkeys, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = users.id) AS push FROM users ORDER BY id`,
     ).all<User>();
     return json({ users: results.map((u) => ({ ...u, sections: sectionsOf(u) })) });
   }
@@ -81,13 +82,13 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
     return json({ ok: true }, 201);
   }
 
-  // POST /api/admin/users/:id/(disable|enable|password|rep|name|passkeys|push|section)
-  const m = path.match(/^\/users\/(\d+)\/(disable|enable|password|rep|name|passkeys|push|section)$/);
+  // POST /api/admin/users/:id/(disable|enable|password|rep|name|passkeys|push|section|box)
+  const m = path.match(/^\/users\/(\d+)\/(disable|enable|password|rep|name|passkeys|push|section|box)$/);
   if (req.method === 'POST' && m) {
     const id = Number(m[1]);
     const action = m[2];
-    const target = await env.DB.prepare('SELECT id, username, display_name, role, rep_code FROM users WHERE id = ?')
-      .bind(id).first<{ id: number; username: string; display_name: string; role: Role; rep_code: string | null }>();
+    const target = await env.DB.prepare('SELECT id, username, display_name, role, rep_code, box_account FROM users WHERE id = ?')
+      .bind(id).first<{ id: number; username: string; display_name: string; role: Role; rep_code: string | null; box_account: string | null }>();
     if (!target) throw new HttpError(404, 'المستخدم غير موجود.');
 
     // رمز المندوب: يُغيَّر للمندوب، ويُضاف أو يُحذف للمدير. يسري من الطلب التالي دون خروج.
@@ -107,6 +108,7 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
       const { section, on } = b;
       if (!isSection(section) || typeof on !== 'boolean') throw new HttpError(400, 'القسم غير صالح.');
       if (on && section === 'customers' && !(target.rep_code || '').trim()) throw new HttpError(409, 'أضف رمز المندوب أولاً: منه يُعرف عملاؤه.');
+      if (on && section === 'box' && !target.box_account) throw new HttpError(409, 'اربطه بصندوقه أولاً، من زر «ربط الصندوق» أسفل الأقسام.');
       if (!on && section === 'cheques') {
         // من يحمل شيكاً لا يُغلق له القسم: لا يستطيع بعده إيداعه ولا تسليمه. القائمة جديدة من زوهو، لا المحفوظة
         const view = await getView(env, true);
@@ -121,6 +123,26 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
         ? env.DB.prepare('INSERT OR IGNORE INTO user_sections (user_id, section) VALUES (?, ?)').bind(id, section)
         : env.DB.prepare('DELETE FROM user_sections WHERE user_id = ? AND section = ?').bind(id, section)).run();
       await audit(env, admin, 'user.section', 'ok', target.username, `${SECTIONS[section]}: ${on ? 'فُتح' : 'أُغلق'}`);
+      return json({ ok: true });
+    }
+
+    // ربط الموظف بصندوقه في زوهو (26/12/2026، بموافقة ZEKRI): في قاعدة التطبيق وحدها. الفارغ يلغي الربط ويغلق القسم
+    if (action === 'box') {
+      const account = String((await readJson<{ account?: string }>(req)).account || '');
+      if (account) {
+        const box = (await listBoxes(env)).data.find((b) => b.id === account);
+        if (!box || !isStaffBox(box)) throw new HttpError(400, 'هذا الحساب ليس صندوق موظف.');
+        const taken = await env.DB.prepare('SELECT display_name FROM users WHERE box_account = ? AND id != ?').bind(account, id).first<{ display_name: string }>();
+        if (taken) throw new HttpError(409, `هذا الصندوق مربوط بـ ${taken.display_name}. ألغِ ربطه هناك أولاً.`);
+        await env.DB.prepare('UPDATE users SET box_account = ? WHERE id = ?').bind(account, id).run();
+        await audit(env, admin, 'user.box', 'ok', target.username, box.name);
+      } else {
+        await env.DB.batch([
+          env.DB.prepare('UPDATE users SET box_account = NULL WHERE id = ?').bind(id),
+          env.DB.prepare("DELETE FROM user_sections WHERE user_id = ? AND section = 'box'").bind(id),
+        ]);
+        await audit(env, admin, 'user.box', 'ok', target.username, '—');
+      }
       return json({ ok: true });
     }
 
@@ -174,6 +196,9 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
     await audit(env, admin, `user.${action}`, 'ok', target.username);
     return json({ ok: true });
   }
+
+  // صناديق الموظفين في زوهو، ليختار المدير منها
+  if (req.method === 'GET' && path === '/boxes') return json({ boxes: (await listBoxes(env)).data.filter(isStaffBox).map((b) => ({ id: b.id, name: b.name })) });
 
   // المندوبون في زوهو بلا حساب، وإضافتهم
   if (req.method === 'GET' && path === '/reps') return listMissingReps(env);

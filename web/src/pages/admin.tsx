@@ -24,7 +24,7 @@ import { Segmented } from '@/components/ui/segmented';
 const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
 const ACTION: Record<string, string> = {
   login: 'دخول', 'user.create': 'إنشاء مستخدم', 'user.disable': 'إيقاف مستخدم', 'user.enable': 'تفعيل مستخدم',
-  'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
+  'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.box': 'ربط صندوق', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
   'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
   deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
   outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر',
@@ -36,11 +36,11 @@ const ACTION: Record<string, string> = {
 const RESULT: Record<string, string> = { ok: 'تمّ', denied: 'مرفوض', error: 'خطأ' };
 const DEP_STATE: Record<string, string> = { pending: 'قيد التنفيذ', done: 'تم', failed: 'لم يتم', unknown: 'بانتظار التحقق' };
 
-type Ask = { title: string; text: string; okText: string; danger?: boolean; password?: boolean; field?: { label: string; value: string; placeholder: string; text?: boolean }; run: (v?: string) => Promise<void> };
+type Ask = { title: string; text: string; okText: string; danger?: boolean; password?: boolean; field?: { label: string; value: string; placeholder: string; text?: boolean }; choices?: { label: string; value: string; options: { value: string; label: string }[] }; run: (v?: string) => Promise<void> };
 
 // بطاقة تأكيد بدل نوافذ المتصفح. مع password يطلب رمزاً سرياً في حقل مخفي، ومع field نصاً قصيراً.
 function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
-  const [v, setV] = useState(a.field ? a.field.value : '');
+  const [v, setV] = useState(a.field?.value ?? a.choices?.value ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(true);
@@ -48,7 +48,7 @@ function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
   async function ok() {
     if (a.password && v.length < 8) { setError('الرمز السري 8 أحرف على الأقل.'); return; }
     setBusy(true);
-    try { await a.run(a.password || a.field ? v : undefined); setBusy(false); finish(); }
+    try { await a.run(a.password || a.field || a.choices ? v : undefined); setBusy(false); finish(); }
     catch (e) { setBusy(false); setError(errText(e)); }
   }
   return (
@@ -58,6 +58,16 @@ function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
         <Field label={a.field ? a.field.label : 'الرمز السري الجديد (8 أحرف على الأقل)'}>
           <Input autoFocus type={a.password ? 'password' : 'text'} dir={a.field?.text ? 'auto' : 'ltr'} autoComplete={a.password ? 'new-password' : 'off'}
             autoCapitalize={a.field?.text ? 'words' : a.field ? 'characters' : undefined} spellCheck={false} placeholder={a.field?.placeholder} value={v} onChange={(e) => setV(e.target.value)} />
+        </Field>
+      ) : null}
+      {a.choices ? (
+        <Field label={a.choices.label}>
+          <span className="relative block">
+            <select className="block min-h-11 w-full appearance-none border border-line-strong bg-surface pe-9 ps-3 py-2 text-foreground" value={v} onChange={(e) => setV(e.target.value)}>
+              {a.choices.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <ChevronDown aria-hidden className="pointer-events-none absolute end-3 top-1/2 size-4.5 -translate-y-1/2 text-muted" />
+          </span>
         </Field>
       ) : null}
       {error ? <FormError>{error}</FormError> : null}
@@ -101,6 +111,7 @@ const SECTION_TEXT: Record<SectionId, { title: string; desc: string; off: string
   transfers: { title: 'التحويلات', desc: 'تحويلات العملاء البنكية', off: 'لن يرى تحويلات العملاء ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
   customers: { title: 'العملاء', desc: 'ديون عملائه وفواتيرهم', off: 'لن يرى ديون عملائه. تبقى ظاهرة لك.' },
   vendors: { title: 'الموردون', desc: 'دفعات المورد والتظهير', off: 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.' },
+  box: { title: 'الصندوق', desc: 'رصيد صندوقه وحركاته', off: 'لن يرى رصيد صندوقه ولا حركاته. ويبقى ربطه بصندوقه محفوظاً.' },
 };
 function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -165,6 +176,16 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
         text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على العميل في زوهو. يرى المندوب في «العملاء» عملاء هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون عملائه. اتركه فارغاً لإزالته.',
         okText: 'حفظ الرمز', field: { label: 'رمز المندوب', value: u.rep_code || '', placeholder: 'AMINE' },
         run: async (code) => { await post('rep', { rep_code: code }); toast('حُفظ رمز المندوب'); await refresh(); } })}>رمز المندوب{u.rep_code ? <> (<Ltr>{u.rep_code}</Ltr>)</> : null}</Button>
+      {/* ربط الصندوق: المدير يختاره من صناديق زوهو، ولا يُستنتج من الاسم */}
+      <Button onClick={async () => {
+        try {
+          const { boxes } = await api<{ boxes: { id: string; name: string }[] }>('/api/admin/boxes');
+          setAsk({ title: 'صندوق ' + u.display_name, okText: 'حفظ الربط',
+            text: 'اختر صندوقه في زوهو. يرى رصيد هذا الصندوق وحركاته وحده، بعد أن تفتح له قسم «الصندوق». و«دون صندوق» يلغي الربط ويغلق القسم.',
+            choices: { label: 'الصندوق في زوهو', value: u.box_account || '', options: [{ value: '', label: 'دون صندوق' }, ...boxes.map((b) => ({ value: b.id, label: b.name }))] },
+            run: async (account) => { await post('box', { account }); toast(account ? 'رُبط الصندوق' : 'أُلغي ربط الصندوق'); await refresh(); } });
+        } catch (e) { toast(errText(e), 'err'); }
+      }}>ربط الصندوق ({u.box_account ? 'مربوط' : 'غير مربوط'})</Button>
       {/* حذف أجهزة البصمة: لهاتف ضاع أو تغيّر. يبقى الدخول بالرمز السري */}
       {u.passkeys ? (
         <Button onClick={() => setAsk({ title: 'حذف البصمة لـ ' + u.display_name, okText: 'احذف البصمة', danger: true,

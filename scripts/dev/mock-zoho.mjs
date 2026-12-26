@@ -204,6 +204,36 @@ for (const c of CONTACTS.filter((x) => x.contact_type === 'vendor')) {
 }
 const vendorPayments = {};
 
+// الصناديق: أسماؤها ورموزها كما في زوهو، والأرصدة للتجربة. إسماعيل بالسالب. وحسابات نقدية ليست صناديق لا تظهر
+const BOXES = [
+  ['7418406000000261404', 'Bank – AGB', '512-01', 'bank', 1297175.87], [CIH, 'Cheques in Hand', '511-01', 'cash', 183250],
+  ['7418406000009849106', 'Endorsed Cheques', '511-02', 'cash', 0], ['7418406000013460006', 'Customer-Vendor Offset', '58-01', 'cash', 0],
+  ['7418406000000000361', 'Cash Box – Amine', '531-01', 'cash', 192500], ['7418406000006154296', 'Cash Box – Brahim', '531-02', 'cash', 10000],
+  ['7418406000000260478', 'Cash Box – Smail', '531-03', 'cash', -8000], ['7418406000012813002', 'Cash Box – Workshop', '531-04', 'cash', 0],
+  ['7418406000002900904', 'Cash Box – Yacine', '531-05', 'cash', 0], ['7418406000000260460', 'Cash Box – Zakaria', '531-07', 'cash', 29000],
+  ['7418406000004604696', 'Cash Box – Zekri Ben Omer', '531-08', 'cash', 0],
+  ['7418406000008443015', 'COFFER ALGER', '530-01', 'cash', 12855000], ['7418406000000811491', 'COFFER EL EULMA', '530-02', 'cash', 3000000],
+];
+// حركات كل صندوق: نمط يتكرر، والرصيد بعد كل حركة محسوب من الرصيد الحالي إلى الوراء. صندوق أمين 260 حركة (صفحتان)
+const BOX_PATTERN = [
+  ['expense', 'credit', 30000, '', '624-02', 'Transport of Goods'], ['customer_payment', 'debit', 51750, 'SARL COMINOX', '', ''],
+  ['customer_payment', 'debit', 38000, 'عميل نقدي', '', ''], ['expense', 'credit', 100000, '', '455-01', 'Partner Current Account – Amin'],
+  ['vendor_payment', 'credit', 32500, 'SARL ACIER FOURNISSEUR', '', ''], ['expense', 'credit', 8000, '', '62V-02E', 'Coolray – Maintenance'],
+  ['transfer_fund', 'credit', 660500, '', '530-01', 'COFFER ALGER', 'JARD CAISSE 2026'], ['vendorpayment_refund', 'debit', 740000.01, 'BADR', '', ''],
+  ['expense', 'credit', 2800, '', '624-01', 'Delivery Companies Fees', '', 'توصيل طلبية إلى سطيف'], ['fancy_type', 'debit', 1000, '', '', '', ''],
+];
+function boxMoves(id) {
+  const box = BOXES.find((b) => b[0] === id);
+  const n = { '7418406000000000361': 260, '7418406000000260478': 6, '7418406000000260460': 3 }[id] || 0;
+  let left = box ? box[4] : 0;
+  return Array.from({ length: n }, (_, i) => {
+    const [transaction_type, debit_or_credit, amount, payee, offset_account_code, offset_account_name, reference_number = '', description = ''] = BOX_PATTERN[(id.endsWith('478') ? i + 5 : i) % BOX_PATTERN.length];
+    const running_balance = Math.round(left * 100) / 100;
+    left -= debit_or_credit === 'debit' ? amount : -amount;
+    return { transaction_id: `9${id.slice(-6)}${String(i).padStart(4, '0')}`, date: day(-Math.floor(i / 4)), amount, transaction_type, transaction_type_formatted: 'Other', debit_or_credit, payee, offset_account_code, offset_account_name, reference_number, description, running_balance };
+  });
+}
+
 const log = [];
 const txns = {};
 // إيداعات سابقة، ودفعة مورد قديمة للشيك المظهّر ..29 (لتجربة التراجع عما أُنشئ قبل التطبيق)
@@ -363,6 +393,18 @@ http.createServer((req, res) => {
       const balances = { '7418406000000261404': 1297175.87, '7418406000000261410': 120000 };
       if (!(m[1] in balances)) return send({ code: 1002, message: 'Bank account read failed (mock)' }, 500);
       return send({ code: 0, bankaccount: { account_id: m[1], account_name: ACCOUNT_NAMES[m[1]], balance: balances[m[1]], bank_balance: 0 } });
+    }
+    // قسم «الصندوق»: كل الحسابات النقدية والبنكية، وحركات صندوق صفحة صفحة (الأحدث أولاً)
+    if (path === '/books/v3/bankaccounts' && req.method === 'GET') {
+      log.push('BOXES');
+      return send({ code: 0, bankaccounts: BOXES.map(([account_id, account_name, account_code, account_type, balance]) => ({ account_id, account_name, account_code, account_type, balance })) });
+    }
+    if (path === '/books/v3/banktransactions' && req.method === 'GET') {
+      const id = url.searchParams.get('account_id');
+      const per = Number(url.searchParams.get('per_page')), page = Number(url.searchParams.get('page') || 1);
+      log.push(`BOXMOVES ${id} ${page}`);
+      const all = boxMoves(id);
+      return send({ code: 0, banktransactions: all.slice((page - 1) * per, page * per), page_context: { page, per_page: per, has_more_page: all.length > page * per } });
     }
     if (path === '/books/v3/bills' && req.method === 'GET') {
       return send({ code: 0, bills: (BILLS[url.searchParams.get('vendor_id')] || []).map((b) => ({ ...b, balance: billLeft(b) })).filter((b) => b.balance > 0) });
