@@ -7,7 +7,6 @@ import { listDeposits, releaseDeposit } from './modules/deposit';
 import { handleReconcile } from './modules/reconcile';
 import { listStuck, resolveStuck } from './modules/stuck';
 import { actOnBankNotice, listBankNotices } from './modules/bankmail';
-import { ackReport, ackReportXlsx } from './modules/ackreport';
 import { probeImage } from './modules/image';
 import { handleNotifyAdmin } from './notifysettings';
 import { importReps, listMissingReps } from './reps';
@@ -31,7 +30,7 @@ function validateRepCode(v: unknown, role: Role): string | null {
   return code;
 }
 
-// رمز المندوب لحساب واحد فقط (24/11/2026): حسابان بالرمز نفسه يخلطان العملاء وإقرار الدين بينهما.
+// رمز المندوب لحساب واحد فقط (24/11/2026): حسابان بالرمز نفسه يخلطان العملاء بينهما.
 // فحص في الخادم لا فهرس فريد في القاعدة، حتى لا يفشل النشر إن كان في القاعدة تكرار قديم.
 async function assertRepCodeFree(env: Env, code: string | null, exceptId = 0): Promise<void> {
   if (!code) return;
@@ -199,9 +198,6 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
   // GET /api/admin/reconcile
   if (req.method === 'GET' && path === '/reconcile') return handleReconcile(env);
 
-  // GET /api/admin/ack و/ack/xlsx: تقرير إقرار الدين، قراءة فقط
-  if (req.method === 'GET' && path === '/ack') return ackReport(env, new URL(req.url));
-  if (req.method === 'GET' && path === '/ack/xlsx') return ackReportXlsx(env, new URL(req.url));
 
   // GET /api/admin/diag?image=<payment_id>
   if (req.method === 'GET' && path === '/diag') {

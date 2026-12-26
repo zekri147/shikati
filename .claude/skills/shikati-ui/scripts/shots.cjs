@@ -81,14 +81,10 @@ const SCREENS = [
   { name: 'coll-cat-sheet', path: '/#coll', act: async (p) => { await p.locator('.cat-btn').click(); }, full: false },
   { name: 'coll-customer', path: '/#coll/c/7418400000200001', full: false },
   { name: 'coll-customer-new', path: '/#coll/c/7418400000200006', full: false },
-  // إقرار الدين (حلّ محل المراجعة الأسبوعية يوم 8/11/2026): للمندوب يفتح التطبيق عليه حتى ينهيه (SHOTS_USER=amine)،
-  // والمدير صاحب رمز المندوب يصل إليه من قسم «العملاء»
-  { name: 'ack', path: '/#coll/ack', full: false },
   { name: 'admin-users', path: '/#admin/users' },
   { name: 'admin-user-sheet', path: '/#admin/users', act: async (p) => { await p.locator('.user-row').first().click(); }, full: false },
   { name: 'admin-verify', path: '/#admin/verify' },
   { name: 'admin-reconcile', path: '/#admin/reconcile' },
-  { name: 'admin-ack', path: '/#admin/ack' },
   { name: 'admin-notify', path: '/#admin/notify' },
   { name: 'admin-audit', path: '/#admin/audit' },
   { name: 'help', path: '/help' },

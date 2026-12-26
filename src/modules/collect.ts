@@ -1,23 +1,22 @@
 import { can } from '../sections';
 import type { Env, User } from '../env';
-import { HttpError, json, nowSec, readJson } from '../http';
-import { audit } from '../audit';
+import { HttpError, json, nowSec } from '../http';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
 import { todayAlgiers } from './constants';
 import type { AppModule } from './types';
-import { commentText, postReviewComment, type CommentResult } from './collcomment';
-import { ackAdmin, ackAdminClose, ackAdminUndo, ackAdminResolve, ackAdminSend, ackItems, ackList, ackStatus, cycleCollected, ensureSnapshot, saveAck } from './debtack';
 
 // قسم «التحصيل» (7/11/2026، بطلب ZEKRI): أرصدة العملاء المدينين لكل مندوب، قراءة فقط من زوهو.
 // نقل من تبويب «التحصيل» في قائمة الاتصال، لكن الأرقام هنا حيّة بدل سكربت الصباح.
 // العميل ينسب إلى مندوبه بالحقل المخصص «Owner» (cf_owner) على العميل في زوهو.
 // المندوب يرى عملاءه فقط، والتصفية في الخادم. المدير يرى الكل ويختار المندوب.
-// منذ 8/11/2026 (بطلب ZEKRI) إقرار الدين كل 14 يوماً بدل المراجعة الأسبوعية: في debtack.ts.
-// المراجعات القديمة باقية في coll_reviews، وللمدير إرسال ما لم يصل منها إلى زوهو.
-// الكتابة في زوهو نفسها في collcomment.ts وحده.
+// قراءة فقط. إقرار الدين كل 14 يوماً (8/11/2026) والمراجعة الأسبوعية قبله حُذفا يوم 26/12/2026 بطلب ZEKRI،
+// وبقيت بياناتهما في الجداول debt_snapshot وdebt_cycles وcoll_reviews وcoll_week_need، ولا يقرؤها التطبيق.
 
 const CACHE_KEY = 'coll_snapshot';
 const TTL = 600;            // عشر دقائق
+const OWNERS_KEY = 'coll_owners';   // مندوب كل عميل مدين، محفوظاً أطول من الأرصدة
+const OWNERS_TTL = 30 * 86400;
+const OWNERS_FRESH = 86400;  // المهمة المجدولة تجدده مرة في اليوم
 const MIN_REFRESH = 60;     // التحديث اليدوي لا يطلب زوهو أكثر من مرة في الدقيقة
 const MAX_PAGES = 10;
 const REP_RE = /^[A-Z][A-Z0-9 _-]{1,31}$/;
@@ -148,108 +147,27 @@ export async function getSnapshot(env: Env, refresh: boolean): Promise<Snapshot>
   const [contacts, invoices] = await Promise.all([fetchDebtors(env), fetchUnpaidInvoices(env)]);
   const snap: Snapshot = { at: nowSec(), today, customers: buildSnapshot(contacts, invoices, today) };
   await cachePut(env, CACHE_KEY, JSON.stringify(snap), TTL);
+  await cachePut(env, OWNERS_KEY, JSON.stringify({ at: snap.at, owners: snap.customers.filter((c) => c.owner).map((c) => [c.id, c.owner]) }), OWNERS_TTL);
   return snap;
 }
 
 const isOld = (c: CollCustomer) => c.late === null || c.late > 90;
-// مندوب كل عميل (رمزه) دون طلب جديد إلى زوهو: من أرصدة التحصيل المحفوظة، وإلا من آخر صورة دين.
+// مندوب كل عميل (رمزه) دون طلب جديد إلى زوهو: من آخر أرصدة جُلبت.
 // لتصفية «عملائي» في الشيكات (8/11/2026). العميل الذي ليس عليه دين قد لا يكون فيها.
+type Owners = { at: number; owners: [string, string][] };
 export async function customerOwners(env: Env): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
   try {
-    const cached = await cacheGet(env, CACHE_KEY);
-    if (cached) {
-      for (const c of (JSON.parse(cached) as Snapshot).customers) if (c.owner) out.set(c.id, c.owner);
-      return out;
-    }
-    const { results } = await env.DB.prepare(
-      'SELECT customer_id, rep FROM debt_snapshot WHERE cycle = (SELECT MAX(cycle) FROM debt_cycles WHERE ready = 1)',
-    ).all<{ customer_id: string; rep: string }>();
-    for (const r of results || []) out.set(r.customer_id, r.rep);
+    const saved = await cacheGet(env, OWNERS_KEY);
+    if (saved) return new Map((JSON.parse(saved) as Owners).owners);
   } catch (e) {
     console.error('customer owners', e instanceof Error ? e.message : e);
   }
-  return out;
+  return new Map();
 }
-
-// من يدخل صورة الدين: كل عميل مدين له مندوب (منذ 7/11/2026، بطلب ZEKRI)
-export const needsReview = (c: CollCustomer) => c.balance >= 1 && !!c.owner;
-
-// ——— المراجعات الأسبوعية القديمة (قبل 8/11/2026): للمدير إرسال ما لم يصل منها إلى زوهو ———
-
-const ID_RE = /^\d{10,25}$/;
-
-interface ReviewRow {
-  week: string; customer_id: string; rep: string; customer_name: string; balance: number; note: string;
-  username: string; reviewed_at: string; late: number; zoho_state: string; zoho_error: string | null;
-}
-const REVIEW_COLS = 'week, customer_id, rep, customer_name, balance, note, username, reviewed_at, late, zoho_state, zoho_error';
-
-// ——— الإرسال إلى زوهو (المرحلة الثالثة): الكتابة نفسها في collcomment.ts ———
-
-// القفل: الصف يصير «pending» بإدخال ذري، فلا يُرسل تعليقان للمراجعة نفسها
-const SENDABLE = "('none', 'failed')";
-
-async function sendRow(env: Env, actor: User, week: string, id: string): Promise<{ state: string; error?: string }> {
-  const lock = await env.DB.prepare(
-    `UPDATE coll_reviews SET zoho_state = 'pending', zoho_error = NULL WHERE week = ? AND customer_id = ? AND zoho_state IN ${SENDABLE}`,
-  ).bind(week, id).run();
-  if (!lock.meta.changes) throw new HttpError(409, 'هذه المراجعة أُرسلت إلى زوهو أو قيد الإرسال.');
-  const row = await env.DB.prepare(`SELECT ${REVIEW_COLS} FROM coll_reviews WHERE week = ? AND customer_id = ?`).bind(week, id).first<ReviewRow>();
-  if (!row) throw new HttpError(404, 'المراجعة غير موجودة.');
-  let result: CommentResult;
-  try {
-    result = await postReviewComment(env, row);
-  } catch (e) {
-    // خطأ قبل الإرسال (رمز الوصول مثلاً): زوهو لم يستقبل شيئاً
-    result = { state: 'failed', error: e instanceof HttpError ? e.publicMessage : 'تعذّر الاتصال بزوهو' };
-  }
-  if (result.state === 'done') {
-    await env.DB.prepare("UPDATE coll_reviews SET zoho_state = 'done', zoho_comment_id = ?, zoho_error = NULL WHERE week = ? AND customer_id = ?")
-      .bind(result.comment_id, week, id).run();
-  } else {
-    await env.DB.prepare('UPDATE coll_reviews SET zoho_state = ?, zoho_error = ? WHERE week = ? AND customer_id = ?')
-      .bind(result.state, result.error, week, id).run();
-  }
-  await audit(env, actor, 'coll.comment', result.state === 'done' ? 'ok' : 'error', row.customer_name,
-    result.state === 'done' ? undefined : `${result.state}: ${result.error}`);
-  return result.state === 'done' ? { state: 'done' } : { state: result.state, error: result.error };
-}
-
-// ——— للمدير: المراجعات التي لم تصل إلى زوهو، في كل الأسابيع ———
-
-async function unsent(env: Env) {
-  const { results } = await env.DB.prepare(
-    `SELECT ${REVIEW_COLS} FROM coll_reviews WHERE zoho_state != 'done' ORDER BY week DESC, reviewed_at DESC LIMIT 200`,
-  ).all<ReviewRow>();
-  return (results || []).map((r) => ({
-    week: r.week, id: r.customer_id, rep: r.rep, name: r.customer_name, note: r.note, at: r.reviewed_at,
-    state: r.zoho_state, error: r.zoho_error, text: commentText(r),
-  }));
-}
-
-function adminTarget(b: { week?: string; customer_id?: string }) {
-  const week = String(b.week || '');
-  const id = String(b.customer_id || '');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(week) || !ID_RE.test(id)) throw new HttpError(400, 'المراجعة غير صالحة.');
-  return { week, id };
-}
-
-// إرسال مراجعة لم تُرسل أو رفضها زوهو. لا يشمل «unknown»: تلك تحتاج تحقق المدير أولاً.
-async function adminSend(req: Request, env: Env, user: User): Promise<Response> {
-  const { week, id } = adminTarget(await readJson(req));
-  return json({ ok: true, ...(await sendRow(env, user, week, id)) });
-}
-
-// بعد أن يتحقق المدير في زوهو من مراجعة انقطع ردها (أو بقيت «قيد الإرسال» لتوقف الخادم): موجودة (تُقفل) أو غير موجودة (تصبح قابلة للإرسال)
-async function adminResolve(req: Request, env: Env, user: User): Promise<Response> {
-  const b = await readJson<{ week?: string; customer_id?: string; found?: boolean }>(req);
-  const { week, id } = adminTarget(b);
-  const r = await env.DB.prepare("UPDATE coll_reviews SET zoho_state = ?, zoho_error = ? WHERE week = ? AND customer_id = ? AND zoho_state IN ('unknown', 'pending')")
-    .bind(b.found ? 'done' : 'failed', b.found ? null : 'تحقق المدير: غير موجود في زوهو', week, id).run();
-  if (!r.meta.changes) throw new HttpError(409, 'هذه المراجعة ليست بانتظار التحقق.');
-  await audit(env, user, 'coll.comment.resolve', 'ok', id, b.found ? 'found' : 'not_found');
-  return json({ ok: true });
+// من المهمة المجدولة: يبقى «عملائي» صحيحاً حتى إن لم يفتح أحد شاشة الديون
+export async function refreshOwners(env: Env): Promise<void> {
+  const saved = await cacheGet(env, OWNERS_KEY);
+  if (!saved || nowSec() - (JSON.parse(saved) as Owners).at > OWNERS_FRESH) await getSnapshot(env, true);
 }
 
 async function repNames(env: Env): Promise<Record<string, string>> {
@@ -286,11 +204,6 @@ export async function handleCollect(req: Request, env: Env, user: User): Promise
   const customers = rep === ''
     ? (isAdmin ? snap.customers : [])
     : snap.customers.filter((c) => (rep === '-' ? c.owner === '' : c.owner === rep));
-  // إقرار الدين: صورة الدورة الحالية، وجواب كل عميل فيها
-  const cs = await ensureSnapshot(env);
-  const ackRep = isAdmin ? (rep && rep !== '-' ? rep : undefined) : own;
-  // «بلا مندوب»: لا عملاء له في الصورة
-  const noAck = isAdmin && rep === '-';
   return json({
     at: snap.at * 1000,
     today: snap.today,
@@ -301,17 +214,6 @@ export async function handleCollect(req: Request, env: Env, user: User): Promise
     reps: isAdmin ? summarize(snap.customers) : undefined,
     // الاسم الظاهر لكل رمز مندوب له حساب، فيرى المدير «إسماعيل» بدل SMAIL (24/11/2026)
     rep_names: isAdmin ? await repNames(env) : undefined,
-    ack: {
-      ...cs,
-      // كل من له رمز مندوب يقرّ بدين عملاء رمزه، والمدير منهم (دون قفل)
-      can_ack: !!own,
-      items: cs.state === 'ready' && !noAck && (ackRep || isAdmin) ? await ackItems(env, cs.cycle, ackRep) : {},
-      // المدير: تقدّم المندوبين والاعتراضات والدورات الماضية، والمراجعات القديمة التي لم تصل إلى زوهو
-      admin: isAdmin && cs.state === 'ready' ? await ackAdmin(env, cs.cycle) : undefined,
-      old_unsent: isAdmin ? await unsent(env) : undefined,
-      // تحصيل الدورة لكل مندوب: للمندوب رمزه وحده، وللمدير الكل
-      collected: noAck ? {} : await cycleCollected(env, cs, snap.customers, isAdmin ? undefined : own || '-'),
-    },
   });
 }
 
@@ -323,16 +225,6 @@ export const collectModule: AppModule = {
   allow: (user) => user.role === 'admin' || (can(user, 'customers') && !!normRep(user.rep_code)),
   async handle(req, env, user, subpath) {
     if (req.method === 'GET' && (subpath === '' || subpath === '/')) return handleCollect(req, env, user);
-    if (req.method === 'GET' && subpath === '/status') return ackStatus(env, user);
-    if (req.method === 'GET' && subpath === '/ack') return ackList(env, user);
-    if (req.method === 'POST' && subpath === '/ack') return saveAck(req, env, user);
-    if (req.method === 'POST' && subpath === '/ack/send' && user.role === 'admin') return ackAdminSend(req, env, user);
-    if (req.method === 'POST' && subpath === '/ack/resolve' && user.role === 'admin') return ackAdminResolve(req, env, user);
-    if (req.method === 'POST' && subpath === '/ack/close' && user.role === 'admin') return ackAdminClose(req, env, user);
-    if (req.method === 'POST' && subpath === '/ack/undo' && user.role === 'admin') return ackAdminUndo(req, env, user);
-    // المراجعات الأسبوعية القديمة: للمدير وحده
-    if (req.method === 'POST' && subpath === '/review/send' && user.role === 'admin') return adminSend(req, env, user);
-    if (req.method === 'POST' && subpath === '/review/resolve' && user.role === 'admin') return adminResolve(req, env, user);
     throw new HttpError(404, 'غير موجود.');
   },
 };

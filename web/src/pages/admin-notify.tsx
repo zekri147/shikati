@@ -5,7 +5,7 @@ import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, Textarea } from '@/components/ui/input';
 import { Modal, ModalActions } from '@/components/ui/dialog';
-import { Segmented, ToggleChips } from '@/components/ui/segmented';
+import { Segmented } from '@/components/ui/segmented';
 import { Block } from '@/features/cheques/pickers';
 import { FormError, Note } from '@/components/shell';
 import { Num } from '@/components/ltr';
@@ -14,8 +14,8 @@ import { api, errText } from '@/lib/api';
 import { countNoun, fmtDateTime } from '@/lib/format';
 
 type Settings = {
-  handover: boolean; rejected: boolean; late: boolean; review: boolean; admin_daily: boolean; handover_remind: boolean;
-  morning_hour: number; review_hour: number; review_days: number[]; late_days: number;
+  handover: boolean; rejected: boolean; late: boolean; admin_daily: boolean; handover_remind: boolean;
+  morning_hour: number; late_days: number;
 };
 type Person = { id: number; display_name: string; role: string; devices: number };
 type LogRow = { id: number; at: string; body: string; devices: number; to_id: number | null; to_name: string | null; by_name: string | null };
@@ -25,11 +25,8 @@ const TYPES: { key: keyof Settings; title: string; desc: string }[] = [
   { key: 'handover_remind', title: 'استلام ينتظر التأكيد', desc: 'كل صباح لمن سُلّمت إليه شيكات ولم يؤكد استلامها.' },
   { key: 'rejected', title: 'شيك مرفوض', desc: 'للمدير، ولمندوب العميل، ولمن سجّله، ولمن كان في عهدته.' },
   { key: 'late', title: 'شيكات تأخر إيداعها', desc: 'كل صباح لمن هي في عهدته.' },
-  { key: 'review', title: 'تذكير إقرار الدين', desc: 'مرة في اليوم حتى يكمل المندوب إقرار صورة الدين.' },
   { key: 'admin_daily', title: 'ملخص تنبيهات اليوم', desc: 'كل صباح للمدير.' },
 ];
-// أيام الأسبوع بالترتيب الذي تبدأ به دورة إقرار الدين (السبت). القيمة رقم اليوم: 0 الأحد ... 6 السبت
-const DAYS = [['6', 'السبت'], ['0', 'الأحد'], ['1', 'الإثنين'], ['2', 'الثلاثاء'], ['3', 'الأربعاء'], ['4', 'الخميس'], ['5', 'الجمعة']] as const;
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
 const LATE = [3, 4, 5, 6, 7, 8, 10, 12, 14, 21, 30];
 const BODY_MAX = 200;
@@ -129,16 +126,6 @@ export function NotifyTab() {
             {[...new Set([...LATE, s.late_days])].sort((a, b) => a - b).map((d) => <option key={d} value={d}>{dayCount(d)} في الحوزة</option>)}
           </Select>
         </Field>
-        <Field label="ساعة تذكير الإقرار">
-          <Select label="ساعة تذكير الإقرار" value={String(s.review_hour)} onChange={(v) => set('review_hour', Number(v))}>
-            {HOURS.map((h) => <option key={h} value={h}>{h}:00</option>)}
-          </Select>
-        </Field>
-        <div className="mb-3">
-          <span className="mb-2 block text-sm font-semibold">أيام تذكير الإقرار</span>
-          <ToggleChips label="أيام تذكير الإقرار" value={s.review_days.map(String)} onChange={(v) => set('review_days', v.map(Number))}
-            options={DAYS.map(([value, label]) => ({ value, label }))} />
-        </div>
       </Block>
       <Note>تنطبق على كل المستخدمين، وتبدأ من الفحص التالي (كل ساعة من 7:00 إلى 20:00). أيام التأخر هنا للإشعار وحده، وشاشة «ما يحتاج متابعة» تبقى على 7 أيام.</Note>
       <Button variant="primary" size="lg" disabled={saving} blocked={!dirty} onClick={save}>{saving ? 'جارٍ الحفظ…' : 'احفظ الإعدادات'}</Button>
