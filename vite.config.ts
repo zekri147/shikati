@@ -25,7 +25,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         app: r('./web/app.html'),
-        admin: r('./web/admin.html'),
         login: r('./web/login.html'),
         setup: r('./web/setup.html'),
         help: r('./web/help.html'),

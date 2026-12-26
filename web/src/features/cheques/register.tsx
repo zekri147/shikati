@@ -1,11 +1,9 @@
 // تسجيل شيك جديد: صورة الشيك ← قراءة المبلغ والرقم بكلود ← اختيار العميل بالبحث ← دفعة في زوهو،
 // ومع وجهة «مورد آخر» دفعة مورد من حساب الشيكات المظهّرة.
-// في أعلاها سؤالان (23/12/2026، بطلب ZEKRI): استلمنا من عميل أو دفعنا لمورد؟ ثم بشيك أو بتحويل بنكي؟
-// شيك المورد في outcheque.tsx، والتحويل من عميل أو إلى مورد في transfer.tsx. ودفعة المورد للمدير ولمن أذن له،
-// وغيره لا يرى السؤال الأول.
+// منذ 26/12/2026 (بطلب ZEKRI) لكل نوع شاشته في قسمه، فلا سؤال عن الطرف ولا الطريقة: شيك من عميل هنا (قسم الشيكات)،
+// وشيك المورد في outcheque.tsx، والتحويل من عميل أو إلى مورد في transfer.tsx. ودفعة المورد للمدير ولمن أذن له.
 // القراءة اقتراح فقط، ولا يُكتب شيء في زوهو قبل «تسجيل الشيك» في بطاقة التأكيد.
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowUpFromLine, Landmark, ReceiptText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/datefield';
 import { Modal, ModalActions } from '@/components/ui/dialog';
@@ -23,7 +21,7 @@ import { AllocList, KV, PartyPicker, type Party, type Suggest } from './pickers'
 import { GroupField } from './edit';
 import { OutChequeForm } from './outcheque';
 import { TransferForm } from './transfer';
-import { BigInput, FormBar, KindSwitch, RegisterShell, ShotArea, SideRow } from './regkit';
+import { BigInput, FormBar, RegisterShell, ShotArea, SideRow } from './regkit';
 import type { Line } from './types';
 
 export const LOC_FROM_LABEL: Record<string, string> = { 'الجزائر': 'ALGER', 'العلمة': 'EL EULMA' };
@@ -75,19 +73,14 @@ export function useChequePhoto(reader: boolean, kind: 'in' | 'out',
   return { image, reading, readNote, onFile };
 }
 
-// العميل المختار مسبقاً: من زر «سجّل شيكاً منه» في صفحة العميل (8/11/2026، بطلب ZEKRI). يُؤخذ مرة واحدة
-let preset: Party | null = null;
-export function registerFor(p: Party) { preset = p; location.hash = '#cheques/new'; }
-
-export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => void; onClose: () => void }) {
+export function RegisterPage({ party, method, onDone, onClose }: {
+  party: 'customer' | 'vendor'; method: 'cheque' | 'transfer'; onDone: (pid: string) => void; onClose: () => void;
+}) {
   const [opts, setOpts] = useState<Options | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [party, setParty] = useState<'customer' | 'vendor'>('customer');
-  const [method, setMethod] = useState<'cheque' | 'transfer'>('cheque');
   // المورد الذي ندفع له، غير مورد التظهير أدناه
   const [payee, setPayee] = useState<Party | null>(null);
-  const [outKey, setOutKey] = useState(0);
-  const [customer, setCustomer] = useState<Party | null>(() => { const p = preset; preset = null; return p; });
+  const [customer, setCustomer] = useState<Party | null>(null);
   const [suggest, setSuggest] = useState<Suggest | null>(null);
   const [vendor, setVendor] = useState<Party | null>(null);
   const [amount, setAmount] = useState('');
@@ -115,24 +108,13 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
     if (d) setDestination((cur) => (cur === 'Autre Fournisseur' ? cur : d));
   });
 
-  if (loadError) return <RegisterShell onClose={onClose} kindSwitch={null}><ErrorBox>{loadError}</ErrorBox></RegisterShell>;
-  if (!opts) return <RegisterShell onClose={onClose} kindSwitch={null}><SkeletonList className="mt-0" rows={4} /></RegisterShell>;
-  if (!opts.can_register) return <RegisterShell onClose={onClose} kindSwitch={null}><Empty>ليست لديك صلاحية تسجيل الشيكات.</Empty></RegisterShell>;
-
-  // سؤالان بدل قائمة أنواع. الطريقة تبقى عند تغيير الطرف، والطرف والموقع مشتركان بين الشيك والتحويل،
-  // وصورة الإشعار وبياناته تبقى بين تحويل العميل وتحويل المورد. العنوان يقول ماذا يُسجَّل.
-  const kindSwitch = (
-    <div className="flex flex-col gap-2">
-      {opts.out_banks ? (
-        <KindSwitch label="ممّن أو لمن الدفعة" value={party} onChange={setParty}
-          options={[{ value: 'customer', label: 'استلمنا من عميل', icon: ArrowDownToLine }, { value: 'vendor', label: 'دفعنا لمورد', icon: ArrowUpFromLine }]} />
-      ) : null}
-      <KindSwitch label="طريقة الدفع" value={method} onChange={setMethod}
-        options={[{ value: 'cheque', label: 'شيك', icon: ReceiptText }, { value: 'transfer', label: 'تحويل بنكي', icon: Landmark }]} />
-    </div>
-  );
   const title = `${method === 'cheque' ? 'شيك' : 'تحويل'} ${party === 'customer' ? 'من عميل' : 'لمورد'}`;
-  const shell = { onClose, kindSwitch, title };
+  const shell = { onClose, title };
+  if (loadError) return <RegisterShell {...shell}><ErrorBox>{loadError}</ErrorBox></RegisterShell>;
+  if (!opts) return <RegisterShell {...shell}><SkeletonList className="mt-0" rows={4} /></RegisterShell>;
+  if (!opts.can_register) return <RegisterShell {...shell}><Empty>ليست لديك صلاحية تسجيل الشيكات.</Empty></RegisterShell>;
+
+  if (party === 'vendor' && !opts.out_banks) return <RegisterShell {...shell}><Empty>دفعات الموردين يسجّلها المدير ومن أذن له بها.</Empty></RegisterShell>;
   if (method === 'transfer') {
     return (
       <TransferForm shell={shell} opts={opts} party={party} who={party === 'vendor' ? payee : customer} setWho={party === 'vendor' ? setPayee : setCustomer}
@@ -141,8 +123,7 @@ export function RegisterPage({ onDone, onClose }: { onDone: (pid: string) => voi
   }
   if (party === 'vendor') {
     return (
-      <OutChequeForm key={outKey} shell={shell} opts={opts} vendor={payee} setVendor={setPayee} location={location} setLocation={setLocation}
-        onDone={() => { setPayee(null); setOutKey((k) => k + 1); scrollTo({ top: 0 }); }} />
+      <OutChequeForm shell={shell} opts={opts} vendor={payee} setVendor={setPayee} location={location} setLocation={setLocation} onDone={onDone} />
     );
   }
 

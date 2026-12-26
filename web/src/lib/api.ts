@@ -37,7 +37,7 @@ export const isRefused = (e: unknown) => e instanceof ApiError && !isCutOff(e) &
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export type Me = {
-  user: { username: string; display_name: string; role: 'admin' | 'rep'; rep_code: string | null };
+  user: { username: string; display_name: string; role: 'admin' | 'rep'; rep_code: string | null; can_vendor?: boolean };
   modules: { id: string; title: string }[];
 };
 

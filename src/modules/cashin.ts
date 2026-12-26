@@ -58,7 +58,7 @@ export async function collectUnsettled(env: Env, pid: string): Promise<boolean> 
 
 const LOCKED: Record<string, string> = {
   pending: 'تحصيل هذا الشيك قيد التنفيذ الآن. انتظر قليلاً ثم حدّث الصفحة.',
-  unknown: 'محاولة سابقة لتحصيل هذا الشيك لم تُعرف نتيجتها. تحقق في زوهو، ثم احسمها في الإدارة من تبويب «التحقق».',
+  unknown: 'محاولة سابقة لتحصيل هذا الشيك لم تُعرف نتيجتها. تحقق في زوهو، ثم احسمها في «الإدارة»، ثم «التحقق».',
   done: 'سُجّل تحصيل هذا الشيك من قبل في التطبيق.',
 };
 
@@ -193,7 +193,7 @@ export async function collectPayment(env: Env, actor: Actor, pid: string, date: 
     up = null;
   }
   if (!up || !up.data) {
-    const msg = `${NO_RETRY_PREFIX} طلب التحصيل. لا تعد المحاولة: افتح ${what} في زوهو، فإن كانت حالته «${STATUS.COLLECTED}» فقد تم، ثم احسمه في الإدارة من تبويب «التحقق».`;
+    const msg = `${NO_RETRY_PREFIX} طلب التحصيل. لا تعد المحاولة: افتح ${what} في زوهو، فإن كانت حالته «${STATUS.COLLECTED}» فقد تم، ثم احسمه في «الإدارة»، ثم «التحقق».`;
     await finish('unknown', msg);
     return out('unknown', 504, msg);
   }

@@ -1,11 +1,13 @@
 import * as React from 'react';
-import { Menu as MenuIcon, RefreshCw } from 'lucide-react';
+import { House, Menu as MenuIcon, RefreshCw } from 'lucide-react';
 import { relTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui/dropdown';
 import { toggleTheme, useTheme } from '@/lib/theme';
 import { logout } from '@/lib/api';
+import { goTo } from '@/lib/hash';
+import { HOME, placeHash, placeTitle, type PlaceId } from '@/lib/places';
 
 // الشعار الأبيض على اللوح الأسود (قاعدة هوية إيلوناك: على الداكن يوضع الشعار الأبيض)
 export function Logo() {
@@ -15,7 +17,7 @@ export function Logo() {
 export type MenuLink = { href: string; label: string };
 
 // رأس الصفحات خارج التطبيق (الإدارة والمساعدة والدخول والإعداد)، ميداني 2.0 منذ 3/12/2026 بطلب ZEKRI:
-// لوح أسود بزاوية مقطوعة، فيه مربع الحرف الأول الأحمر للقائمة كما في «اليوم»، والعنوان الكبير، والشعار الأبيض يساراً.
+// لوح أسود بزاوية مقطوعة، فيه مربع الحرف الأول الأحمر للقائمة والعنوان الكبير، والشعار الأبيض يساراً.
 // دون قائمة (bare) في الدخول والإعداد. وما تحت العنوان (الأرقام أو الشرح) في children
 export function PageTop({ title, sub, name, links = [], showLogout = true, bare, children }: {
   title: React.ReactNode; sub?: React.ReactNode; name?: string; links?: MenuLink[]; showLogout?: boolean; bare?: boolean; children?: React.ReactNode;
@@ -44,7 +46,7 @@ export function PageTop({ title, sub, name, links = [], showLogout = true, bare,
   );
 }
 
-// القائمة: الاسم، والروابط، والوضع، والخروج مفصولاً بخط. في التطبيق يفتحها مربع الحرف الأول في رأس «اليوم»
+// القائمة: الاسم، والروابط، والوضع، والخروج مفصولاً بخط، في صفحة المساعدة. وفي التطبيق نفسه قسم «حسابي»
 export function UserMenu({ name, links = [], showLogout = true, children }: { name?: string; links?: MenuLink[]; showLogout?: boolean; children: React.ReactElement }) {
   const theme = useTheme();
   const themeLabel = theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن';
@@ -124,7 +126,7 @@ export function FormError({ children }: { children?: React.ReactNode }) {
   return <div role="alert" className="mt-2 min-h-[1.6em] text-base text-danger">{children}</div>;
 }
 
-// اللوح الأسود في أعلى الشاشة (ميداني 2.0، 3/12/2026): رأس «اليوم» وصفحة الشيك وصفحة العميل والإقرار.
+// اللوح الأسود في أعلى الشاشة (ميداني 2.0، 3/12/2026): رأس الرئيسية وصفحة الشيك وصفحة العميل والإقرار.
 // بعرض الشاشة كاملاً من حافتها العليا، وتُقطع زاويته السفلية اليمنى وحدها (هوية إيلوناك). يوضع أول عنصر داخل Main.
 export function Slab({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div className={cn('slab cut-hero -mx-4 -mt-[calc(16px+env(safe-area-inset-top))] bg-hero px-4 pb-8 pt-[calc(12px+env(safe-area-inset-top))] text-white [&_:focus-visible]:outline-white', className)}>{children}</div>;
@@ -135,23 +137,36 @@ export function SlabTop({ onBack, extra, end }: { onBack: () => void; extra?: Re
   return (
     <div className="flex min-h-11 items-center justify-between gap-3">
       <SlabBack onClick={onBack} />
-      {extra ? <span className="min-w-0 truncate text-base font-semibold">{extra}</span> : null}
-      {end || <span aria-hidden className="size-11 flex-none" />}
+      {extra ? <span className="min-w-0 flex-1 truncate text-base font-semibold">{extra}</span> : null}
+      <span className="flex flex-none gap-2">{end}<HomeButton onDark /></span>
     </div>
   );
 }
 
-// رأس الشاشة دون لوح (الإيداع والشيكات والتنبيهات والتحصيل): رجوع اختياري، ثم العنوان، ثم أداة اختيارية
-export function ScreenHead({ title, onBack, end, className }: { title: React.ReactNode; onBack?: () => void; end?: React.ReactNode; className?: string }) {
+// زر «الرئيسية» في كل شاشة بعد القسم (26/12/2026): لا شريط تنقل، فالعودة من هنا أو بالرجوع خطوة خطوة
+export function HomeButton({ onDark }: { onDark?: boolean }) {
+  return (
+    <button type="button" onClick={() => goTo(HOME)} aria-label="الرئيسية"
+      className={cn('home-btn flex size-11 flex-none items-center justify-center', onDark ? 'bg-hero-raised text-white active:bg-press-on-dark' : 'bg-surface text-foreground active:bg-surface-alt')}>
+      <House aria-hidden className="size-5.5" strokeWidth={1.8} />
+    </button>
+  );
+}
+
+// رأس الشاشة دون لوح: رجوع إلى القسم (up)، واسم القسم فوق العنوان، ثم أداة اختيارية، ثم «الرئيسية».
+// وفي شاشة القسم نفسها (up="home") الرجوع هو إلى الرئيسية، فلا زر ثانٍ لها
+export function ScreenHead({ title, up, end, className }: { title: React.ReactNode; up: PlaceId | 'home'; end?: React.ReactNode; className?: string }) {
   return (
     <div className={cn('flex min-h-11 items-center gap-3', className)}>
-      {onBack ? (
-        <button type="button" onClick={onBack} aria-label="رجوع" className="flex size-11 flex-none items-center justify-center bg-surface text-foreground active:bg-surface-alt">
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5.5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m9 6 6 6-6 6" /></svg>
-        </button>
-      ) : null}
-      <h1 className="m-0 min-w-0 flex-1 text-2xl font-bold leading-tight">{title}</h1>
+      <button type="button" onClick={() => goTo(up === 'home' ? HOME : placeHash(up))} aria-label={up === 'home' ? 'رجوع إلى الرئيسية' : 'رجوع إلى ' + placeTitle(up)} className="flex size-11 flex-none items-center justify-center bg-surface text-foreground active:bg-surface-alt">
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5.5" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m9 6 6 6-6 6" /></svg>
+      </button>
+      <div className="flex min-w-0 flex-1 flex-col">
+        {up === 'home' ? null : <span className="text-sm leading-snug text-muted">{placeTitle(up)}</span>}
+        <h1 className="m-0 text-2xl font-bold leading-tight">{title}</h1>
+      </div>
       {end}
+      {up === 'home' ? null : <HomeButton />}
     </div>
   );
 }

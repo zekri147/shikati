@@ -1,32 +1,30 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Modal, ModalActions } from '@/components/ui/dialog';
-import { ErrorBox, Footer, Main, Note, SkeletonList, type MenuLink } from '@/components/shell';
-import { api, errText, type Me } from '@/lib/api';
+import { ErrorBox, Footer, Main, Note, SkeletonList } from '@/components/shell';
+import { api, errText, logout, type Me } from '@/lib/api';
 import { replaceHash, useHash } from '@/lib/hash';
 import { load, save } from '@/lib/storage';
 import { readCache, writeCache } from '@/lib/cache';
 import { ChequesModule } from '@/features/cheques/ChequesModule';
 import { CollModule } from '@/features/coll/CollModule';
-import { AppNav } from '@/components/nav';
+import { LockStrip } from '@/components/nav';
+import { ACK, hasAck as canAck, HOME, openWhileLocked, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
+import { toggleTheme } from '@/lib/theme';
+import { HomeScreen, PlaceScreen } from './places';
 import { ackLeft, initAck, loadAckStatus, setAfterAck, useAckStatus } from '@/lib/ack';
 import { toast } from '@/components/toast';
 import { enablePasskey, passkeyOnDevice, passkeySupported } from '@/lib/passkey';
 import { disablePush, enablePush, pushState, syncPush, testPush, type PushState } from '@/lib/push';
 
-const MODULES: Record<string, React.ComponentType<{ me: Me; hash: string; links: MenuLink[] }>> = { cheques: ChequesModule, coll: CollModule };
+// الإدارة تُحمَّل حين يفتحها المدير وحده
+const AdminModule = lazy(() => import('./admin'));
+const MODULES: Record<string, React.ComponentType<{ me: Me; hash: string }>> = { cheques: ChequesModule, coll: CollModule, admin: AdminModule };
 
 // العنوان لحظة فتح التطبيق: فارغ عند الفتح من الأيقونة وبعد الدخول، وفيه الشاشة عند الفتح من إشعار أو رابط
 const OPENED_AT = typeof location !== 'undefined' ? location.hash.replace(/^#/, '') : '';
-// ما يبقى مفتوحاً للمندوب قبل أن ينهي إقرار الدين: شاشة الإقرار، وتسجيل الشيك (اختيار ZEKRI يوم 8/11/2026)،
-// والتنبيهات لتأكيد استلام الشيكات المسلَّمة إليه وحده (24/11/2026): الشيك المسلَّم مقفل على الجميع حتى يؤكد،
-// فلا ينتظر إنهاء الإقرار. شاشة التنبيهات تعرض له أثناء القفل قسم الاستلام وحده.
-const ACK = '#coll/ack';
-const REGISTER = '#cheques/new';
-// شاشة البداية «اليوم» (ميداني 2.0، 3/12/2026): ما في العهدة وما يحتاج الموظف الآن، والتصوير زر واحد منها
-const TODAY = '#cheques/today';
-const ALERTS = '#cheques/alerts';
-const LOCK_OPEN = [ACK, REGISTER, ALERTS];
+// التسجيل تحل صفحة ما سُجّل محله: يُعرف به أن الشاشة المقفلة جاءت بعد تسجيل ناجح
+const FORMS = ['#cheques/new', '#cheques/transfer', '#cheques/out/new', '#cheques/out/transfer'];
 
 // الهيكل العام: يقرأ المستخدم والأقسام المتاحة له، ويعرض القسم المطلوب بحسب العنوان بعد #
 export function AppPage() {
@@ -38,35 +36,37 @@ export function AppPage() {
     api<Me>('/api/me').then((m) => { setMe(m); writeCache('me', m); }).catch((e) => setMe((old) => { if (!old) setError(errText(e)); return old; }));
   }, []);
 
-  const available = me ? me.modules.filter((m) => MODULES[m.id]) : [];
+  const places = me ? placesOf(me) : [];
+  const allowed = (id: string) => (id === 'admin' ? me?.user.role === 'admin' : !!me?.modules.some((m) => m.id === id)) && !!MODULES[id];
 
-  // إقرار الدين (8/11/2026، بطلب ZEKRI): المندوب الذي لم يُنهِ إقرار صورة الدورة لا يفتح إلا الإقرار والتسجيل.
+  // إقرار الدين (8/11/2026، بطلب ZEKRI): المندوب الذي لم يُنهِ إقرار صورة الدورة لا يفتح إلا الإقرار والتسجيل وتأكيد الاستلام،
+  // والأقسام تعرض الباقي مقفلاً (openWhileLocked).
   // المدير لا يُقفل عليه. الحالة الأخيرة محفوظة على الهاتف، فيعمل القفل فوراً، ثم تُحدَّث من الخادم.
   if (me) initAck(me.user.username);
   const ack = useAckStatus();
-  const hasAck = !!me && !!me.user.rep_code && available.some((m) => m.id === 'coll');
+  const hasAck = !!me && canAck(me);
   useAckRefresh(hasAck);
   const locked = hasAck && me!.user.role === 'rep' && ackLeft(ack) > 0;
 
-  // شاشة البداية: «اليوم» في كل فتح للتطبيق (منذ 3/12/2026، وقبلها التسجيل بطلب ZEKRI يوم 8/11/2026)،
+  // شاشة البداية: الرئيسية في كل فتح للتطبيق (منذ 26/12/2026، وقبلها «اليوم»)،
   // أو الإقرار للمندوب ما دام لم ينهه (المدير لا يُقفل عليه).
-  // مرة واحدة عند الفتح، وقبل الرسم، فلا تظهر شاشة الإيداع لحظة. الفتح من إشعار أو رابط يبقى على شاشته.
+  // مرة واحدة عند الفتح، وقبل الرسم. الفتح من إشعار أو رابط يبقى على شاشته.
   const landed = useRef(false);
   const autoHash = useRef('');
   useLayoutEffect(() => {
     if (!me || landed.current) return;
     landed.current = true;
-    if (!OPENED_AT && available.some((m) => m.id === 'cheques')) { autoHash.current = locked ? ACK : TODAY; replaceHash(autoHash.current); }
+    if (!OPENED_AT) { autoHash.current = locked ? ACK : HOME; replaceHash(autoHash.current); }
   }, [me]);
-  // القفل: أي شاشة أخرى تعود إلى الإقرار، وتُحفظ لتُفتح بعده. وإن وصلت الحالة بعد أن فتح التطبيق على التسجيل تلقائياً، يُنقل إلى الإقرار
+  // القفل: أي شاشة أخرى تعود إلى الإقرار، وتُحفظ لتُفتح بعده. وإن وصلت الحالة بعد أن فتح التطبيق على الرئيسية تلقائياً، يُنقل إلى الإقرار
   useLayoutEffect(() => {
     if (!locked) return;
-    const auto = hash === TODAY && autoHash.current === TODAY;
-    if (LOCK_OPEN.includes(hash) && !auto) return;
+    const auto = hash === HOME && autoHash.current === HOME;
+    if (openWhileLocked(hash) && !auto) return;
     if (!auto && hash && hash !== '#') {
       setAfterAck(hash);
       // بعد تسجيل شيك: رسالة النجاح نفسها تذكر أن الشيك يُفتح بعد الإقرار
-      if (prevHash.current === REGISTER && hash.startsWith('#cheques/c/')) toast('تم تسجيل الشيك. أكمل إقرار الدين، ثم افتحه من آخر الشاشة.');
+      if (FORMS.includes(prevHash.current) && /\/c\//.test(hash)) toast('تم التسجيل. أكمل إقرار الدين، ثم افتح ما سجّلته من آخر الشاشة.');
       else toast('أكمل إقرار الدين أولاً، ثم تُفتح لك الشاشة التي طلبتها.', 'warn');
     }
     autoHash.current = ACK;
@@ -75,34 +75,38 @@ export function AppPage() {
   const prevHash = useRef(hash);
   useEffect(() => { prevHash.current = hash; }, [hash]);
 
+  // العنوان: الرئيسية، أو القسم، أو عملية فيه. وما لا يعرفه التطبيق أو لا يحق للمستخدم يعود إلى الرئيسية، ومنه «اليوم» القديم
+  const place = placeOfHash(hash);
   const wanted = hash.slice(1).split('/')[0];
-  const mod = available.find((m) => m.id === wanted) || available[0];
-  useEffect(() => { if (mod) document.title = mod.title; }, [mod?.id]);
+  const known = hash === HOME || (place ? places.includes(place) : allowed(wanted) && hash !== '#cheques/today');
+  useLayoutEffect(() => { if (me && landed.current && !known) replaceHash(HOME); }, [me, known, hash]);
+  const Mod = known && !place && hash !== HOME ? MODULES[wanted] : null;
+  useEffect(() => { if (!Mod) document.title = place?.title || 'ميداني'; }, [Mod, place]);
 
-  // روابط القائمة: الأقسام الأخرى، والإدارة للمدير، والمساعدة
-  // الأقسام في شريط التنقل السفلي، فلا تُكرَّر في القائمة
-  const links: MenuLink[] = [
-    ...(me?.user.role === 'admin' ? [{ href: '/admin', label: 'الإدارة' }] : []),
-    { href: '/?passkey=1', label: 'الدخول بالبصمة' },
-    { href: '/?notify=1', label: 'إشعارات الهاتف' },
-    { href: '/help', label: 'المساعدة وطريقة الاستعمال' },
-  ];
-  const Mod = mod ? MODULES[mod.id] : null;
+  // «حسابي»: البصمة والإشعارات نافذتان فوق القسم، تُفتحان من جديد كلما طُلبتا
+  const [ask, setAsk] = useState({ passkey: 0, notify: 0 });
+  const onAct = (a: AccountAct) => {
+    if (a === 'theme') toggleTheme();
+    else if (a === 'logout') logout();
+    else setAsk((s) => ({ ...s, [a]: s[a] + 1 }));
+  };
+  const strip = locked && hash !== ACK && !FORMS.includes(hash);
 
   return (
     <>
       <Main className="pt-[calc(16px+env(safe-area-inset-top))]">
         {error ? <ErrorBox>{error}</ErrorBox>
           : !me ? <SkeletonList className="mt-0" />
-            : !Mod ? <p className="text-muted">لا توجد أقسام متاحة لحسابك.</p>
-              : <Mod key={mod!.id} me={me} hash={hash} links={links} />}
+            : place && places.includes(place) ? <PlaceScreen key={place.id} place={place} me={me} locked={locked} onAct={onAct} />
+              : Mod ? <Suspense fallback={<SkeletonList className="mt-0" />}><Mod key={wanted} me={me} hash={hash} /></Suspense>
+                : <HomeScreen me={me} locked={locked} />}
       </Main>
       <Footer />
-      {me ? <AppNav hash={hash} modules={available.map((m) => m.id)} locked={locked} left={ackLeft(ack)} /> : null}
+      {strip ? <LockStrip left={ackLeft(ack)} /> : null}
       {/* الترحيب بعد القفل لا فوقه: ينتظر حالة الإقرار، فيراه المندوب حين يُفتح له التطبيق */}
       {me && (!hasAck || ack) && !locked && hash !== ACK ? <Welcome name={me.user.display_name} rep={me.user.role === 'rep'} /> : null}
-      {me ? <PasskeyOffer /> : null}
-      {me ? <NotifyOffer admin={me.user.role === 'admin'} /> : null}
+      {me ? <PasskeyOffer key={'p' + ask.passkey} now={ask.passkey > 0} /> : null}
+      {me ? <NotifyOffer key={'n' + ask.notify} now={ask.notify > 0} admin={me.user.role === 'admin'} /> : null}
     </>
   );
 }
@@ -132,30 +136,23 @@ function Welcome({ name, rep }: { name: string; rep: boolean }) {
   if (!open) return null;
   return (
     <Modal open={open} onClose={close} title={'مرحباً ' + name}>
-      {rep ? (
-        // المندوب (8/11/2026): التسجيل أولاً، ثم عملاؤه، ثم الإيداع، والإقرار كل أسبوعين
-        <>
-          <p>ميداني مكانك لعملائك وشيكاتهم. عملك فيه:</p>
-          <ol className="my-1 mb-3 ps-6 [&>li]:my-2">
-            <li>كل شيك تستلمه: زر التصوير الأحمر في وسط الشريط السفلي. أو من صفحة العميل: «سجّل شيكاً من هذا العميل».</li>
-            <li>عملاؤك وديونهم وفواتيرهم في «التحصيل»، مع الاتصال وواتساب.</li>
-            <li>الشيكات التي سلّمتها للبنك: في «الإيداع» حدّدها، ثم اسحب الزر الأحمر لتأكيد الإيداع.</li>
+      <p>ميداني يفتح على «الرئيسية»، وفيها الأقسام. ادخل القسم أولاً، ثم اختر العملية.</p>
+      <ol className="my-1 mb-3 ps-6 [&>li]:my-2">
+        <li>كل شيك تستلمه: «الشيكات»، ثم «تسجيل شيك من عميل». والتحويل البنكي في قسم «التحويلات».</li>
+        <li>الشيكات التي سلّمتها للبنك: «الشيكات»، ثم «إيداع». حدّدها، ثم اسحب الزر الأحمر لتأكيد الإيداع.</li>
+        {rep ? (
+          <>
+            <li>ديون عملائك وفواتيرهم: «العملاء»، ثم «الديون»، ومنها الاتصال وواتساب.</li>
             <li>كل أسبوعين صباح السبت: أقِرّ بدين عملائك قبل أي عمل آخر.</li>
-          </ol>
-        </>
-      ) : (
-        <>
-          {/* المدير: يفتح على «اليوم»، ويتابع المناديب من التنبيهات والتحصيل والإدارة */}
-          <p>ميداني مكانك لشيكات العملاء وتحصيلهم، ويفتح على «اليوم» في كل مرة:</p>
-          <ol className="my-1 mb-3 ps-6 [&>li]:my-2">
-            <li>كل ما تستلمه: زر التصوير الأحمر في وسط الشريط السفلي، ثم «شيك» أو «تحويل بنكي». ودفعتك لمورد: اختر «دفعنا لمورد» أولاً.</li>
-            <li>الشيكات التي سلّمتها للبنك: في «الإيداع» حدّدها، ثم اسحب الزر الأحمر لتأكيد الإيداع.</li>
-            <li>المتابعة: الجرس أعلى «اليوم» للتنبيهات، و«التحصيل» لديون العملاء وإقرار المناديب.</li>
-            <li>الإدارة من «القائمة»: المستخدمون، والعمليات بانتظار التحقق، وتقرير الإقرار.</li>
-          </ol>
-        </>
-      )}
-      <Note>المساعدة في القائمة: المس الحرف الأول من اسمك أعلى شاشة «اليوم».</Note>
+          </>
+        ) : (
+          <>
+            <li>ما ندفعه نحن، بشيك أو تحويل: قسم «الموردون».</li>
+            <li>المستخدمون والتحقق والتقارير: قسم «الإدارة».</li>
+          </>
+        )}
+      </ol>
+      <Note>العدد الأحمر على القسم هو ما ينتظرك فيه. والمساعدة في «حسابي».</Note>
       <ModalActions>
         <Button variant="primary" onClick={close} autoFocus>فهمت، ابدأ</Button>
         <Button asChild><a href="/help" onClick={() => save(WELCOME_KEY, '1')}>اقرأ المساعدة</a></Button>
@@ -165,10 +162,10 @@ function Welcome({ name, rep }: { name: string; rep: boolean }) {
 }
 
 // عرض الدخول بالبصمة: مرة واحدة بعد الدخول على هاتف يدعمها ولم تُفعَّل عليه (بعد بطاقة الترحيب)،
-// ومتى شاء الموظف من «القائمة» (العنوان ‎/?passkey=1). البصمة لا تخرج من الهاتف.
+// ومتى شاء الموظف من «حسابي» (أو العنوان ‎/?passkey=1). البصمة لا تخرج من الهاتف.
 const ASKED_KEY = 'shikati-passkey-asked';
-function PasskeyOffer() {
-  const asked = new URLSearchParams(location.search).get('passkey') === '1';
+function PasskeyOffer({ now }: { now: boolean }) {
+  const asked = now || new URLSearchParams(location.search).get('passkey') === '1';
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -192,7 +189,7 @@ function PasskeyOffer() {
   return (
     <Modal open={open} onClose={close} busy={busy} title="الدخول بالبصمة">
       <p>{passkeyOnDevice() ? 'البصمة مفعّلة على هذا الهاتف. يمكنك تفعيلها من جديد إن حُذفت.' : 'ادخل في المرة القادمة ببصمتك أو بوجهك بدل الاسم والرمز السري.'}</p>
-      <Note>البصمة لا تخرج من هاتفك ولا تُرسل إلى التطبيق. والرمز السري يبقى صالحاً. إن ضاع الهاتف، يحذف المدير بصمته من صفحة الإدارة.</Note>
+      <Note>البصمة لا تخرج من هاتفك ولا تُرسل إلى التطبيق. والرمز السري يبقى صالحاً. إن ضاع الهاتف، يحذف المدير بصمته من الإدارة.</Note>
       {error ? <p className="mt-2 text-base text-danger">{error}</p> : null}
       <ModalActions>
         <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التفعيل…' : 'فعّل البصمة'}</Button>
@@ -202,11 +199,11 @@ function PasskeyOffer() {
   );
 }
 
-// إشعارات الهاتف: تُعرض مرة واحدة بعد عرض البصمة (في فتح لاحق)، ومتى شاء الموظف من «القائمة» (العنوان ‎/?notify=1).
+// إشعارات الهاتف: تُعرض مرة واحدة بعد عرض البصمة (في فتح لاحق)، ومتى شاء الموظف من «حسابي» (أو العنوان ‎/?notify=1).
 // البطاقة نفسها تعرض حالة الهاتف: غير مفعّلة، أو مفعّلة (مع التجربة والإيقاف)، أو ممنوعة، أو تحتاج التثبيت في آيفون.
 const NOTIFY_KEY = 'shikati-notify-asked';
-function NotifyOffer({ admin }: { admin: boolean }) {
-  const asked = new URLSearchParams(location.search).get('notify') === '1';
+function NotifyOffer({ now, admin }: { now: boolean; admin: boolean }) {
+  const asked = now || new URLSearchParams(location.search).get('notify') === '1';
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -266,7 +263,7 @@ function NotifyOffer({ admin }: { admin: boolean }) {
       ) : state === 'denied' ? (
         <p>منعت الإشعارات لميداني في هذا الهاتف. لتفعيلها: افتح إعدادات الهاتف، ثم التطبيقات، ثم ميداني (أو كروم)، ثم الإشعارات، واسمح بها. ثم عد إلى هنا.</p>
       ) : state === 'install' ? (
-        <p>في آيفون تعمل الإشعارات بعد تثبيت ميداني على الشاشة الرئيسية: زر المشاركة في سفاري، ثم «إضافة إلى الشاشة الرئيسية»، ثم افتح ميداني من أيقونته وفعّل الإشعارات من «القائمة».</p>
+        <p>في آيفون تعمل الإشعارات بعد تثبيت ميداني على الشاشة الرئيسية: زر المشاركة في سفاري، ثم «إضافة إلى الشاشة الرئيسية»، ثم افتح ميداني من أيقونته وفعّل الإشعارات من «حسابي».</p>
       ) : (
         <p>متصفح هذا الهاتف لا يدعم الإشعارات. افتح ميداني من كروم، أو من أيقونته على الشاشة الرئيسية.</p>
       )}

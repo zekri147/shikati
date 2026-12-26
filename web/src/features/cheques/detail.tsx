@@ -146,7 +146,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
         {d.can_endorse ? <EndorsePanel d={d} reload={reload} innerRef={endorseRef} /> : null}
         {d.wrong_account ? <Note tone="warn">{isAdmin ? d.wrong_account + '.' : 'سُجّل هذا الشيك في حساب خطأ في زوهو. أبلغ المدير ليصحّحه قبل إيداعه.'}</Note> : null}
         {d.box_alert ? <Note tone="alert">صندوق غير مطابق: {d.box_alert}</Note> : null}
-        {lock && lock.state === 'unknown' ? <Note tone="alert">بانتظار التحقق: انقطع الرد أثناء إيداع هذا الشيك أو التراجع عن إيداعه. تحقق في زوهو، ثم احسمه في الإدارة من تبويب «التحقق».</Note> : null}
+        {lock && lock.state === 'unknown' ? <Note tone="alert">بانتظار التحقق: انقطع الرد أثناء إيداع هذا الشيك أو التراجع عن إيداعه. تحقق في زوهو، ثم احسمه في «الإدارة»، ثم «التحقق».</Note> : null}
 
         {/* الصورة أولاً وكبيرة: هي الدليل الذي يطابقه الموظف مع الشيك في يده. تُكبَّر باللمس */}
         {d.has_image ? (
@@ -269,8 +269,8 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
         onDeposited?.(); reload();
       }} /> : null}
       {deletingTransfer && td ? <DeleteTransferDialog t={{ payment_id: d.id, customer: d.customer, amount: d.amount, bank: tr || '', date: d.date, effect: td.effect }}
-        onClose={(deleted) => { setDeletingTransfer(false); if (deleted) { onDeposited?.(); navigate('#cheques'); } }} /> : null}
-      {undoOpen && u ? <UndoDialog d={d} onClose={(after) => { setUndoOpen(false); if (after === 'gone') navigate('#cheques'); else if (after === 'reload') { reload(); onDeposited?.(); } }} /> : null}
+        onClose={(deleted) => { setDeletingTransfer(false); if (deleted) { onDeposited?.(); navigate('#cheques/transfers'); } }} /> : null}
+      {undoOpen && u ? <UndoDialog d={d} onClose={(after) => { setUndoOpen(false); if (after === 'gone') navigate('#cheques/all'); else if (after === 'reload') { reload(); onDeposited?.(); } }} /> : null}
     </>
   );
 }

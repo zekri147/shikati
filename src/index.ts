@@ -3,6 +3,7 @@ import { NO_RETRY_DEPOSITOR, NO_RETRY_PREFIX } from './modules/constants';
 import { assertSameOrigin, errorResponse, HttpError, json } from './http';
 import { currentUser, login, logout, requireUser } from './auth';
 import { handleAdmin } from './admin';
+import { canEndorse } from './modules/endorse';
 import { canUse, modules } from './modules';
 import { handleSetup, setupAvailable } from './setup';
 import { loginOptions, loginVerify, registerOptions, registerVerify } from './passkey';
@@ -25,7 +26,7 @@ async function handleApi(req: Request, env: Env, path: string): Promise<Response
   if (path === '/api/me' && req.method === 'GET') {
     const user = await requireUser(req, env);
     return json({
-      user: { username: user.username, display_name: user.display_name, role: user.role, rep_code: user.rep_code || null },
+      user: { username: user.username, display_name: user.display_name, role: user.role, rep_code: user.rep_code || null, can_vendor: canEndorse(user) },
       modules: modules.filter((m) => canUse(m, user)).map((m) => ({ id: m.id, title: m.title })),
     });
   }
@@ -70,10 +71,9 @@ export default {
       if (url.pathname === '/' || url.pathname === '/admin') {
         const user = await currentUser(req, env);
         if (!user) return Response.redirect(new URL('/login', url).toString(), 302);
-        if (url.pathname === '/admin' && user.role !== 'admin') {
-          return Response.redirect(new URL('/', url).toString(), 302);
-        }
-        return env.ASSETS.fetch(new Request(new URL(url.pathname === '/' ? '/app.html' : '/admin.html', url), req));
+        // الإدارة قسم داخل التطبيق منذ 26/12/2026، والعنوان القديم (في إشعارات سابقة) يفتحه
+        if (url.pathname === '/admin') return Response.redirect(new URL(user.role === 'admin' ? '/#s/admin' : '/', url).toString(), 302);
+        return env.ASSETS.fetch(new Request(new URL('/app.html', url), req));
       }
       if (url.pathname === '/setup') {
         if (!(await setupAvailable(env))) return Response.redirect(new URL('/login', url).toString(), 302);

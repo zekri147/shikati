@@ -1,6 +1,6 @@
 // العهدة: من يحمل الشيك فعلياً (المرحلة الثانية من خطة التحصيل، 7/11/2026).
 // في قاعدة التطبيق وحدها. منذ 23/11/2026 (بطلب ZEKRI): التسليم ببطاقة تأكيد تعرض الشيكات والمستلم،
-// ولعدة شيكات مرة واحدة، والمستلم يؤكد الاستلام من قسم مستقل في أعلى شاشة التنبيهات.
+// ولعدة شيكات مرة واحدة، والمستلم يؤكد الاستلام من قسم مستقل في أعلى «تسليم واستلام».
 // الشيك المسلَّم لا يُودَع ولا يُظهَّر حتى يؤكد المستلم أو يُلغى التسليم (الفحص في الخادم).
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -210,7 +210,7 @@ export function HandoverDialog({ items, onClosed, initialTo }: { items: HandCheq
   );
 }
 
-// ——— للمستلم: قسم مستقل في أعلى شاشة التنبيهات بما سُلّم إليه، يؤكد منه الاستلام (بطلب ZEKRI يوم 23/11/2026) ———
+// ——— للمستلم: قسم مستقل في أعلى «تسليم واستلام» بما سُلّم إليه، يؤكد منه الاستلام (بطلب ZEKRI يوم 23/11/2026) ———
 
 export function IncomingSection({ items, onChanged }: { items: HandCheque[]; onChanged: () => void }) {
   const [busy, setBusy] = useState('');
@@ -275,53 +275,6 @@ export function IncomingSection({ items, onChanged }: { items: HandCheque[]; onC
       <Button variant="primary" className="mt-3 w-full py-3" disabled={!!busy} onClick={acceptAll}>
         {busy === 'all' ? 'جارٍ الحفظ…' : n === 1 ? 'استلمته، هو في يدي' : n === 2 ? 'استلمت الشيكين، هما في يدي' : `استلمت ${chequeWord(n)}، كلها في يدي`}
       </Button>
-    </section>
-  );
-}
-
-// ——— في شاشة الإيداع: لوح أسود صغير بما سُلّم إليّ (ميداني 2.0) ———
-// «في يدي، أكّد» يؤكد الكل مرة واحدة. ولمطابقة كل شيك مع صورته أو رفض أحدها: قسم الاستلام في التنبيهات
-export function IncomingBox({ items, onChanged }: { items: HandCheque[]; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false);
-  if (!items.length) return null;
-  const givers = [...new Set(items.map((c) => c.custody?.from).filter(Boolean))] as string[];
-  const n = items.length;
-  const names = items.slice(0, 2).map((c) => c.customer).join(' · ') + (n > 2 ? ' …' : '');
-
-  async function acceptAll() {
-    setBusy(true);
-    try {
-      const r = await api('/api/m/cheques/custody/batch', { method: 'POST', body: { action: 'accept', payment_ids: items.map((c) => c.id) } });
-      const res = r.results as { id: string; ok: boolean; error?: string }[];
-      const ok = res.filter((x) => x.ok).length;
-      const failed = res.find((x) => !x.ok);
-      if (ok) { haptic('success'); toast(ok === 1 ? 'استلمت الشيك، وصار في عهدتك.' : `استلمت ${chequeWord(ok, true)}، وصارت في عهدتك.`); }
-      if (failed) toast(failed.error || 'لم يُسجَّل استلام بعض الشيكات.', 'err');
-      onChanged();
-    } catch (e) {
-      toast(errText(e), 'err');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <section aria-label="استلام ينتظر تأكيدك" className="incoming-box cut mt-4 flex flex-col gap-3 bg-hero px-4 py-4 text-white">
-      <div className="flex items-center gap-3">
-        <span aria-hidden className="flex size-9 flex-none items-center justify-center bg-white font-bold text-ink-black">{(givers[0] || 'ز').charAt(0)}</span>
-        <span className="flex min-w-0 flex-1 flex-col leading-snug">
-          <span className="text-base font-bold">{givers.join(' و') || 'زميل'} سلّمك {n === 1 ? 'شيكاً' : n === 2 ? 'شيكين' : chequeWord(n)}</span>
-          <span className="truncate text-sm text-on-dark-muted">{names} · <Amount value={sum(items)} /></span>
-        </span>
-      </div>
-      <div className="grid grid-cols-[1.3fr_1fr] gap-2">
-        <Button variant="primary" className="cut-sm py-2" disabled={busy} onClick={acceptAll}>
-          {busy ? 'جارٍ الحفظ…' : n === 1 ? 'في يدي، أكّد' : n === 2 ? 'هما في يدي، أكّد' : 'كلها في يدي، أكّد'}
-        </Button>
-        <Button asChild className="border-line-on-dark bg-transparent py-2 text-white hover:bg-press-on-dark active:bg-press-on-dark">
-          <a href="#cheques/alerts">{n === 1 ? 'ليس معي' : 'أحدها ليس معي'}</a>
-        </Button>
-      </div>
     </section>
   );
 }

@@ -1,27 +1,26 @@
-// التحويل البنكي: من عميل، أو إلى مورد (منذ 23/12/2026، بطلب ZEKRI). النموذج واحد، فالصورة وبياناتها تبقى عند تغيير الطرف.
-// إلى مورد (vendortransfer.ts): دفعة مورد من حساب البنك مباشرة، وقائمتها تحتها، ومنها الحذف.
+// التحويل البنكي: من عميل، أو إلى مورد (منذ 23/12/2026، بطلب ZEKRI). النموذج واحد، ولكل طرف عنوانه في قسمه.
+// إلى مورد (vendortransfer.ts): دفعة مورد من حساب البنك مباشرة، والحذف من صفحتها.
 // من عميل (بموافقة ZEKRI يوم 21/11/2026): دفعة عميل بطريقة «تحويل بنكي» موزّعة على أقدم فواتيره.
 // منذ 25/11/2026: في الحوزة ثم إيداع فوري في البنك المختار، كما تفرض قاعدة التحقق في زوهو. لا عهدة، ولا يظهر في قوائم الشيكات.
 // منذ 24/11/2026 (بطلب ZEKRI): بحالة «مودع في البنك»، والمدير يحصّله من «في البنك بانتظار التحصيل» كالشيك،
 // وصورة الإشعار إجبارية، والتحويل المحصّل لا يُحذف حتى يُتراجع عن تحصيله من صفحته.
 // لا يُكتب شيء في زوهو قبل «سجّل التحويل» في بطاقة التأكيد، ولا إعادة بعد انقطاع الرد.
-// تحته «تحويلات سجّلتها»: آخر 30 يوماً، ومنها التراجع (حذف الدفعة) لصاحب التحويل وللمدير.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// القوائم في «قائمة التحويلات» و«ما دُفع لهم»، والحذف من صفحة التحويل لصاحبه وللمدير.
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DateField } from '@/components/ui/datefield';
-import { CLOSE_MS, Modal, ModalActions, Sheet, SheetOption } from '@/components/ui/dialog';
+import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { Amount, Ltr, Num } from '@/components/ltr';
 import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff, isRefused } from '@/lib/api';
-import { afterOverlay } from '@/lib/back';
 import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
 import { AllocList, KV, PartyPicker, type Party } from './pickers';
 import { shrink } from './media';
 import { BankBalance } from './outcheque';
-import { CardList, detailHash } from './ui';
+import { CardList } from './ui';
 import type { Options } from './register';
 import { BigInput, FormBar, RegisterShell, ShotArea, SideRow, type Shell } from './regkit';
 import type { Line } from './types';
@@ -33,7 +32,7 @@ type Form = {
   bank: string; bankLabel: string; location: string; locationLabel: string; image: string;
 };
 
-// العميل أو المورد والموقع من الشاشة الأم، فيبقيان عند التبديل بين الشيك والتحويل
+// العميل أو المورد والموقع من الشاشة الأم
 export function TransferForm({ shell, opts, party, who, setWho, location, setLocation, onDone }: {
   shell: Shell; opts: Options; party: Side; who: Party | null; setWho: (p: Party | null) => void;
   location: string; setLocation: (v: string) => void; onDone: (pid: string) => void;
@@ -53,7 +52,6 @@ export function TransferForm({ shell, opts, party, who, setWho, location, setLoc
   const [loud, setLoud] = useState(false);
   const [checking, setChecking] = useState(false);
   const [confirm, setConfirm] = useState<Preview | null>(null);
-  const [listKey, setListKey] = useState(0);
   const requestId = useRef(newRequestId());
   const locked = useRef<Record<Side, boolean>>({ customer: false, vendor: false });
   const errRef = useRef<HTMLDivElement>(null);
@@ -148,20 +146,18 @@ export function TransferForm({ shell, opts, party, who, setWho, location, setLoc
 
       <div ref={errRef}>{error ? <FormError>{error}</FormError> : null}</div>
 
-      {toVendor ? <VendorTransfersList key={'v' + listKey} /> : <TransfersList key={'c' + listKey} />}
 
       <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label={toVendor ? 'سجّل تحويل المورد' : 'سجّل التحويل'} amount={parseAmount(amount)} onSubmit={submit} />
 
       {confirm && form ? (
         <TransferConfirm requestId={requestId} form={form} preview={confirm} onClose={(res, cut) => {
           setConfirm(null);
-          if (cut) { locked.current[party] = true; setListKey((k) => k + 1); }
+          if (cut) { locked.current[party] = true; }
           if (res) {
-            toast(res.warning || toVendor ? `سُجّل تحويل من ${form.bankLabel} إلى ${form.who.name}` : `سُجّل تحويل ${form.who.name} إلى ${form.bankLabel}`, res.warning ? 'warn' : 'ok');
+            toast(res.warning || (toVendor ? `سُجّل تحويل من ${form.bankLabel} إلى ${form.who.name}` : `سُجّل تحويل ${form.who.name} إلى ${form.bankLabel}`), res.warning ? 'warn' : 'ok');
             reset();
-            setListKey((k) => k + 1);
-            // تحويل العميل تُفتح صفحته كالشيك. وتحويل المورد لا صفحة له: يظهر في القائمة تحت النموذج
-            setTimeout(() => (toVendor ? scrollTo({ top: 0 }) : onDone(res.payment_id)), 0);
+            // تُفتح صفحته كالشيك
+            setTimeout(() => onDone(res.payment_id), 0);
           }
         }} />
       ) : null}
@@ -224,116 +220,36 @@ function TransferConfirm({ requestId, form, preview, onClose }: { requestId: Rea
   );
 }
 
-type Transfer = {
-  id: string; payment_id: string | null; state: 'done' | 'unknown'; customer: string | null; amount: number; date: string;
-  bank: string; reference: string | null; by: string | null; can_undo: boolean; collected: boolean;
-};
+type Unsettled = { id: string; state: 'done' | 'unknown'; customer?: string | null; vendor?: string | null; amount: number; date: string; bank: string; reference: string | null };
 
-// تحويلات سجّلتها: آخر 30 يوماً، للاطلاع. كل سطر يفتح صفحة التحويل، ومنها الحذف في «المزيد» كالشيك (بطلب ZEKRI يوم 25/11/2026)
-function TransfersList() {
-  const [list, setList] = useState<Transfer[] | null>(null);
-  const [error, setError] = useState('');
-  const load = useCallback(() => {
-    api<{ transfers: Transfer[] }>('/api/m/cheques/transfers').then((r) => { setList(r.transfers); setError(''); }).catch((e) => setError(errText(e)));
-  }, []);
-  useEffect(load, [load]);
-
-  if (error) return <Note tone="warn">{error}</Note>;
-  if (!list || !list.length) return null;
+// التحويلات التي لم تُعرف نتيجتها في آخر 30 يوماً: لا دفعة مؤكدة لها في زوهو، فلا تظهر في القائمة نفسها.
+// في أعلى «قائمة التحويلات» و«ما دُفع لهم»، حتى لا يسجّلها الموظف مرة ثانية
+export function UnsettledTransfers({ party }: { party: Side }) {
+  const [list, setList] = useState<Unsettled[]>([]);
+  useEffect(() => {
+    api<{ transfers: Unsettled[] }>(party === 'vendor' ? '/api/m/cheques/vendor-transfers' : '/api/m/cheques/transfers')
+      .then((r) => setList(r.transfers.filter((t) => t.state === 'unknown'))).catch(() => { /* القائمة نفسها تعرض خطأ الاتصال */ });
+  }, [party]);
+  if (!list.length) return null;
   return (
     <section className="mt-4">
-      <h2 className="mb-2 mt-0 text-sm font-semibold text-muted">تحويلات سجّلتها في آخر 30 يوماً</h2>
+      <h2 className="mb-2 mt-0 text-sm font-semibold text-muted">لم تُعرف نتيجتها</h2>
       <CardList>
         {list.map((t) => (
-          <li key={t.id} className="flex items-center gap-2 px-4 py-2">
-            {/* المس التحويل لتفتح صفحته: منها يحصّله المدير أو يتراجع عن تحصيله، ومنها الحذف */}
-            <a href={t.payment_id ? detailHash(t.payment_id) : undefined} aria-label={`تفاصيل تحويل ${t.customer || ''}`}
-              className="min-w-0 flex-1 text-inherit no-underline">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate font-semibold">{t.customer}</span>
-                <Amount value={t.amount} className="flex-none font-semibold" />
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
-                <span>{t.bank}</span>
-                <span aria-hidden>·</span>
-                <Num>{fmtDate(t.date)}</Num>
-                {t.reference ? <><span aria-hidden>·</span><Ltr>{t.reference}</Ltr></> : null}
-                {t.by ? <><span aria-hidden>·</span><span>{t.by}</span></> : null}
-                {t.state === 'unknown' ? <Badge tone="warn">بانتظار التحقق</Badge>
-                  : t.collected ? <Badge tone="neutral">محصّل</Badge> : <Badge tone="neutral">بانتظار التحصيل</Badge>}
-              </div>
-            </a>
+          <li key={t.id} className="px-4 py-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="min-w-0 truncate font-semibold">{t.vendor || t.customer}</span>
+              <Amount value={t.amount} className="flex-none font-semibold" />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
+              <span>{t.bank}</span><span aria-hidden>·</span><Num>{fmtDate(t.date)}</Num>
+              {t.reference ? <><span aria-hidden>·</span><Ltr>{t.reference}</Ltr></> : null}
+              <Badge tone="warn">بانتظار التحقق</Badge>
+            </div>
           </li>
         ))}
       </CardList>
-    </section>
-  );
-}
-
-type VendorTransfer = {
-  id: string; payment_id: string | null; state: 'done' | 'unknown'; vendor: string | null; amount: number; date: string;
-  bank: string; reference: string | null; by: string | null;
-};
-
-// تحويلات الموردين: آخر 30 يوماً. لا صفحة لها، فلمس السطر يفتح لوحة سفلية فيها الحذف، ثم بطاقة التأكيد
-function VendorTransfersList() {
-  const [list, setList] = useState<VendorTransfer[] | null>(null);
-  const [error, setError] = useState('');
-  const [picked, setPicked] = useState<VendorTransfer | null>(null);
-  const [sheet, setSheet] = useState(false);
-  const [deleting, setDeleting] = useState<VendorTransfer | null>(null);
-  const load = useCallback(() => {
-    api<{ transfers: VendorTransfer[] }>('/api/m/cheques/vendor-transfers').then((r) => { setList(r.transfers); setError(''); }).catch((e) => setError(errText(e)));
-  }, []);
-  useEffect(load, [load]);
-
-  if (error) return <Note tone="warn">{error}</Note>;
-  if (!list || !list.length) return null;
-  return (
-    <section className="mt-4">
-      <h2 className="mb-2 mt-0 text-sm font-semibold text-muted">تحويلات الموردين في آخر 30 يوماً</h2>
-      <CardList>
-        {list.map((t) => (
-          <li key={t.id}>
-            <button type="button" aria-haspopup="dialog" onClick={() => { setPicked(t); setSheet(true); }}
-              className="vt-row block min-h-11 w-full px-4 py-2 text-start active:bg-surface-alt">
-              <span className="flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate font-semibold">{t.vendor}</span>
-                <Amount value={t.amount} className="flex-none font-semibold" />
-              </span>
-              <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
-                <span>من {t.bank}</span>
-                <span aria-hidden>·</span>
-                <Num>{fmtDate(t.date)}</Num>
-                {t.reference ? <><span aria-hidden>·</span><Ltr>{t.reference}</Ltr></> : null}
-                {t.by ? <><span aria-hidden>·</span><span>{t.by}</span></> : null}
-                {t.state === 'unknown' ? <Badge tone="warn">بانتظار التحقق</Badge> : null}
-              </span>
-            </button>
-          </li>
-        ))}
-      </CardList>
-
-      <Sheet open={sheet} onClose={() => setSheet(false)} title={picked?.vendor || 'تحويل لمورد'} action={<Button onClick={() => setSheet(false)}>إغلاق</Button>}>
-        {picked ? (
-          <>
-            <dl className="m-0 px-4 pb-2">
-              <KV label="المبلغ"><Amount value={picked.amount} /></KV>
-              <KV label="من بنك">{picked.bank}</KV>
-              <KV label="تاريخ التحويل"><Num>{fmtDate(picked.date)}</Num></KV>
-              <KV label="رقم المرجع">{picked.reference ? <Ltr>{picked.reference}</Ltr> : ''}</KV>
-            </dl>
-            {picked.state === 'done' && picked.payment_id
-              ? <SheetOption selected={false} label={<span className="text-danger">احذف التحويل…</span>} onClick={() => { setSheet(false); afterOverlay(() => setDeleting(picked)); }} />
-              : <Note tone="warn" className="mx-4">لم تُعرف نتيجة هذا التحويل. يتحقق منه المدير في زوهو، ثم يحسمه من تبويب «التحقق».</Note>}
-          </>
-        ) : null}
-      </Sheet>
-      {deleting ? (
-        <DeleteTransferDialog vendor t={{ payment_id: deleting.payment_id!, customer: deleting.vendor || '', amount: deleting.amount, bank: deleting.bank, date: deleting.date,
-          effect: 'تُحذف دفعة المورد من زوهو، فتعود فواتيره غير مدفوعة ويعود المبلغ إلى رصيد البنك في زوهو. الحذف لا يسترجع المال من البنك.' }}
-          onClose={(deleted) => { setDeleting(null); if (deleted) load(); }} />
-      ) : null}
+      <p className="mb-0 mt-2 text-sm text-muted">لا تسجّلها مرة ثانية. يتحقق منها المدير في زوهو، ثم يحسمها من «الإدارة»، ثم «التحقق».</p>
     </section>
   );
 }

@@ -1,5 +1,5 @@
 // الشيكات والتحويلات الصادرة لموردين، قراءة فقط (بطلب ZEKRI يوم 7/12/2026): شيكات الشركة من حسابات البنوك،
-// وشيكات العملاء المظهّرة، ومنذ 23/12/2026 التحويلات البنكية. في شاشة «الشيكات» بتبديل «واردة | صادرة»، للمدير ولمن أذن له بدفعات الموردين.
+// وشيكات العملاء المظهّرة، ومنذ 23/12/2026 التحويلات البنكية. «ما دُفع لهم» في قسم الموردين، للمدير ولمن أذن له بدفعات الموردين.
 // العنوان #cheques/out. المظهّر المربوط بشيك العميل يفتح صفحته، وشيك الشركة يفتح صفحته هو (outdetail.tsx) وفيها التعديل والحذف.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FilterButton, ListTools } from '@/components/search';
@@ -13,23 +13,12 @@ import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
 import { norm, outWord, sum } from '@/lib/format';
+import { UnsettledTransfers } from './transfer';
 import { CardList, ChequeCard, outHash, weekGroups } from './ui';
 import type { Cheque, OutCheque } from './types';
 
 const PAGE = 60;
 const KINDS: [string, string, string][] = [['', 'كل الصادرة', 'كل الأنواع'], ['company', 'شيكات الشركة', 'من الشركة'], ['endorsed', 'شيكات عملاء مظهّرة', 'مظهّرة'], ['transfer', 'تحويلات بنكية', 'تحويلات']];
-
-// عنوان القائمتين، الواردة والصادرة
-export const LIST_TITLE = 'الشيكات والتحويلات';
-
-// التبديل بين الشيكات الواردة (كل الشيكات) والصادرة، تحت العنوان
-export function InOutSwitch({ current }: { current: 'in' | 'out' }) {
-  return (
-    <Segmented label="الواردة أو الصادرة" className="mt-3" value={current === 'out' ? 'out' : 'in'}
-      options={[{ value: 'in', label: 'واردة' }, { value: 'out', label: 'صادرة' }]}
-      onChange={(v) => { location.hash = v === 'out' ? '#cheques/out' : '#cheques/all'; }} />
-  );
-}
 
 // الشيك الصادر في بطاقة الشيك نفسها: المورد مكان العميل، والبنك أو العميل صاحب الشيك في السطر الثاني
 function asCard(o: OutCheque): Cheque {
@@ -84,8 +73,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      <ScreenHead title={LIST_TITLE} />
-      <InOutSwitch current="out" />
+      <ScreenHead title="ما دُفع لهم" up="vendors" />
       <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
         <div className="min-w-0 text-sm text-muted" aria-live="polite">
           {items ? shownAll.length ? <><span className="font-semibold text-foreground">{outWord(shownAll)}</span> · <Amount value={sum(shownAll)} /></> : 'لا نتائج' : null}
@@ -96,6 +84,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
         <Segmented label="الموقع" className="min-w-0 flex-[2]" value={loc} options={locOptions} onChange={(v) => { onLoc(v); setLimit(PAGE); }} />
         <FilterButton className="kind-btn max-w-[38%]" label={'تصفية بالنوع: ' + kindDef[1]} value={kindDef[2]} active={!!kind} onClick={() => { if (items) setSheet(true); }} />
       </ListTools>
+      <UnsettledTransfers party="vendor" />
       {error && !items ? <ErrorBox>{error}</ErrorBox> : !items ? <SkeletonList rows={8} /> : (
         <div aria-live="polite">
           {shown.length ? weekGroups(shown).map((g) => (
@@ -111,7 +100,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
                 ))}
               </CardList>
             </section>
-          )) : <div className="mt-3"><Empty>{items.length ? 'لا شيك ولا تحويل يطابق البحث أو التصفية.' : 'لا شيكات ولا تحويلات صادرة بعد. دفعة المورد تُسجَّل من شاشة التصوير.'}</Empty></div>}
+          )) : <div className="mt-3"><Empty>{items.length ? 'لا شيك ولا تحويل يطابق البحث أو التصفية.' : 'لا دفعات لموردين بعد. ما تسجّله في هذا القسم يظهر هنا.'}</Empty></div>}
           {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض المزيد ({more})</Button> : null}
         </div>
       )}

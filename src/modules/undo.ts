@@ -342,7 +342,7 @@ export async function handleUndo(req: Request, env: Env, user: User): Promise<Re
       up = null;
     }
     if (!up || !up.data) {
-      const msg = `${NO_RETRY_PREFIX} طلب التراجع عن التحصيل. لا تعد المحاولة: افتح الشيك في زوهو، فإن كانت حالته «${STATUS.DEPOSITED}» فقد تم، ثم احسمه في الإدارة من تبويب «التحقق».`;
+      const msg = `${NO_RETRY_PREFIX} طلب التراجع عن التحصيل. لا تعد المحاولة: افتح الشيك في زوهو، فإن كانت حالته «${STATUS.DEPOSITED}» فقد تم، ثم احسمه في «الإدارة»، ثم «التحقق».`;
       await env.DB.prepare(
         "INSERT INTO collections (payment_id, state, user_id, username, display_name, customer, cheque_number, amount, message, finished_at) " +
         "VALUES (?, 'unknown', ?, ?, ?, ?, ?, ?, ?, datetime('now')) " +
