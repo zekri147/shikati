@@ -9,6 +9,7 @@ import { handleChequeDetail } from './detail';
 import { canRegister, handleOrient, handlePreview, handleRead, handleRegister, registerOptions, searchCustomers } from './register';
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DEST, STATUS, todayAlgiers } from './constants';
 import { canEndorse, handleBillsPreview, handleEndorse, searchVendors } from './endorse';
+import { dutyPhoto, handleDuty, handleDutyAct, handleDutyPreview } from './dutycheque';
 import { handleOutCheque, handleOutPreview } from './outcheque';
 import { handleOutDelete, handleOutDetail, handleOutEdit, handleOutEditPreview } from './outedit';
 import { handleUndo } from './undo';
@@ -370,7 +371,7 @@ const NEEDS: [RegExp, SectionId[]][] = [
   [/^\/(detail|image)\//, ['cheques', 'transfers']],
   [/^\/register\/(customers|preview)$/, ['cheques', 'transfers']],
   [/^\/(register\/transfer|transfers)(\/|$)/, ['transfers']],
-  [/^\/(out|vendor-transfers|register\/(out|vendors|vendor-transfer))(\/|$)/, ['vendors']],
+  [/^\/(out|duty|vendor-transfers|register\/(out|vendors|vendor-transfer))(\/|$)/, ['vendors']],
 ];
 // التحصيل اليدوي للمدير وحده، فلا يحتاج سطراً هنا
 const needs = (subpath: string): SectionId[] => NEEDS.find(([re]) => re.test(subpath))?.[1] || ['cheques'];
@@ -491,6 +492,11 @@ export const chequesModule: AppModule = {
     if (req.method === 'POST' && subpath === '/register') return handleRegister(req, env, user);
     if (req.method === 'POST' && subpath === '/register/out/preview') return handleOutPreview(req, env, user);
     if (req.method === 'POST' && subpath === '/register/out') return handleOutCheque(req, env, user);
+    // شيك الضرائب وكناس: مصروف من حساب البنك (dutycheque.ts)
+    if (req.method === 'POST' && subpath === '/duty/preview') return handleDutyPreview(req, env, user);
+    if (req.method === 'POST' && subpath === '/duty') return handleDuty(req, env, user);
+    if (req.method === 'POST' && subpath === '/duty/act') return handleDutyAct(req, env, user);
+    if (req.method === 'GET' && subpath === '/duty/photo') return dutyPhoto(env, user, new URL(req.url).searchParams.get('id') || '');
     // التحويل البنكي من عميل: في الحوزة ثم إيداع فوري في البنك (transfer.ts)
     if (req.method === 'POST' && subpath === '/register/transfer') return handleTransfer(req, env, user);
     if (req.method === 'GET' && subpath === '/transfers') return listTransfers(env, user);

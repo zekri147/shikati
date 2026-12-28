@@ -27,6 +27,7 @@
 //
 // القبض النقدي (payment_mode: Cash) حسب المبلغ: 7777 زوهو يرفض، و4444 يُنشأ ثم ينقطع الرد، و6666 ينقطع الرد عند حذفه.
 // المصروف النقدي (POST /expenses) حسب المبلغ: 7777 زوهو يرفض، و4444 يُنشأ ثم ينقطع الرد، و6666 ينقطع الرد عند حذفه، و5757 الرمز 57 (صلاحية ناقصة).
+// وشيك الضرائب أو كناس مصروف من البنك: السيناريوهات نفسها بالمبلغ. وفي زوهو من قبل الشيك 7250403 من AGB و0196467 من CPA.
 // وصورة الوصل: 5151 تُرفض أول مرة ثم تُقبل، و5252 يرد زوهو بالنجاح دون حفظها.
 // تسجيل شيك جديد (POST /customerpayments) حسب آخر رقم في رقم الشيك:
 //   4 ينقطع الرد بعد الإرسال    7 زوهو يرفض التسجيل    غير ذلك: نجاح
@@ -445,6 +446,18 @@ http.createServer((req, res) => {
       expenses[id] = { ...j, expense_id: id, total: j.amount, status: 'nonbillable', expense_receipt_name: '', imported_transactions: [] };
       if (j.amount === 4444) { req.socket.destroy(); return; }
       return send({ code: 0, expense: { expense_id: id } });
+    }
+    // قائمة مصاريف البنك: كزوهو الحقيقي، فيها اسم الحساب دون معرّفه. وفيها شيكات سُجّلت بغير التطبيق: الرقم مرة في المرجع ومرة في الوصف
+    if (path === '/books/v3/expenses' && req.method === 'GET') {
+      const names = { '7418406000000260838': 'Government Taxes', '7418406000001633207': 'Training Tax (Tax Formation)', '7418406000001633247': 'CNAS – Smail', '7418406000003447043': 'CASNOS – Touggourt' };
+      const old = [
+        { expense_id: '7418406000014030025', date: day(-33), paid: '7418406000000261404', account_name: 'Government Taxes', total: 31557, reference_number: 'CHQ 7250403', description: 'شيك AGB رقم 7250403' },
+        { expense_id: '7418406000014030026', date: day(-62), paid: '7418406000000261410', account_name: 'CNAS – Smail', total: 25200, reference_number: '', description: 'chq 196467' },
+      ];
+      const paid = url.searchParams.get('paid_through_account_id');
+      const list = [...Object.values(expenses).map((x) => ({ expense_id: x.expense_id, date: x.date, paid: x.paid_through_account_id, account_name: names[x.account_id] || 'Other', total: x.total, reference_number: x.reference_number || '', description: x.description })), ...old]
+        .filter((x) => !paid || x.paid === paid).map(({ paid: _, ...x }) => x);
+      return send({ code: 0, expenses: list, page_context: { has_more_page: false } });
     }
     if ((m = path.match(/^\/books\/v3\/expenses\/(\d+)(\/receipt)?$/))) {
       const x = expenses[m[1]];

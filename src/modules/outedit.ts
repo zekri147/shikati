@@ -8,6 +8,7 @@ import { parseImage } from './ocr';
 import { decodeBase64 } from './register';
 import { canEndorse, type BillLine } from './endorse';
 import { bankBalance, OUT_BANKS } from './outcheque';
+import { dutyTaken } from './dutynumber';
 import { VENDOR_CHEQUES_KEY } from './outgoing';
 import { vendorTransferForDetail } from './vendortransfer';
 
@@ -236,7 +237,7 @@ async function plan(env: Env, user: User, b: EditBody, pid: string) {
 
   // الرقم الجديد في دفتر البنك نفسه: محجوز في التطبيق، أو مسجّل لهذا المورد في زوهو؟
   if (moved) {
-    const taken = await env.DB.prepare("SELECT 1 FROM out_cheques WHERE bank = ? AND cheque_number = ? AND state != 'failed' AND request_id != ?")
+    const taken = await env.DB.prepare(`SELECT 1 FROM out_cheques WHERE bank = ?1 AND cheque_number = ?2 AND state != 'failed' AND request_id != ?3 UNION ALL ${dutyTaken('?1', '?2')}`)
       .bind(bankKey, chq, row?.request_id || '').first();
     const dup = taken ? null : await zohoGet<{ vendorpayments?: { payment_id: string; paid_through_account_id?: string; cf_n_cheque?: string | number; reference_number?: string }[] }>(
       env, '/vendorpayments', { vendor_id: str(p.vendor_id), filter_by: 'PaymentMode.Check', per_page: 200 },

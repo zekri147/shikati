@@ -47,15 +47,16 @@ const LOCATIONS = [{ value: '', label: 'الكل' }, { value: 'الجزائر', 
 const MAIN_STATUSES = ['في الحوزة', 'مودع في البنك', 'محصّل', 'مظهّر لمورد', 'مرفوض'];
 const STATUS_FILTERS: [string, string][] = [['', 'كل الحالات'], ['في الحوزة', 'في الحوزة'], ['مودع في البنك', 'في البنك'], ['محصّل', 'محصّل'],
   ['مظهّر لمورد', 'مظهّر'], ['مرفوض', 'مرفوض'], ['other', 'أخرى']];
-type View = 'home' | 'all' | 'deposit' | 'custody' | 'by' | 'nodest' | 'bank' | 'transfers' | 'out' | 'new' | 'transfer' | 'outnew' | 'outtransfer' | 'detail' | 'outdetail';
+type View = 'home' | 'all' | 'deposit' | 'custody' | 'by' | 'nodest' | 'bank' | 'transfers' | 'out' | 'new' | 'transfer' | 'outnew' | 'outtransfer' | 'duty' | 'detail' | 'outdetail';
 const VIEWS: Record<string, View> = {
   'cheques/all': 'all', 'cheques/deposit': 'deposit', 'cheques/give': 'custody', 'cheques/nodest': 'nodest', 'cheques/bank': 'bank', 'cheques/new': 'new',
-  'cheques/transfer': 'transfer', 'cheques/transfers': 'transfers', 'cheques/out': 'out', 'cheques/out/new': 'outnew', 'cheques/out/transfer': 'outtransfer',
+  'cheques/transfer': 'transfer', 'cheques/transfers': 'transfers', 'cheques/out': 'out', 'cheques/out/new': 'outnew', 'cheques/out/transfer': 'outtransfer', 'cheques/out/duty': 'duty',
 };
 // شاشات التسجيل: نوع كل منها من عنوانها، والعودة إلى قسمها
-const FORMS: Partial<Record<View, { party: 'customer' | 'vendor'; method: 'cheque' | 'transfer'; place: PlaceId }>> = {
+const FORMS: Partial<Record<View, { party: 'customer' | 'vendor'; method: 'cheque' | 'transfer' | 'duty'; place: PlaceId }>> = {
   new: { party: 'customer', method: 'cheque', place: 'cheques' }, transfer: { party: 'customer', method: 'transfer', place: 'transfers' },
   outnew: { party: 'vendor', method: 'cheque', place: 'vendors' }, outtransfer: { party: 'vendor', method: 'transfer', place: 'vendors' },
+  duty: { party: 'vendor', method: 'duty', place: 'vendors' },
 };
 const TITLES: Partial<Record<View, string>> = {
   deposit: 'أودعت', custody: 'سلّمت لزميل', transfers: 'قائمة التحويلات', by: 'من يحمل الشيكات', nodest: 'شيكات دون وجهة', bank: 'بانتظار التحصيل',
@@ -561,7 +562,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       ) : FORMS[route.view] ? (
         // بعد التسجيل تحل صفحة الشيك أو التحويل محل النموذج في السجل، فالرجوع منها إلى القسم
         <RegisterPage key={route.view} party={FORMS[route.view]!.party} method={FORMS[route.view]!.method}
-          onDone={(pid) => { load(true); replaceHash(FORMS[route.view]!.party === 'vendor' ? outHash(pid) : '#cheques/c/' + pid); }} onClose={() => goTo(placeHash(FORMS[route.view]!.place))} />
+          onDone={(pid) => { load(true); replaceHash(FORMS[route.view]!.party === 'vendor' ? pid ? outHash(pid) : '#cheques/out' : '#cheques/c/' + pid); }} onClose={() => goTo(placeHash(FORMS[route.view]!.place))} />
       ) : null}
 
       {/* شريط السحب أسفل الشاشة (ميداني 2.0): التاريخ، ومكان الرستمية، ثم السحب للتأكيد.

@@ -59,6 +59,8 @@ export type CardOpts = {
   what?: React.ReactNode;
   // صفحة أخرى غير صفحة شيك العميل، مثل شيك الشركة الصادر
   href?: string;
+  // بطاقة فوق القائمة بدل صفحة، مثل شيك الضرائب
+  onOpen?: () => void;
 };
 
 // بطاقة الشيك في سطرين: العميل والمبلغ، ثم الرقم والتاريخ والموقع وشارة واحدة.
@@ -90,7 +92,7 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
 
   const ref = useRef<HTMLLIElement>(null);
   // اسم العميل والمبلغ ينتقلان إلى رأس صفحة الشيك
-  const open = () => { markShared(c.id, ref.current); location.hash = o.href || detailHash(c.id); };
+  const open = () => { if (o.onOpen) { o.onOpen(); return; } markShared(c.id, ref.current); location.hash = o.href || detailHash(c.id); };
   const shared = isShared(c.id);
   const act = selectable ? () => o.onToggle?.(c) : o.link ? open : undefined;
 

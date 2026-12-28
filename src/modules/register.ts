@@ -10,6 +10,7 @@ import { parseImage, readCheque, readerConfigured, readOrientation, readTransfer
 import { allocateBills, canEndorse, endorseCheque } from './endorse';
 import { custodyOnRegister } from './custody';
 import { outBankOptions } from './outcheque';
+import { dutyFromPayee, dutyKinds } from './dutycheque';
 import { transferBankOptions } from './transfer';
 
 // تسجيل شيك جديد من التطبيق: دفعة عميل بطريقة «شيك»، موزّعة على أقدم فواتير العميل.
@@ -42,6 +43,7 @@ export function registerOptions(env: Env, user: User): Response {
     locations: Object.entries(LOCATIONS).map(([key, v]) => ({ key, label: v.label })),
     // شيك الشركة الصادر لمورد: للمدير وحده، مثل التظهير
     out_banks: canEndorse(user) ? outBankOptions() : null,
+    duty_kinds: canEndorse(user) ? dutyKinds() : [],
     // التحويل البنكي من عميل: لكل من يسجّل (بموافقة ZEKRI يوم 21/11/2026)
     transfer_banks: can(user, 'transfers') || can(user, 'vendors') ? transferBankOptions() : [],
   });
@@ -94,8 +96,13 @@ export async function handleRead(req: Request, env: Env, user: User): Promise<Re
     await audit(env, user, 'register.read', 'ok', t.reference, `transfer ${t.amount ?? '—'}${t.note ? ': ' + t.note : ''}`);
     return json({ reading: t });
   }
-  requireSection(user, body.kind === 'out' ? 'vendors' : 'cheques');
+  requireSection(user, body.kind === 'out' || body.kind === 'duty' ? 'vendors' : 'cheques');
   const read = await readCheque(env, parseImage(body.image), user.role === 'admin');
+  // شيك الضرائب أو كناس: النوع من اسم المستفيد، دون بحث عن مورد
+  if (body.kind === 'duty') {
+    await audit(env, user, 'register.read', 'ok', read.cheque_number, read.note);
+    return json({ reading: { ...read, destination: null }, suggest: null, duty: dutyFromPayee(read.payee) });
+  }
   // الوجهة لشيك العميل وحده، لا لشيك الشركة الصادر
   const reading = body.kind === 'out' ? { ...read, destination: null } : read;
   await audit(env, user, 'register.read', 'ok', reading.cheque_number, reading.note);

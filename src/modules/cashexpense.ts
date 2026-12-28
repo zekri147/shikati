@@ -1,6 +1,6 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
-import { zohoFetchRaw, zohoGet, zohoRequest, zohoUpload } from '../zoho';
+import { zohoGet } from '../zoho';
 import { audit } from '../audit';
 import { notifyExpense } from '../notify';
 import { todayAlgiers } from './constants';
@@ -8,7 +8,7 @@ import { boxOf, dropBox, holders, titleOf } from './box';
 import { heldOf, heldSql, writingOf } from './boxheld';
 import { admins, freshBoxes } from './cashhandover';
 import { parseImage } from './ocr';
-import { decodeBase64 } from './register';
+import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } from './zohoexpense';
 
 // المصروف النقدي من صندوق الموظف (بموافقة ZEKRI يوم 26/12/2026): مصروف واحد في زوهو، ثم صورة وصله عليه.
 // الصندوق من ربط المدير، والتاريخ يوم التسجيل، والموقع من الصندوق: لا يختار الموظف شيئاً منها.
@@ -22,7 +22,6 @@ const NOTE_MIN = 3;
 const NOTE_MAX = 150;
 const PHOTO_MAX = 1_900_000;       // سطر القاعدة لا يتجاوز 2 ميغابايت
 
-const ID_RE = /^\d{10,25}$/;
 const REQUEST_RE = /^[a-zA-Z0-9-]{16,64}$/;
 
 const ELEULMA = '7418406000000093098';
@@ -76,7 +75,6 @@ interface Row {
 }
 const COLS = 'request_id, state, user_id, display_name, box, box_name, account_id, kind, amount, note, date, again, photo, decided_by, expense_id, message, created_at';
 const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cash_expenses WHERE request_id = ?`).bind(id).first<Row>();
-const dropPhoto = (env: Env, id: string) => env.DB.prepare('DELETE FROM expense_photos WHERE request_id = ?').bind(id).run();
 
 function repOnly(user: User) {
   if (user.role === 'admin') throw new HttpError(403, 'المصروف يسجّله الموظف من صندوقه.');
@@ -206,49 +204,22 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
   const NO_RETRY = user.role === 'admin'
     ? 'لم يصل رد واضح من زوهو بعد إرسال المصروف. لا تعد المحاولة: تحقق من حركات الصندوق في زوهو، ثم احسمه من «الإدارة»، ثم «التحقق».'
     : 'لم يصل رد واضح، فلا نعرف هل سُجّل المصروف. لا تعد المحاولة: أخبر المدير بالمبلغ والنوع.';
-  const unknown = async (): Promise<never> => { await finish('unknown', NO_RETRY); throw new HttpError(504, NO_RETRY); };
-  let r;
-  try {
-    r = await zohoRequest<{ expense?: { expense_id?: string } }>(env, 'POST', '/expenses', { timeoutMs: 30_000, body: {
-      account_id: row.account_id,
-      paid_through_account_id: row.box,
-      date: row.date,
-      amount: row.amount,
-      location_id: ALGER_BOXES.has(row.box) ? ALGER : ELEULMA,
-      description: `${row.note} — سجّله ${row.display_name}${approved ? `، ووافق عليه ${user.display_name}` : ''}، من تطبيق ميداني`,
-    } });
-  } catch { return unknown(); }
-  if (!r.data) return unknown();
-  if (r.data.code === 57) return fail(502, 'رمز زوهو لا يسمح بتسجيل المصاريف بعد. لم يُسجَّل شيء. يجدّد المدير الرمز أولاً.');
-  if (r.data.code !== 0) return fail(502, `زوهو رفض المصروف: ${str(r.data.message || r.data.code).slice(0, 200)}`);
-  const expense = str(r.data.expense?.expense_id);
-  if (!ID_RE.test(expense)) return unknown();
+  const r = await createExpense(env, {
+    account_id: row.account_id,
+    paid_through_account_id: row.box,
+    date: row.date,
+    amount: row.amount,
+    location_id: ALGER_BOXES.has(row.box) ? ALGER : ELEULMA,
+    description: `${row.note} — سجّله ${row.display_name}${approved ? `، ووافق عليه ${user.display_name}` : ''}، من تطبيق ميداني`,
+  });
+  if ('unknown' in r) { await finish('unknown', NO_RETRY); throw new HttpError(504, NO_RETRY); }
+  if ('refused' in r) return fail(502, r.refused);
+  const expense = r.id;
   await finish('done', 'تم التسجيل', expense);
 
   // 3. صورة الوصل. فشلها لا يلغي المصروف: تبقى محفوظة هنا ويُعاد إرسالها من بطاقته
-  const sent = row.photo === 'none' || await sendPhoto(env, id, expense);
+  const sent = row.photo === 'none' || await sendPhoto(env, 'cash_expenses', id, expense);
   return json({ ok: true, state: 'done', warning: sent ? null : 'سُجّل المصروف، لكن صورة الوصل لم تصل إلى زوهو. أعد إرسالها من بطاقته.' });
-}
-
-// الوصل واحد لكل مصروف في زوهو، فإعادة إرساله لا تكرّر شيئاً.
-// زوهو قد يرد بالنجاح دون أن يحفظ الصورة، فيُقرأ المصروف بعدها
-async function sendPhoto(env: Env, id: string, expense: string): Promise<boolean> {
-  try {
-    const img = await env.DB.prepare('SELECT type, data FROM expense_photos WHERE request_id = ?').bind(id).first<{ type: string; data: string }>();
-    if (!img) return false;
-    const up = await zohoUpload(env, `/expenses/${expense}/receipt`, 'receipt', { name: `recu-${expense}.${img.type === 'image/png' ? 'png' : 'jpg'}`, type: img.type, bytes: decodeBase64(img.data) });
-    if (up.data?.code !== 0) { console.error('expense receipt failed', up.status, up.data?.code, up.data?.message); return false; }
-    const r = await zohoRequest<{ expense?: ZExpense }>(env, 'GET', `/expenses/${expense}`, { timeoutMs: 15_000 });
-    if (r.data?.code !== 0 || !str(r.data.expense?.expense_receipt_name)) return false;
-    await env.DB.batch([
-      env.DB.prepare("UPDATE cash_expenses SET photo = 'sent' WHERE request_id = ?").bind(id),
-      env.DB.prepare('DELETE FROM expense_photos WHERE request_id = ?').bind(id),
-    ]);
-    return true;
-  } catch (e) {
-    console.error('expense receipt', e instanceof Error ? e.message : e);
-    return false;
-  }
 }
 
 // ——— الموافقة والرفض والإلغاء، وإعادة إرسال الصورة ———
@@ -266,7 +237,7 @@ export async function handleExpenseAct(req: Request, env: Env, user: User): Prom
 
   if (action === 'photo') {
     if (row.state !== 'done' || !row.expense_id || row.photo !== 'held') throw gone();
-    if (!(await sendPhoto(env, id, row.expense_id))) throw new HttpError(502, 'لم تصل الصورة إلى زوهو. حاول بعد قليل.');
+    if (!(await sendPhoto(env, 'cash_expenses', id, row.expense_id))) throw new HttpError(502, 'لم تصل الصورة إلى زوهو. حاول بعد قليل.');
     await audit(env, user, 'cash_expense.photo', 'ok', row.expense_id, row.kind);
     return json({ ok: true, state: 'done' });
   }
@@ -330,23 +301,10 @@ export const listExpenses = async (env: Env, user: User) => json({ at: Date.now(
 export async function expensePhoto(env: Env, user: User, id: string): Promise<Response> {
   const row = REQUEST_RE.test(id) ? await getRow(env, id) : null;
   if (!row || (user.role !== 'admin' && row.user_id !== user.id) || row.photo === 'none') throw new HttpError(404, 'لا صورة لهذا المصروف.');
-  const out = (body: BodyInit | null, type: string) => new Response(body, {
-    headers: { 'Content-Type': type, 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' } });
-  const img = await env.DB.prepare('SELECT type, data FROM expense_photos WHERE request_id = ?').bind(id).first<{ type: string; data: string }>();
-  if (img) return out(decodeBase64(img.data), img.type);
-  if (row.photo !== 'sent' || !row.expense_id) throw new HttpError(404, 'لا صورة لهذا المصروف.');
-  const res = await zohoFetchRaw(env, `/expenses/${row.expense_id}/receipt`).catch(() => null);
-  const type = (res?.headers.get('Content-Type') || '').toLowerCase().split(';')[0].trim();
-  if (!res || !res.ok || !/^(image\/(jpeg|png)|application\/octet-stream)$/.test(type)) {
-    await res?.body?.cancel();
-    throw new HttpError(502, 'تعذّر تحميل صورة الوصل من زوهو.');
-  }
-  return out(res.body, type.startsWith('image/') ? type : 'image/jpeg');
+  return photoResponse(env, row);
 }
 
 // ——— الحذف ———
-
-interface ZExpense { paid_through_account_id?: string; total?: number; amount?: number; date?: string; status?: string; expense_receipt_name?: string; imported_transactions?: unknown[] }
 
 export async function handleExpenseUndo(req: Request, env: Env, user: User): Promise<Response> {
   const id = str((await readJson<{ id?: string }>(req)).id);
@@ -365,34 +323,23 @@ export async function handleExpenseUndo(req: Request, env: Env, user: User): Pro
     await dropBox(env, row.box);
   };
 
-  // 1. المصروف من جديد: ما زال كما سُجّل، دون مطابقة
-  const r = await zohoRequest<{ expense?: ZExpense }>(env, 'GET', `/expenses/${row.expense_id}`, { timeoutMs: 15_000 }).catch(() => null);
-  if (r && (r.status === 404 || r.data?.code === 1002)) {
+  const r = await removeExpense(env, { expense_id: row.expense_id, paid_through: row.box, amount: row.amount, date: row.date });
+  if (r.is === 'gone') {
     await markDeleted('حُذف من زوهو مباشرة.');
     return json({ ok: true, message: 'هذا المصروف محذوف من زوهو من قبل، فأُزيل من القائمة.' });
   }
-  const x = r?.data?.code === 0 ? r.data.expense : null;
-  if (!x) return deny(502, 'تعذّرت قراءة المصروف من زوهو. لم يُحذف شيء.');
-  if (str(x.paid_through_account_id) !== row.box || !same(Number(x.total ?? x.amount) || 0, row.amount) || str(x.date) !== row.date) {
-    return deny(409, 'تغيّر هذا المصروف في زوهو بعد تسجيله، فلا يُحذف من التطبيق. أخبر المدير.');
-  }
-  if ((x.imported_transactions || []).length || ['matched', 'reconciled', 'invoiced'].includes(str(x.status))) return deny(409, 'هذا المصروف مطابَق في زوهو أو مربوط بفاتورة، فلا يُحذف من التطبيق.');
-
-  // 2. الحذف. لا إعادة تلقائية بعد الطلب
-  const cut = async (): Promise<never> => {
+  if (r.is === 'refused') return deny(r.status, r.message);
+  if (r.is === 'unknown') {
     await dropBox(env, row.box);
     await audit(env, user, 'undo.cash_expense', 'error', row.expense_id, 'unknown');
     throw new HttpError(504, 'لم يصل رد واضح من زوهو على الحذف. حدّث القائمة، ثم افتح المصروف من جديد: إن حُذف فعلاً فسيُزال منها.');
-  };
-  let d;
-  try { d = await zohoRequest(env, 'DELETE', `/expenses/${row.expense_id}`, { timeoutMs: 30_000 }); } catch { return cut(); }
-  if (!d.data) return cut();
-  if (d.data.code !== 0) return deny(502, `زوهو رفض الحذف: ${str(d.data.message || d.data.code).slice(0, 200)}`);
+  }
   await markDeleted(`حذفه ${user.display_name}`);
   await audit(env, user, 'undo.cash_expense', 'ok', `${row.expense_id} / ${row.amount}`, `${row.box_name}: ${row.kind}`);
   return json({ ok: true, message: 'حُذف المصروف من زوهو، وعاد المبلغ إلى الصندوق.' });
 }
 
 // كل ساعة مع المهمة المجدولة: صور عمليات انتهت دون أن تُرسل، ولم يبقَ لها استعمال
+const doneWith = (table: string, live: string) => `SELECT request_id FROM ${table} WHERE state NOT IN (${live}) AND (state != 'done' OR expense_id IS NULL OR finished_at < datetime('now', '-30 days'))`;
 export const cleanPhotos = (env: Env) => env.DB.prepare(
-  "DELETE FROM expense_photos WHERE request_id IN (SELECT request_id FROM cash_expenses WHERE state NOT IN ('waiting', 'pending', 'unknown') AND (state != 'done' OR expense_id IS NULL OR finished_at < datetime('now', '-30 days')))").run();
+  `DELETE FROM expense_photos WHERE request_id IN (${doneWith('cash_expenses', "'waiting', 'pending', 'unknown'")} UNION ${doneWith('duty_cheques', "'pending', 'unknown'")})`).run();

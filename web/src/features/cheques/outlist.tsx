@@ -14,18 +14,19 @@ import { api, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
 import { can } from '@/lib/places';
 import { norm, outWord, sum } from '@/lib/format';
+import { DutyCard } from './duty';
 import { UnsettledTransfers } from './transfer';
 import { CardList, ChequeCard, outHash, weekGroups } from './ui';
 import type { Cheque, OutCheque } from './types';
 
 const PAGE = 60;
-const KINDS: [string, string, string][] = [['', 'كل الصادرة', 'كل الأنواع'], ['company', 'شيكات الشركة', 'من الشركة'], ['endorsed', 'شيكات عملاء مظهّرة', 'مظهّرة'], ['transfer', 'تحويلات بنكية', 'تحويلات']];
+const KINDS: [string, string, string][] = [['', 'كل الصادرة', 'كل الأنواع'], ['company', 'شيكات الشركة', 'من الشركة'], ['endorsed', 'شيكات عملاء مظهّرة', 'مظهّرة'], ['transfer', 'تحويلات بنكية', 'تحويلات'], ['duty', 'شيكات ضرائب وكناس', 'ضرائب وكناس']];
 
 // الشيك الصادر في بطاقة الشيك نفسها: المورد مكان العميل، والبنك أو العميل صاحب الشيك في السطر الثاني
 function asCard(o: OutCheque): Cheque {
   return {
     id: o.cheque_id || o.id, number: '', customer: o.vendor || 'مورد غير معروف', amount: o.amount, cheque_number: o.cheque_number,
-    date: o.date, days: 0, location: o.location, status: { endorsed: 'مظهّر', company: 'من الشركة', transfer: 'تحويل' }[o.kind], destination: '', account: '', invoices: '',
+    date: o.date, days: 0, location: o.location, status: { endorsed: 'مظهّر', company: 'من الشركة', transfer: 'تحويل', duty: o.duty && o.duty.state !== 'done' ? 'بانتظار التحقق' : 'ضرائب وكناس' }[o.kind], destination: '', account: '', invoices: '',
     transfer: o.kind === 'transfer' ? o.bank || 'البنك' : undefined,
   };
 }
@@ -42,6 +43,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
   const [q, setQ] = useState('');
   const [kind, setKind] = useState('');
   const [sheet, setSheet] = useState(false);
+  const [duty, setDuty] = useState<OutCheque | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const busyRef = useRef(false);
 
@@ -65,7 +67,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
   useEffect(() => { load(false); }, [load]);
 
   const matches = (o: OutCheque) => (!loc || o.location === loc)
-    && (!q || norm(o.vendor).includes(q) || norm(o.cheque_number).includes(q) || norm(o.customer).includes(q));
+    && (!q || norm(o.vendor).includes(q) || norm(o.cheque_number).includes(q) || norm(o.customer).includes(q) || norm(o.duty?.note).includes(q));
   const shownAll = (items || []).filter((o) => matches(o) && (!kind || o.kind === kind));
   const shown = shownAll.slice(0, limit);
   const more = shownAll.length - shown.length;
@@ -81,7 +83,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
         </div>
         <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
       </div>
-      <ListTools className="mt-2" placeholder="بحث باسم المورد أو العميل أو رقم الشيك" onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
+      <ListTools className="mt-2" placeholder="بحث بالاسم أو رقم الشيك" onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
         <Segmented label="الموقع" className="min-w-0 flex-[2]" value={loc} options={locOptions} onChange={(v) => { onLoc(v); setLimit(PAGE); }} />
         <FilterButton className="kind-btn max-w-[38%]" label={'تصفية بالنوع: ' + kindDef[1]} value={kindDef[2]} active={!!kind} onClick={() => { if (items) setSheet(true); }} />
       </ListTools>
@@ -94,9 +96,9 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
               <CardList>
                 {g.items.map((o) => (
                   <ChequeCard key={o.id} c={asCard(o)} o={{
-                    link: o.kind !== 'endorsed' || (!!o.cheque_id && can(me, 'cheques')), href: o.kind === 'endorsed' ? undefined : outHash(o.id), showStatus: !kind, noAge: true,
+                    link: o.kind !== 'endorsed' || (!!o.cheque_id && can(me, 'cheques')), href: o.kind === 'endorsed' ? undefined : outHash(o.id), onOpen: o.duty ? () => setDuty(o) : undefined, showStatus: !kind || (!!o.duty && o.duty.state !== 'done'), noAge: true,
                     what: o.kind === 'transfer' ? <>تحويل من {o.bank || 'البنك'}</> : undefined,
-                    meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من عميل') : o.kind === 'company' ? o.bank || null : null,
+                    meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من عميل') : o.kind === 'company' ? o.bank || null : o.duty ? [o.bank, o.duty.note].filter(Boolean).join('، ') : null,
                   }} />
                 ))}
               </CardList>
@@ -106,6 +108,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
         </div>
       )}
 
+      {duty ? <DutyCard key={duty.id} c={duty} onClose={(changed) => { setDuty(null); if (changed) load(false); }} /> : null}
       <Sheet open={sheet} onClose={() => setSheet(false)} title="تصفية بالنوع" action={<Button onClick={() => setSheet(false)}>إغلاق</Button>}>
         {items ? KINDS.map(([value, label]) => {
           const list = items.filter((o) => matches(o) && (!value || o.kind === value));

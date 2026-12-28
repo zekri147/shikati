@@ -2,7 +2,7 @@
 // كل قسم أو عملية جديدة تُضاف هنا وحده، فتظهر في الرئيسية وفي شاشة قسمها، وتأخذ شاشتها زر الرجوع إليه.
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
-import { ArrowDownToLine, ArrowLeftRight, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, List, LogOut, PenLine,
+import { ArrowDownToLine, ArrowLeftRight, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, Landmark, List, LogOut, PenLine,
   ReceiptText, Scale, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
@@ -39,7 +39,8 @@ export const PLACES: Place[] = [
   { id: 'vendors', title: 'الموردون', Icon: Building2, show: (me) => can(me, 'vendors'), ops: [
     { id: 'cheque', title: 'شيك لمورد', sub: 'شيك الشركة من أحد بنوكها', Icon: PenLine, href: '#cheques/out/new' },
     { id: 'transfer', title: 'تحويل لمورد', sub: 'من حساب البنك إلى المورد', Icon: ArrowLeftRight, href: '#cheques/out/transfer' },
-    { id: 'paid', title: 'ما دُفع لهم', sub: 'الشيكات والتحويلات والشيكات المظهّرة', Icon: List, href: '#cheques/out' },
+    { id: 'duty', title: 'شيك ضرائب أو كناس', sub: 'يُسجَّل مصروفاً من حساب البنك', Icon: Landmark, href: '#cheques/out/duty' },
+    { id: 'paid', title: 'ما دُفع لهم', sub: 'كل الشيكات والتحويلات الصادرة', Icon: List, href: '#cheques/out' },
   ] },
   // شاشة واحدة (28/12/2026، بقرار ZEKRI): الرصيد والعمليات والحركات معاً، لا قائمة أزرار
   { id: 'box', title: 'الصندوق', Icon: Wallet, show: (me) => can(me, 'box'), screen: '#box', counts: ['cash', 'expense'], ops: [] },
