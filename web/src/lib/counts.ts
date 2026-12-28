@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, type Me } from './api';
 import { readCache, writeCache } from './cache';
 import { can, opsOf, type CountKey, type Place } from './places';
-import { countAlerts, savedScope } from '@/features/cheques/alerts';
+import { countNeeds } from '@/features/cheques/alerts';
 import { bankNeeds, type BankData } from '@/lib/bankneeds';
 import type { ChequesData } from '@/features/cheques/types';
 
@@ -48,7 +48,7 @@ export function useCounts(me: Me): Counts {
   }, [key, me.user.sections.join()]);
   return useMemo(() => ({
     custody: data ? data.all.filter((c) => c.custody?.incoming).length : 0,
-    alerts: data ? countAlerts(data, savedScope(me)) : 0,
+    alerts: data ? countNeeds(data, isAdmin) : 0,
     // التحويل ينتظر المدير وحده: هو من يحصّله
     transfers: data && isAdmin ? data.agb_pending_collection.items.filter((c) => c.transfer && !c.clock).length : 0,
     cash, expense, verify,

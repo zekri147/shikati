@@ -92,7 +92,7 @@ function Head({ title, up, label, value, at, busy, onRefresh, children }: {
             <span className="text-base text-on-dark-muted">{label}</span>
             <RefreshButton onRed busy={busy} loadedAt={at} onClick={onRefresh} />
           </div>
-          <BigAmount value={value} className="text-right text-4xl leading-tight" />
+          <BigAmount value={value} className="whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl" />
           {value < 0 ? <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-white"><TriangleAlert aria-hidden className="size-4" />الرصيد بالسالب: خرج أكثر مما دخل. راجع التسجيل.</div> : null}
         </>
       )}

@@ -1,6 +1,6 @@
 // العهدة: من يحمل الشيك فعلياً (المرحلة الثانية من خطة التحصيل، 7/11/2026).
 // في قاعدة التطبيق وحدها. منذ 23/11/2026 (بطلب ZEKRI): التسليم ببطاقة تأكيد تعرض الشيكات والمستلم،
-// ولعدة شيكات مرة واحدة، والمستلم يؤكد الاستلام من قسم مستقل في أعلى «تسليم واستلام».
+// ولعدة شيكات مرة واحدة، والمستلم يؤكد الاستلام من «ينتظر جوابك» في شاشة «الشيكات».
 // الشيك المسلَّم لا يُودَع ولا يُظهَّر حتى يؤكد المستلم أو يُلغى التسليم (الفحص في الخادم).
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -210,15 +210,25 @@ export function HandoverDialog({ items, onClosed, initialTo }: { items: HandCheq
   );
 }
 
-// ——— للمستلم: قسم مستقل في أعلى «تسليم واستلام» بما سُلّم إليه، يؤكد منه الاستلام (بطلب ZEKRI يوم 23/11/2026) ———
+// ——— للمستلم: «ينتظر جوابك» في شاشة «الشيكات»، بطاقة لكل من سلّم (بطلب ZEKRI يوم 23/11/2026، وشكلها منذ 28/12/2026) ———
 
 export function IncomingSection({ items, onChanged }: { items: HandCheque[]; onChanged: () => void }) {
-  const [busy, setBusy] = useState('');
   if (!items.length) return null;
-  const givers = [...new Set(items.map((c) => c.custody?.from).filter(Boolean))].join(' و');
+  const givers = new Map<string, HandCheque[]>();
+  for (const c of items) { const k = c.custody?.from || 'زميل'; givers.set(k, [...(givers.get(k) || []), c]); }
+  return (
+    <section className="incoming mt-6" aria-live="polite">
+      <h2 className="m-0 mb-2 text-base font-bold">ينتظر جوابك</h2>
+      <div className="flex flex-col gap-2">{[...givers].map(([from, list]) => <FromOne key={from} from={from} items={list} onChanged={onChanged} />)}</div>
+    </section>
+  );
+}
+
+function FromOne({ from, items, onChanged }: { from: string; items: HandCheque[]; onChanged: () => void }) {
+  const [busy, setBusy] = useState('');
   const n = items.length;
 
-  async function acceptAll() {
+  async function accept() {
     setBusy('all');
     try {
       const r = await api('/api/m/cheques/custody/batch', { method: 'POST', body: { action: 'accept', payment_ids: items.map((c) => c.id) } });
@@ -239,7 +249,7 @@ export function IncomingSection({ items, onChanged }: { items: HandCheque[]; onC
     setBusy(c.id);
     try {
       await api('/api/m/cheques/custody', { method: 'POST', body: { payment_id: c.id, action: 'refuse' } });
-      toast(`رفضت استلام شيك ${c.customer}، فبقي عند ${c.custody?.from || 'من سلّمه'}.`);
+      toast(`رفضت استلام شيك ${c.customer}، فبقي عند ${from}.`);
       onChanged();
     } catch (e) {
       toast(errText(e), 'err');
@@ -248,33 +258,32 @@ export function IncomingSection({ items, onChanged }: { items: HandCheque[]; onC
     }
   }
 
+  const no = (c: HandCheque, className?: string) => <Button className={className} disabled={!!busy} onClick={() => refuse(c)}>{busy === c.id ? 'جارٍ الحفظ…' : 'لم أستلم'}</Button>;
   return (
-    <section className="incoming mt-4" aria-live="polite">
-      <div className="mb-2 border-b border-brand pb-2">
-        <SectionHead title="استلام ينتظر تأكيدك" count={n} total={sum(items)} primary />
+    <div className="border-s-4 border-warning bg-surface px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <span className="min-w-0 text-base font-semibold leading-snug [overflow-wrap:anywhere]"><bdi>{from}</bdi> سلّمك {n === 1 ? 'شيكاً' : chequeWord(n, true)}</span>
+        {n > 1 ? <Amount value={sum(items)} className="whitespace-nowrap font-display text-base font-semibold" /> : null}
       </div>
-      <p className="m-0 mb-2 text-sm text-muted">
-        سلّم{n === 1 ? 'ه' : 'ها'} إليك {givers || 'زميل'}. طابق كل شيك في يدك مع صورته، واضغط «ليس معي» تحت ما لم يصلك.
-        لا {n === 1 ? 'يُودَع' : 'تُودَع'} قبل تأكيدك.
-      </p>
-      <ul className="m-0 list-none border border-line bg-surface p-0">
+      <ul className="m-0 mt-3 flex list-none flex-col gap-3 p-0">
         {items.map((c) => (
-          <li key={c.id} className="grid grid-cols-[76px_1fr] items-start gap-3 border-b border-line px-3 py-3 last:border-b-0">
+          <li key={c.id} className="grid grid-cols-[76px_1fr] items-start gap-3">
             <ChequeImage id={c.id} hasImage={!!c.has_image} v={c.v} size="thumb" />
-            <div className="flex min-w-0 flex-col gap-1 text-base [overflow-wrap:anywhere]">
-              <a href={'#cheques/c/' + c.id} className="font-semibold text-foreground no-underline">{c.customer}</a>
-              <div className="text-sm text-muted">شيك رقم {c.cheque_number ? <Num>{c.cheque_number}</Num> : 'غير مسجّل'} · من {c.custody?.from || 'زميل'}</div>
-              <div className="flex items-center justify-between gap-2">
-                <Amount value={c.amount} className="font-display text-base font-semibold" />
-                <Button className="px-4 py-1" disabled={!!busy} onClick={() => refuse(c)}>{busy === c.id ? 'جارٍ الحفظ…' : 'ليس معي'}</Button>
+            <div className="flex min-w-0 flex-col text-base [overflow-wrap:anywhere]">
+              <a href={'#cheques/c/' + c.id} className="font-semibold leading-snug text-foreground no-underline">{c.customer}</a>
+              <span className="text-sm text-muted">{c.cheque_number ? <>شيك <Num>{c.cheque_number}</Num></> : 'رقم غير مسجّل'}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Amount value={c.amount} className="whitespace-nowrap font-display text-base font-semibold" />
+                {n > 1 ? no(c, 'px-4') : null}
               </div>
             </div>
           </li>
         ))}
       </ul>
-      <Button variant="primary" className="mt-3 w-full py-3" disabled={!!busy} onClick={acceptAll}>
-        {busy === 'all' ? 'جارٍ الحفظ…' : n === 1 ? 'استلمته، هو في يدي' : n === 2 ? 'استلمت الشيكين، هما في يدي' : `استلمت ${chequeWord(n)}، كلها في يدي`}
-      </Button>
-    </section>
+      <div className={cn('mt-3 grid gap-2', n === 1 && 'grid-cols-2')}>
+        <Button variant="primary" disabled={!!busy} onClick={accept}>{busy === 'all' ? 'جارٍ الحفظ…' : n === 1 ? 'استلمت' : `استلمت ${chequeWord(n, true)}`}</Button>
+        {n === 1 ? no(items[0]) : null}
+      </div>
+    </div>
   );
 }

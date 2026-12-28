@@ -84,7 +84,7 @@ export async function notifyCustody(env: Env, actor: User, action: string, items
       await notifySafe(env, [to], {
         title: one ? 'شيك سُلّم إليك' : 'شيكات سُلّمت إليك',
         body: `سلّمك ${actor.display_name} ${brief}. أكّد استلام${one ? 'ه' : 'ها'} في التطبيق إن كان${one ? '' : 'ت'} في يدك، ولا ${one ? 'يُودَع' : 'تُودَع'} قبل ذلك.`,
-        url: '/#cheques/custody', tag: 'custody-in', chime: true,
+        url: '/#cheques', tag: 'custody-in', chime: true,
       });
       return;
     }
@@ -207,7 +207,7 @@ async function notifyHandoverPending(env: Env, users: UserRow[], today: string):
     await notifyUsers(env, [uid], {
       title: 'استلام ينتظر تأكيدك',
       body: `${one ? 'سُلّم' : 'سُلّمت'} إليك ${cheques(list.length)} ${one ? 'بمبلغ' : 'مجموعها'} ${money(list.reduce((t, c) => t + c.amount, 0))} ولم تؤكد استلام${one ? 'ه' : 'ها'}. لا ${one ? 'يُودَع' : 'تُودَع'} قبل التأكيد.`,
-      url: '/#cheques/custody', tag: 'custody-in',
+      url: '/#cheques', tag: 'custody-in',
     });
   }
 }
@@ -302,7 +302,7 @@ async function notifyAdmin(env: Env, users: UserRow[], today: string): Promise<v
   if (!lines.length) return;
   for (const a of admins) {
     if (!(await claim(env, `admin:${today}:${a.id}`))) continue;
-    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: '/#cheques/alerts', tag: 'admin-daily' });
+    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: '/#cheques', tag: 'admin-daily' });
   }
 }
 

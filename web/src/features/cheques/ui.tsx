@@ -1,12 +1,11 @@
 import * as React from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef } from 'react';
 import * as D from '@radix-ui/react-dialog';
 import { ChevronLeft, Clock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Fold } from '@/components/ui/collapsible';
 import { Amount, Num } from '@/components/ltr';
-import { Empty, Note } from '@/components/shell';
+import { Note } from '@/components/shell';
 import { useBackClose } from '@/lib/back';
 import { cn } from '@/lib/utils';
 import { isShared, markShared, sharedStyle } from '@/lib/motion';
@@ -47,6 +46,8 @@ const Dot = () => <span aria-hidden className="text-soft">·</span>;
 
 export type CardOpts = {
   selectable?: boolean; selected?: boolean; onToggle?: (c: Cheque) => void; link?: boolean;
+  // simple: سطرها الثاني الرقم والعمر وحدهما، لشاشة «الشيكات»
+  simple?: boolean;
   showStatus?: boolean; noAge?: boolean; ageInHandOnly?: boolean; lateOnly?: boolean; note?: string | null;
   // leaving: الشيك أُودع للتو، فينطوي من القائمة قبل وصول البيانات الجديدة
   leaving?: boolean;
@@ -80,9 +81,12 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
     if (late) lateDays = c.days;
     age = late ? <LateMark days={c.days} text={'متأخر ' + daysCount(c.days)} /> : <span className="whitespace-nowrap text-sm text-muted">{daysText(c.days)}</span>;
   }
+  // في البطاقة المختصرة العمر نص، والتأخر كلمة وحدها
+  const since = c.status === 'مودع في البنك' ? (c.deposit_days === undefined ? '' : 'في البنك ' + daysText(c.deposit_days)) : daysText(c.days);
+  if (o.simple) age = lateDays ? <LateMark days={lateDays} text={c.status === 'مودع في البنك' ? 'تحصيل متأخر' : 'متأخر'} /> : null;
   // شارة واحدة حين lateOnly: نص العمر يغني عن شارة الحالة
   const status = o.showStatus && !(o.lateOnly && age) ? <StatusBadge status={c.status} /> : null;
-  const lock = o.selectable && c.lock ? <Badge tone={c.lock === 'unknown' ? 'warn' : 'neutral'}>{LOCK_LABELS[c.lock] || c.lock}</Badge> : null;
+  const lock = (o.selectable || (o.simple && c.lock !== 'done')) && c.lock ? <Badge tone={c.lock === 'unknown' ? 'warn' : 'neutral'}>{LOCK_LABELS[c.lock] || c.lock}</Badge> : null;
 
   const ref = useRef<HTMLLIElement>(null);
   // اسم العميل والمبلغ ينتقلان إلى رأس صفحة الشيك
@@ -121,6 +125,7 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-sm text-muted">
+            {o.simple ? <>{c.cheque_number ? <><span>شيك <Num>{c.cheque_number}</Num></span>{since ? <Dot /> : null}</> : null}{since ? <span>{since}</span> : null}</> : <>
             {o.what ? <span className="[overflow-wrap:anywhere]">{o.what}</span> : c.transfer ? <span>تحويل إلى {c.transfer}</span> : c.cheque_number ? <span>شيك <Num>{c.cheque_number}</Num></span> : <span>رقم غير مسجّل</span>}
             <Dot />
             {c.deposit_date && c.status !== 'في الحوزة' && !c.transfer
@@ -131,6 +136,7 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
             {c.vendor && c.status === 'مظهّر لمورد' ? <><Dot /><span className="[overflow-wrap:anywhere]">للمورد {c.vendor}</span></> : null}
             {o.meta ? <><Dot /><span className="[overflow-wrap:anywhere]">{o.meta}</span></> : null}
             {custodyShort(c.custody) ? <><Dot /><span className={cn(c.custody?.incoming && 'font-semibold text-warning')}>{custodyShort(c.custody)}</span></> : null}
+            </>}
           </div>
           {(lock || status || age) ? <div className="ms-auto flex flex-none flex-wrap items-center gap-2">{lock}{status}{age}</div> : null}
         </div>
@@ -189,35 +195,5 @@ export function SectionHead({ title, count, total, primary, inTrigger, meta }: {
       {total !== null && total !== undefined && count ? <Amount value={total} className="whitespace-nowrap text-sm text-muted" />
         : meta ? <span className="whitespace-nowrap text-sm text-muted">{meta}</span> : null}
     </div>
-  );
-}
-
-// قسم ثابت (رئيسي) أو مطوي. القسم المطوي يتذكّر حالته أثناء الجلسة.
-export function ChequeSection({ title, items, opts, note, noteTone, emptyText, collapsible, open, onOpenChange, hideTotal, noteFor, optsFor }: {
-  title: string; items: Cheque[]; opts: CardOpts; note?: string | null; noteTone?: 'alert' | 'warn' | '';
-  emptyText?: string; collapsible?: boolean; open?: boolean; onOpenChange?: (v: boolean) => void; hideTotal?: boolean;
-  noteFor?: (c: Cheque) => string | null;
-  // خيارات لكل بطاقة: التحديد في قسم الرستمية لحامل الشيك وحده
-  optsFor?: (c: Cheque) => Partial<CardOpts>;
-}) {
-  const list = items.length
-    ? <CardList>{items.map((c) => <ChequeCard key={c.id} c={c} o={{ ...opts, note: noteFor ? noteFor(c) : null, ...optsFor?.(c) }} />)}</CardList>
-    : <Empty>{emptyText || 'لا توجد شيكات هنا.'}</Empty>;
-  const total = hideTotal ? null : sum(items);
-  if (!collapsible) {
-    return (
-      <section className="mt-4">
-        <div className="mb-2 border-b border-line-strong pb-2"><SectionHead title={title} count={items.length} total={total} primary /></div>
-        {note ? <Note className="mb-2">{note}</Note> : null}
-        {list}
-      </section>
-    );
-  }
-  return (
-    <Fold open={!!open} onOpenChange={(v) => onOpenChange?.(v)} tone={noteTone} className="fold mt-2"
-      head={<SectionHead title={title} count={items.length} total={total} inTrigger />}>
-      {note ? <Note className="mb-2">{note}</Note> : null}
-      <div className="[&_.item]:bg-raised">{list}</div>
-    </Fold>
   );
 }

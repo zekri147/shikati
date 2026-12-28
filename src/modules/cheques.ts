@@ -92,6 +92,8 @@ export interface Cheque {
   custody?: CustodyInfo;
   // «لي»: الشيك في عهدة المستخدم (أو سُلّم إليه)، أو عميله من عملاء رمز مندوبه. لتصفية التنبيهات للمندوب
   own?: boolean;
+  // أودعه المستخدم نفسه من التطبيق: لقسم «أودعتها وتنتظر البنك» في شاشته
+  by_me?: boolean;
   // تاريخ الإيداع في البنك، للشيكات المودعة
   deposit_date?: string;
   // أيام منذ الإيداع دون تحصيل
@@ -439,6 +441,10 @@ export const chequesModule: AppModule = {
           c.own = !!c.custody?.mine || !!c.custody?.incoming || (!!c.customer_id && owners.get(c.customer_id) === own);
         }
       }
+      const { results: byMe } = await env.DB.prepare("SELECT payment_id FROM deposits WHERE user_id = ? AND state = 'done' ORDER BY started_at DESC LIMIT 500")
+        .bind(user.id).all<{ payment_id: string }>();
+      const mineIds = new Set(byMe.map((r) => r.payment_id));
+      for (const c of [...view.agb_pending_collection.items, ...view.all]) if (mineIds.has(c.id)) c.by_me = true;
       const alerts = user.role === 'admin' ? view.alerts : view.alerts.filter((a) => !ADMIN_ONLY.includes(a.kind));
       return json({ ...view, alerts, role: user.role, can_deposit: can(user, 'cheques') && canDeposit(env, user), can_register: canRegister(env, user), can_out: canEndorse(user) });
     }

@@ -147,7 +147,7 @@ export function RegisterPage({ party, method, onDone, onClose }: {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) problems.push('تاريخ الاستلام لا يكون بعد اليوم');
     const show = (t: string) => { setError(t); setTimeout(() => errRef.current?.scrollIntoView({ block: 'center' }), 0); };
     if (problems.length) { show(problems.join('، ') + '.'); return; }
-    if (locked.current) { show('محاولة التسجيل السابقة لم تُعرف نتيجتها. افتح «كل الشيكات» وتحقق قبل أي محاولة.'); return; }
+    if (locked.current) { show('محاولة التسجيل السابقة لم تُعرف نتيجتها. ابحث عنه في «الشيكات» وتحقق قبل أي محاولة.'); return; }
     setChecking(true);
     try {
       const p = await api<Preview>('/api/m/cheques/register/preview', { method: 'POST', body: {

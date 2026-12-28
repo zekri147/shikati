@@ -2,13 +2,11 @@
 // كل قسم أو عملية جديدة تُضاف هنا وحده، فتظهر في الرئيسية وفي شاشة قسمها، وتأخذ شاشتها زر الرجوع إليه.
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
-import { ArrowDownToLine, ArrowLeftRight, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, Landmark, List, LogOut, PenLine,
-  ReceiptText, Scale, Send, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, Wallet, type LucideIcon } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, List, LogOut, PenLine,
+  ReceiptText, Scale, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
 export const HOME = '#home';
-export const CUSTODY = '#cheques/custody';
-export const ALERTS = '#cheques/alerts';
 export type PlaceId = 'cheques' | 'transfers' | 'customers' | 'vendors' | 'box' | 'admin' | 'me';
 export const placeHash = (id: PlaceId): string => PLACES.find((p) => p.id === id)?.screen || '#s/' + id;
 
@@ -29,13 +27,8 @@ const hasColl = (me: Me) => can(me, 'customers') && me.modules.some((m) => m.id 
 const isAdmin = (me: Me) => me.user.role === 'admin';
 
 export const PLACES: Place[] = [
-  { id: 'cheques', title: 'الشيكات', Icon: ReceiptText, show: (me) => can(me, 'cheques'), ops: [
-    { id: 'new', title: 'تسجيل شيك من عميل', sub: 'صوّر الشيك، فيُسجَّل في عهدتك', Icon: PenLine, href: '#cheques/new' },
-    { id: 'deposit', title: 'إيداع', sub: 'ما سلّمته لبنك AGB أو للرستمية', Icon: Landmark, href: '#cheques' },
-    { id: 'custody', title: 'تسليم واستلام', sub: 'بينك وبين زملائك', Icon: Send, href: CUSTODY, count: 'custody' },
-    { id: 'all', title: 'كل الشيكات', sub: 'بحث وتصفية بالحالة', Icon: List, href: '#cheques/all' },
-    { id: 'alerts', title: 'ما يحتاج متابعة', sub: 'المرفوض والمتأخر وما فيه خطأ', Icon: TriangleAlert, href: ALERTS, count: 'alerts' },
-  ] },
+  // شاشة واحدة (28/12/2026، بقرار ZEKRI): ما معك والعمليات والبحث معاً (features/cheques/home.tsx)
+  { id: 'cheques', title: 'الشيكات', Icon: ReceiptText, show: (me) => can(me, 'cheques'), screen: '#cheques', counts: ['custody', 'alerts'], ops: [] },
   { id: 'transfers', title: 'التحويلات', Icon: ArrowLeftRight, show: (me) => can(me, 'transfers'), ops: [
     { id: 'new', title: 'تسجيل تحويل من عميل', sub: 'صوّر إشعار التحويل', Icon: ArrowDownToLine, href: '#cheques/transfer' },
     { id: 'list', title: 'قائمة التحويلات', sub: 'ما وصل من العملاء وما ينتظر التحصيل', Icon: List, href: '#cheques/transfers', count: 'transfers' },
