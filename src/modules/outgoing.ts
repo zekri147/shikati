@@ -3,6 +3,7 @@ import { HttpError, json } from '../http';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
 import { ACCOUNT_ENDORSED } from './constants';
 import { canEndorse } from './endorse';
+import { dutyList } from './dutycheque';
 import { OUT_BANKS } from './outcheque';
 
 // الشيكات الصادرة لموردين، قراءة فقط (بطلب ZEKRI يوم 7/12/2026): دفعات الموردين بطريقة «شيك»،
@@ -44,7 +45,8 @@ export interface OutCheque {
   date: string;
   cheque_number: string;
   // company: شيك الشركة من حساب البنك. endorsed: شيك عميل مظهّر. transfer: تحويل بنكي إلى المورد
-  kind: 'company' | 'endorsed' | 'transfer';
+  // duty: شيك ضرائب أو كناس، من جدول التطبيق (dutycheque.ts)
+  kind: 'company' | 'endorsed' | 'transfer' | 'duty';
   // اسم البنك لشيك الشركة وللتحويل (أو اسم الحساب في زوهو إن لم يكن من البنوك الثلاثة)
   bank: string;
   status: string;
@@ -166,11 +168,12 @@ export async function appEndorsements(env: Env): Promise<Map<string, string>> {
 export async function handleOutList(req: Request, env: Env, user: User, cheques: () => Promise<{ id: string; customer: string; vp?: string }[]>): Promise<Response> {
   if (!canEndorse(user)) throw new HttpError(403, 'قائمة الشيكات الصادرة للمدير ولمن أذن له بدفعات الموردين.');
   const refresh = new URL(req.url).searchParams.get('refresh') === '1';
-  const outs = await vendorCheques(env, refresh);
+  const [outs, duties] = await Promise.all([vendorCheques(env, refresh), dutyList(env, user)]);
   const byVp = new Map((await cheques()).filter((c) => c.vp).map((c) => [c.vp as string, c]));
   const items = outs.map(({ link: _link, ...o }) => {
     const c = byVp.get(o.id);
     return c ? { ...o, cheque_id: c.id, customer: c.customer } : o;
   });
-  return json({ generated_at: new Date().toISOString(), items });
+  const all = [...items, ...duties].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return json({ generated_at: new Date().toISOString(), items: all });
 }

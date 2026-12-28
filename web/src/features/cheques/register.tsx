@@ -19,6 +19,7 @@ import { DEST_LABELS } from './ui';
 import { rotateDataUrl, shrink } from './media';
 import { AllocList, KV, PartyPicker, type Party, type Suggest } from './pickers';
 import { GroupField } from './edit';
+import { DutyForm } from './duty';
 import { OutChequeForm } from './outcheque';
 import { TransferForm } from './transfer';
 import { BigInput, FormBar, RegisterShell, ShotArea, SideRow } from './regkit';
@@ -29,6 +30,7 @@ export type Options = {
   can_register: boolean; reader: boolean; destinations: string[]; locations: { key: string; label: string }[];
   // بنوك شيكات الشركة الصادرة: للمدير وحده، وإلا null
   out_banks: { key: string; label: string }[] | null;
+  duty_kinds?: { id: string; title: string }[];
   // البنوك التي تستقبل التحويلات من العملاء. direct: يُسجَّل في حساب البنك مباشرة دون إيداع (الرستمية)
   transfer_banks?: { key: string; label: string; direct?: boolean }[];
 };
@@ -38,8 +40,8 @@ type Preview = { lines: Line[]; unused: number; vendor?: { lines: Line[]; unused
 // القراءة تملأ المبلغ والرقم اقتراحاً فقط، وتقترح العميل (أو المورد في الشيك الصادر) من الاسم المكتوب على الشيك
 // دون أن تختاره. والصورة تُدار قبل رفعها فتظهر معتدلة في التطبيق وفي زوهو.
 // الوجهة من اسم المستفيد في شيك العميل (24/11/2026، بطلب ZEKRI): ELONAC لبنك AGB، وغيره للرستمية. تُختار ويغيّرها الموظف
-export function useChequePhoto(reader: boolean, kind: 'in' | 'out',
-  fill: (amount: string | null, number: string | null, suggest: Suggest | null, destination: string | null) => void) {
+export function useChequePhoto(reader: boolean, kind: 'in' | 'out' | 'duty',
+  fill: (amount: string | null, number: string | null, suggest: Suggest | null, destination: string | null, duty: string | null) => void) {
   const [image, setImage] = useState('');
   const [reading, setReading] = useState(false);
   const [readNote, setReadNote] = useState<{ tone?: 'warn' | 'ok'; text: string } | null>(null);
@@ -52,13 +54,14 @@ export function useChequePhoto(reader: boolean, kind: 'in' | 'out',
     setReadNote({ text: 'جارٍ قراءة الشيك…' });
     setReading(true);
     try {
-      const { reading: r, suggest } = await api('/api/m/cheques/register/read', { method: 'POST', body: { image: shot, kind } });
+      const { reading: r, suggest, duty } = await api('/api/m/cheques/register/read', { method: 'POST', body: { image: shot, kind } });
       const filled: string[] = [];
       if (r.amount) filled.push('المبلغ');
       if (r.cheque_number) filled.push('الرقم');
       if (suggest) filled.push(kind === 'out' ? 'اسم المستفيد' : 'اسم صاحب الحساب');
+      if (duty) filled.push('النوع (من اسم المستفيد)');
       if (r.destination) filled.push(`الوجهة (${DEST_LABELS[r.destination] || r.destination}، من اسم المستفيد)`);
-      fill(r.amount ? String(r.amount) : null, r.cheque_number || null, suggest || null, r.destination || null);
+      fill(r.amount ? String(r.amount) : null, r.cheque_number || null, suggest || null, r.destination || null, duty || null);
       setReadNote({
         tone: r.note ? 'warn' : 'ok',
         text: (filled.length ? 'قُرئ: ' + filled.join('، ') + '. راجعها مع الصورة.' : 'لم تُقرأ أي بيانات بثقة. اكتبها بيدك.') + (r.note ? ' ملاحظة: ' + r.note : ''),
@@ -74,7 +77,7 @@ export function useChequePhoto(reader: boolean, kind: 'in' | 'out',
 }
 
 export function RegisterPage({ party, method, onDone, onClose }: {
-  party: 'customer' | 'vendor'; method: 'cheque' | 'transfer'; onDone: (pid: string) => void; onClose: () => void;
+  party: 'customer' | 'vendor'; method: 'cheque' | 'transfer' | 'duty'; onDone: (pid: string) => void; onClose: () => void;
 }) {
   const [opts, setOpts] = useState<Options | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -108,13 +111,14 @@ export function RegisterPage({ party, method, onDone, onClose }: {
     if (d) setDestination((cur) => (cur === 'Autre Fournisseur' ? cur : d));
   });
 
-  const title = `${method === 'cheque' ? 'شيك' : 'تحويل'} ${party === 'customer' ? 'من عميل' : 'لمورد'}`;
+  const title = method === 'duty' ? 'شيك ضرائب أو كناس' : `${method === 'cheque' ? 'شيك' : 'تحويل'} ${party === 'customer' ? 'من عميل' : 'لمورد'}`;
   const shell = { onClose, title };
   if (loadError) return <RegisterShell {...shell}><ErrorBox>{loadError}</ErrorBox></RegisterShell>;
   if (!opts) return <RegisterShell {...shell}><SkeletonList className="mt-0" rows={4} /></RegisterShell>;
   if (!opts.can_register) return <RegisterShell {...shell}><Empty>ليست لديك صلاحية تسجيل الشيكات.</Empty></RegisterShell>;
 
   if (party === 'vendor' && !opts.out_banks) return <RegisterShell {...shell}><Empty>دفعات الموردين يسجّلها المدير ومن أذن له بها.</Empty></RegisterShell>;
+  if (method === 'duty') return <DutyForm shell={shell} opts={opts} onDone={() => onDone('')} />;
   if (method === 'transfer') {
     return (
       <TransferForm shell={shell} opts={opts} party={party} who={party === 'vendor' ? payee : customer} setWho={party === 'vendor' ? setPayee : setCustomer}

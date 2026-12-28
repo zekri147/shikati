@@ -32,6 +32,8 @@ export type ChequesData = {
 export type Line = { number: string; date: string; balance: number; applied: number };
 // شيك صادر لمورد (src/modules/outgoing.ts): شيك الشركة من حساب البنك، أو شيك عميل مظهّر، أو تحويل بنكي
 export type OutCheque = {
-  id: string; vendor: string; amount: number; date: string; cheque_number: string; kind: 'company' | 'endorsed' | 'transfer';
+  id: string; vendor: string; amount: number; date: string; cheque_number: string; kind: 'company' | 'endorsed' | 'transfer' | 'duty';
   bank: string; status: string; location: string; customer?: string; cheque_id?: string;
+  // شيك ضرائب أو كناس: المورد مكانه النوع، وتفاصيله في بطاقته (duty.tsx)
+  duty?: { state: 'pending' | 'done' | 'unknown'; note: string; by: string | null; photo: 'none' | 'held' | 'sent'; remove: boolean; resend: boolean; blocker: string | null };
 };

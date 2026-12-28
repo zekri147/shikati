@@ -27,7 +27,7 @@ const ACTION: Record<string, string> = {
   'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.box': 'ربط صندوق', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
   'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
   deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
-  outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر',
+  outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر', duty_cheque: 'شيك ضرائب أو كناس', 'undo.duty_cheque': 'حذف شيك ضرائب أو كناس', 'duty_cheque.photo': 'صورة شيك ضرائب',
   vendor_transfer: 'تحويل لمورد', 'undo.vendor_transfer': 'حذف تحويل لمورد', cash_receipt: 'قبض نقدي', 'undo.cash_receipt': 'حذف قبض نقدي',
   cash_handover: 'تسليم نقد', 'cash_handover.refuse': 'رفض استلام نقد', 'cash_handover.cancel': 'إلغاء تسليم نقد', 'undo.cash_handover': 'حذف تسليم نقد',
   cash_expense: 'مصروف', 'cash_expense.refuse': 'رفض مصروف', 'cash_expense.cancel': 'إلغاء مصروف', 'cash_expense.photo': 'صورة وصل', 'undo.cash_expense': 'حذف مصروف',

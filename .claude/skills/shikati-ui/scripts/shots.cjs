@@ -70,6 +70,7 @@ const SCREENS = [
   { name: 'register-transfer', path: '/#cheques/transfer' },
   { name: 'register-out', path: '/#cheques/out/new' },
   { name: 'register-out-transfer', path: '/#cheques/out/transfer' },
+  { name: 'register-duty', path: '/#cheques/out/duty' },
   { name: 'detail', path: '/#cheques/c/7418400000000001' },
   { name: 'detail-endorsed', path: '/#cheques/c/7418400000000029' },
   // الديون: المدير يرى الكل (للمندوب: SHOTS_USER=amine أو zakaria)

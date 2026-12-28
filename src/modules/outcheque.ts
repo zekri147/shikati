@@ -4,6 +4,7 @@ import { zohoGet, zohoRequest, zohoUpload } from '../zoho';
 import { audit } from '../audit';
 import { LOCATIONS, todayAlgiers } from './constants';
 import { parseImage } from './ocr';
+import { dutyTaken } from './dutynumber';
 import { allocateBills, canEndorse, type BillLine } from './endorse';
 import { decodeBase64 } from './register';
 
@@ -98,15 +99,17 @@ export async function handleOutCheque(req: Request, env: Env, user: User): Promi
 
   // 2. القفل: إدخال ذرّي قبل أي طلب إلى زوهو
   try {
-    await env.DB.prepare(
+    const locked = await env.DB.prepare(
       'INSERT INTO out_cheques (request_id, state, user_id, username, display_name, vendor_id, vendor, bank, cheque_number, amount) ' +
-      "VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)",
+      `SELECT ?1, 'pending', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (${dutyTaken('?7', '?8')})`,
     ).bind(requestId, user.id, user.username, user.display_name, vendorId, vendor, bankKey, chq, amount).run();
+    // الرقم مسجّل لشيك ضرائب أو كناس
+    if (!locked.meta.changes) throw new Error('duty');
   } catch {
     const same = await env.DB.prepare('SELECT state, vendor_payment_id FROM out_cheques WHERE request_id = ?')
       .bind(requestId).first<{ state: string; vendor_payment_id: string | null }>();
     if (same?.state === 'done') return json({ ok: true, vendor_payment_id: same.vendor_payment_id, repeated: true });
-    const other = await env.DB.prepare("SELECT state FROM out_cheques WHERE bank = ? AND cheque_number = ? AND state != 'failed'")
+    const other = await env.DB.prepare(`SELECT state FROM out_cheques WHERE bank = ?1 AND cheque_number = ?2 AND state != 'failed' UNION ALL ${dutyTaken('?1', '?2')}`)
       .bind(bankKey, chq).first<{ state: string }>();
     const state = same?.state || other?.state || 'pending';
     await audit(env, user, 'outcheque', 'denied', `${bankKey} / ${chq}`, `locked:${state}`);
