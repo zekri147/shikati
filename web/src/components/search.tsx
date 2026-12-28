@@ -15,6 +15,26 @@ export function SearchBox({ placeholder, onChange, autoFocus }: { placeholder: s
   );
 }
 
+// خانة البحث الظاهرة دائماً تحت أزرار القسم، بخط سفلي. onClose يظهر زر الإغلاق
+export function SearchLine({ label, placeholder, value, onChange, onOpen, onClose, className }: {
+  label: string; placeholder: string; value: string; onChange: (v: string) => void; onOpen?: () => void; onClose?: () => void; className?: string;
+}) {
+  const input = React.useRef<HTMLInputElement>(null);
+  return (
+    <div role="search" className={cn('flex min-h-12 items-center gap-3 border-b-2 focus-within:border-foreground', className)}>
+      <Search aria-hidden className="size-5 flex-none text-muted" />
+      <input ref={input} type="text" enterKeyHint="search" autoComplete="off" value={value} aria-label={label} placeholder={placeholder}
+        onClick={onOpen} onChange={(e) => { onChange(e.target.value); onOpen?.(); }} onKeyDown={(e) => { if (e.key === 'Enter') input.current?.blur(); }}
+        className="min-h-11 w-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-foreground outline-none placeholder:text-muted" />
+      {onClose ? (
+        <button type="button" aria-label="أغلق البحث" onClick={() => { input.current?.blur(); onClose(); }} className="flex size-11 flex-none items-center justify-center text-foreground active:bg-surface-alt">
+          <X aria-hidden className="size-5" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 // شريط الأدوات الموحّد فوق كل قائمة: أزرار التصفية في صف واحد، ثم زر العدسة في آخره.
 // البحث يُفتح بالعدسة، وإغلاقه يمسح ما كُتب، فلا تبقى القائمة مصفّاة دون أن يرى الموظف السبب.
 export function ListTools({ children, placeholder, onSearch, className }: {

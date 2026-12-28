@@ -109,10 +109,10 @@ function Table({ head, children, empty, cols }: { head: string[]; children: Reac
 // إذن كل قسم لكل موظف (26/12/2026، بطلب ZEKRI): مفتوح أو مغلق، والخادم يرفض كل طلب من قسم مغلق.
 // الفتح فوري، إلا الموردين لأنه يُنشئ دفعات مورد، والإغلاق بعد تأكيد يذكر أثره
 const SECTION_TEXT: Record<SectionId, { title: string; desc: string; off: string }> = {
-  cheques: { title: 'الشيكات', desc: 'تسجيل وإيداع وتسليم', off: 'لن يرى الشيكات ولن يسجّل أو يودع، ولن يظهر بين الزملاء عند تسليم شيك، ولن تصله إشعارات الشيكات. إن كان في عهدته شيك، يسلّمه أو يودعه قبل ذلك.' },
-  transfers: { title: 'التحويلات', desc: 'تحويلات العملاء البنكية', off: 'لن يرى تحويلات العملاء ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
-  customers: { title: 'العملاء', desc: 'ديون عملائه وفواتيرهم', off: 'لن يرى ديون عملائه. تبقى ظاهرة لك.' },
-  vendors: { title: 'الموردون', desc: 'دفعات المورد والتظهير', off: 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.' },
+  cheques: { title: 'شيكات الزبائن', desc: 'تسجيل وإيداع وتسليم', off: 'لن يرى الشيكات ولن يسجّل أو يودع، ولن يظهر بين الزملاء عند تسليم شيك، ولن تصله إشعارات الشيكات. إن كان في عهدته شيك، يسلّمه أو يودعه قبل ذلك.' },
+  transfers: { title: 'تحويلات الزبائن', desc: 'تسجيلها ورؤيتها', off: 'لن يرى تحويلات العملاء ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
+  customers: { title: 'ديون الزبائن', desc: 'ديون عملائه وفواتيرهم', off: 'لن يرى ديون عملائه. تبقى ظاهرة لك.' },
+  vendors: { title: 'للموردين', desc: 'دفعات المورد والتظهير', off: 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.' },
   box: { title: 'الصندوق', desc: 'رصيد صندوقه وحركاته، وقبض النقد من العملاء', off: 'لن يرى رصيد صندوقه ولا حركاته، ولن يسجّل قبضاً نقدياً. ويبقى ربطه بصندوقه محفوظاً.' },
 };
 function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
@@ -175,7 +175,7 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
         run: async (name) => { await post('name', { display_name: name }); toast('حُفظ الاسم'); await refresh(); } })}>تغيير الاسم الظاهر</Button>
       {/* رمز المندوب: يربط المستخدم بعملائه في زوهو (حقل «Owner») فيرى تحصيلهم */}
       <Button onClick={() => setAsk({ title: 'رمز المندوب لـ ' + u.display_name,
-        text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على العميل في زوهو. يرى المندوب في «العملاء» عملاء هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون عملائه. اتركه فارغاً لإزالته.',
+        text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على العميل في زوهو. يرى المندوب في «ديون الزبائن» عملاء هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون عملائه. اتركه فارغاً لإزالته.',
         okText: 'حفظ الرمز', field: { label: 'رمز المندوب', value: u.rep_code || '', placeholder: 'AMINE' },
         run: async (code) => { await post('rep', { rep_code: code }); toast('حُفظ رمز المندوب'); await refresh(); } })}>رمز المندوب{u.rep_code ? <> (<Ltr>{u.rep_code}</Ltr>)</> : null}</Button>
       {/* ربط الصندوق: المدير يختاره من صناديق زوهو، ولا يُستنتج من الاسم */}
@@ -452,7 +452,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
               <Field label="رمز المندوب (كما في حقل «Owner» في زوهو)"><Input dir="ltr" autoCapitalize="characters" spellCheck={false} placeholder="AMINE" value={nu.rep_code} onChange={(e) => setNu({ ...nu, rep_code: e.target.value })} /></Field>
               <Field label="الرمز السري (8 أحرف على الأقل)"><PasswordInput autoComplete="new-password" dir="ltr" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} /></Field>
             </div>
-            {nu.role === 'rep' ? <Note>يُفتح له «الشيكات» و«التحويلات» و«العملاء». تفتح له «الموردون» أو تغلق أي قسم بلمس اسمه بعد إضافته.</Note> : null}
+            {nu.role === 'rep' ? <Note>يُفتح له «شيكات الزبائن» و«تحويلات الزبائن» و«ديون الزبائن». تفتح له «للموردين» أو تغلق أي قسم بلمس اسمه بعد إضافته.</Note> : null}
             <FormError>{nuError}</FormError>
             <ModalActions><Button type="submit" variant="primary">إضافة المستخدم</Button><Button onClick={() => setAdding(false)}>إلغاء</Button></ModalActions>
           </form>

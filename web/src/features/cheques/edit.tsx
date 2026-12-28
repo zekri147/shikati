@@ -11,7 +11,7 @@ import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff } from '@/lib/api';
 import { fmtDate, parseAmount, todayIso } from '@/lib/format';
-import { DEST_LABELS } from './ui';
+import { DEST_LABELS, destChoice } from './ui';
 import { rotateDataUrl, shrink } from './media';
 import { AllocList, Block } from './pickers';
 import type { Detail } from './detail';
@@ -117,7 +117,7 @@ export function EditPanel({ d, onSaved, onCancel }: { d: Detail; onSaved: () => 
         <p className="m-0 -mt-2 text-sm text-muted">إن تغيّر المبلغ يُعاد توزيعه آلياً على أقدم فواتير العميل.</p>
         <DateField label="تاريخ الاستلام" value={date} max={todayIso()} onChange={setDate} />
         <SideRow label="الوجهة">
-          <Segmented label="الوجهة" value={destination} onChange={setDestination} options={(e?.destinations || Object.keys(DEST_LABELS)).map((value: string) => ({ value, label: DEST_LABELS[value] || value }))} />
+          <Segmented label="الوجهة" value={destination} onChange={setDestination} options={(e?.destinations || Object.keys(DEST_LABELS)).map((value: string) => ({ value, label: destChoice(value) }))} />
         </SideRow>
         <SideRow label="الموقع">
           <Segmented label="الموقع" value={location} onChange={setLocation} options={[{ value: 'ALGER', label: 'الجزائر' }, { value: 'EL EULMA', label: 'العلمة' }]} />

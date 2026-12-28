@@ -18,7 +18,7 @@ import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
 import { cameFrom, goTo, replaceHash, savedScroll } from '@/lib/hash';
-import { placeHash, type PlaceId } from '@/lib/places';
+import { placeHash, placeTitle, type PlaceId } from '@/lib/places';
 import { navigate } from '@/lib/back';
 import { readCache, writeCache } from '@/lib/cache';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
@@ -54,12 +54,12 @@ const VIEWS: Record<string, View> = {
 };
 // شاشات التسجيل: نوع كل منها من عنوانها، والعودة إلى قسمها
 const FORMS: Partial<Record<View, { party: 'customer' | 'vendor'; method: 'cheque' | 'transfer' | 'duty'; place: PlaceId }>> = {
-  new: { party: 'customer', method: 'cheque', place: 'cheques' }, transfer: { party: 'customer', method: 'transfer', place: 'transfers' },
+  new: { party: 'customer', method: 'cheque', place: 'cheques' }, transfer: { party: 'customer', method: 'transfer', place: 'cheques' },
   outnew: { party: 'vendor', method: 'cheque', place: 'vendors' }, outtransfer: { party: 'vendor', method: 'transfer', place: 'vendors' },
   duty: { party: 'vendor', method: 'duty', place: 'vendors' },
 };
 const TITLES: Partial<Record<View, string>> = {
-  deposit: 'أودعت', custody: 'سلّمت لزميل', transfers: 'قائمة التحويلات', by: 'من يحمل الشيكات', nodest: 'شيكات دون وجهة', bank: 'بانتظار التحصيل',
+  deposit: 'أودعت', custody: 'سلّمت لزميل', transfers: 'التحويلات', by: 'من يحمل الشيكات', nodest: 'شيكات دون وجهة', bank: 'بانتظار التحصيل',
 };
 // قوائم المدير، من شاشة القسم
 const ADMIN_VIEWS: View[] = ['by', 'nodest', 'bank'];
@@ -87,7 +87,7 @@ const inTransit = (c: Cheque) => !!c.custody?.to;
 const canPick = (c: Cheque, isAdmin: boolean) => !inTransit(c) && (isAdmin || heldByMe(c));
 const whyNotHeld = (c: Cheque) => {
   const k = c.custody;
-  if (k?.incoming) return 'سُلّم إليك: أكّد استلامه من شاشة «الشيكات»، ثم أودِعه.';
+  if (k?.incoming) return 'سُلّم إليك: أكّد استلامه من شاشة «من الزبائن»، ثم أودِعه.';
   if (k?.outgoing) return 'سلّمته وينتظر تأكيد المستلم، فلا تودعه.';
   if (k?.to) return `سُلّم إلى ${k.to} وينتظر تأكيده، فلا يُودَع قبل ذلك.`;
   if (!k?.holder) return 'عهدته غير محددة: إن كان معك، افتحه واضغط «هو في عهدتي».';
@@ -205,7 +205,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     (!q || norm(c.customer).includes(q) || norm(c.cheque_number).includes(q) || norm(c.invoices).includes(q) || norm(c.number) === q || norm(c.vendor).includes(q));
   const pick = (items: Cheque[]) => items.filter(matches);
 
-  // الشيكات وحدها في قسمها، والتحويلات من العملاء كلها في قسمها، الأحدث أولاً
+  // الشيكات، والتحويلات من العملاء كلها، الأحدث أولاً
   const cheques = useMemo(() => (data?.all || []).filter((c) => !c.transfer), [data]);
   const transfers = useMemo(() => [...(data?.all || []).filter((c) => c.transfer), ...(data?.other_transfers || [])]
     .sort((a, b) => (b.date || '').localeCompare(a.date || '')), [data]);
@@ -398,7 +398,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
               })}
             </CardList>
           ) : <Empty>{tools && (q || loc) ? 'لا شيك يطابق البحث أو الموقع.'
-            : !isAdmin ? (dest === 'rost' ? 'لا شيكات للرستمية معك.' : 'لا شيكات لبنك AGB معك. الشيك الذي في يدك ولا يظهر هنا: ابحث عنه في «الشيكات»، وافتحه، ثم المس «هو في عهدتي».')
+            : !isAdmin ? (dest === 'rost' ? 'لا شيكات للرستمية معك.' : 'لا شيكات لبنك AGB معك. الشيك الذي في يدك ولا يظهر هنا: ابحث عنه في «من الزبائن»، وافتحه، ثم المس «هو في عهدتي».')
             : dest === 'rost' ? 'لا شيكات للرستمية في الحوزة بهذا الاختيار.'
                 : custody ? 'لا شيكات لبنك AGB بهذه العهدة. لرؤية كل الشيكات اختر «كل العهد».'
                   : 'لا شيكات تنتظر الإيداع في بنك AGB.'}</Empty>}
@@ -407,7 +407,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       </>
     );
   } else if (data && route.view === 'all') {
-    const items = cheques.filter((c) => byStatus(c, status) && matchesWith(c, norm(text)));
+    // كل ما وصل من الزبائن، شيكات وتحويلات، الأحدث أولاً
+    const items = [...cheques, ...transfers].filter((c) => byStatus(c, status) && matchesWith(c, norm(text))).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     const shown = items.slice(0, limit);
     const more = items.length - shown.length;
     statusText = items.length ? <><span className="font-semibold text-foreground">{itemsWord(items)}</span> · <Amount value={sum(items)} /></> : 'لا نتائج';
@@ -420,7 +421,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
               {g.items.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, showStatus: !status || status === 'other', ageInHandOnly: true, lateOnly: true }} />)}
             </CardList>
           </section>
-        )) : <div className="mt-3"><Empty>لا شيك يطابق البحث أو التصفية.</Empty></div>}
+        )) : <div className="mt-3"><Empty>لا شيك ولا تحويل يطابق البحث أو التصفية.</Empty></div>}
         {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض المزيد ({more})</Button> : null}
       </>
     );
@@ -509,7 +510,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       {route.view === 'home' || route.view === 'all' ? (
         <>
           <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-          <ChequesHome data={data} isAdmin={isAdmin} gone={gone} error={error} busy={busy} at={loadedAt} onRefresh={() => load(true)} onChanged={() => load(true)}
+          <ChequesHome me={me} data={data} transfers={transfers} isAdmin={isAdmin} gone={gone} error={error} busy={busy} at={loadedAt} onRefresh={() => load(true)} onChanged={() => load(true)}
             text={text} onText={(v) => { setText(v); setLimit(PAGE); }} searching={route.view === 'all'}>
             <div className="mt-3 flex items-center gap-2">
               {segLoc}
@@ -522,7 +523,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       ) : title ? (
         <>
           <PullToRefresh busy={busy} onRefresh={() => load(true)} disabled={selected.size > 0} />
-          {summary || <ScreenHead title={title} up={route.view === 'transfers' ? 'transfers' : 'cheques'} />}
+          {summary || <ScreenHead title={title} up="cheques" />}
           {/* سطر الحالة: معلومة قصيرة يميناً، وزر التحديث بوقته يساراً. في الإيداع صار في الملخص */}
           {!onDeposit ? (
             <div className={'mt-2 flex min-h-11 items-center justify-between gap-3'}>
@@ -547,7 +548,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
         </>
       ) : route.view === 'out' ? (
         // لمن لا يحق له: يرفضها الخادم أيضاً
-        data && !data.can_out ? <><ScreenHead title="ما دُفع لهم" up="vendors" /><div className="mt-4"><Empty>ما دُفع للموردين يراه المدير ومن أذن له بدفعات الموردين.</Empty></div></>
+        data && !data.can_out ? <><ScreenHead title={placeTitle('vendors')} up="home" /><div className="mt-4"><Empty>ما دُفع للموردين يراه المدير ومن أذن له بدفعات الموردين.</Empty></div></>
           : <OutPage me={me} loc={loc} locOptions={LOCATIONS} onLoc={(v) => { setLoc(v); saveKey(LOC_KEY, v); }} />
       ) : route.view === 'outdetail' && route.id ? (
         <OutDetailPage key={route.id} id={route.id} me={me} onBack={() => { if (cameFrom()) history.back(); else goTo('#cheques/out'); }} />

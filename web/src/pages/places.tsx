@@ -37,7 +37,10 @@ export function HomeScreen({ me }: { me: Me }) {
                     <p.Icon aria-hidden className="size-7 flex-none" strokeWidth={1.6} />
                     {n ? <Count n={n} /> : null}
                   </span>
-                  <span className="text-xl font-bold leading-snug">{p.title}</span>
+                  <span className="flex flex-col">
+                    <span className="text-xl font-bold leading-snug">{p.title}</span>
+                    {p.sub ? <span className="text-sm leading-snug text-muted">{p.sub(me)}</span> : null}
+                  </span>
                 </a>
               </li>
             );

@@ -17,7 +17,7 @@ export const cameFrom = () => stack[at - 1] || '';
 const scrolls = new Map<string, number>();
 export const savedScroll = (h: string) => scrolls.get(h) || 0;
 // العمق: الرئيسية، ثم القسم، ثم العملية، ثم صفحة التفاصيل
-const depth = (h: string) => (!h || h === '#' || h === '#home' ? 0 : h.startsWith('#s/') || h === '#box' || h === '#cheques' ? 1 : /\/c\//.test(h) ? 3 : 2);
+const depth = (h: string) => (!h || h === '#' || h === '#home' ? 0 : h.startsWith('#s/') || h === '#box' || h === '#cheques' || h === '#cheques/out' || h === '#coll' ? 1 : /\/c\//.test(h) ? 3 : 2);
 
 if (typeof window !== 'undefined') {
   // موضع التمرير يعيده التطبيق نفسه، فلا يتدخل المتصفح

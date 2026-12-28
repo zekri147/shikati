@@ -41,7 +41,7 @@ const COLS = "request_id, state, user_id, display_name, kind, account_id, bank, 
 const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM duty_cheques WHERE request_id = ?`).bind(id).first<Row>();
 
 function allow(user: User) {
-  if (!canEndorse(user)) throw new HttpError(403, 'شيكات الضرائب وكناس يسجّلها المدير ومن فُتح له قسم «الموردون».');
+  if (!canEndorse(user)) throw new HttpError(403, 'شيكات الضرائب وكناس يسجّلها المدير ومن فُتح له قسم «للموردين».');
 }
 
 interface Body { request_id?: string; kind?: string; amount?: number; cheque_number?: string; bank?: string; date?: string; note?: string; image?: string; again?: boolean }

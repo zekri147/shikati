@@ -63,7 +63,7 @@ interface CustomerPayment {
 export function endorseBlocker(p: CustomerPayment): string | null {
   const cf = p.custom_field_hash || {};
   if (p.account_id !== ACCOUNT_ENDORSED) return 'الشيك ليس في حساب الشيكات المظهّرة.';
-  if (String(cf.cf_d_pos_vers || '').trim() !== ENDORSED_DEST) return 'وجهة الشيك ليست «مورد آخر».';
+  if (String(cf.cf_d_pos_vers || '').trim() !== ENDORSED_DEST) return 'وجهة الشيك ليست «أُعطي لمورد».';
   if (String(cf.cf_5d7197 || '').trim() !== STATUS.IN_HAND) return `حالة الشيك «${cf.cf_5d7197 || 'فارغة'}» وليست «${STATUS.IN_HAND}».`;
   return null;
 }
