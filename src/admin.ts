@@ -97,8 +97,8 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
       if (!n.handovers && !n.expenses) return;
       await audit(env, admin, 'user.' + action, 'denied', t.username, `لم ينتهِ: تسليم نقد ${n.handovers}، ومصروف ${n.expenses}`);
       throw new HttpError(409, n.handovers
-        ? `${what} لـ ${t.display_name} الآن: له تسليم نقد لم ينتهِ (${n.handovers}). يُؤكَّد أو يُلغى أولاً من «الصندوق»، ثم «تسليمات النقد».`
-        : `${what} لـ ${t.display_name} الآن: له مصروف لم ينتهِ (${n.expenses}). وافق عليه أو ارفضه أولاً من «الصندوق»، ثم «المصاريف»، أو احسمه من «التحقق».`);
+        ? `${what} لـ ${t.display_name} الآن: له تسليم نقد لم ينتهِ (${n.handovers}). يُؤكَّد أو يُلغى أولاً من «الصندوق».`
+        : `${what} لـ ${t.display_name} الآن: له مصروف لم ينتهِ (${n.expenses}). وافق عليه أو ارفضه أولاً من «الصندوق»، أو احسمه من «التحقق».`);
     };
 
     // رمز المندوب: يُغيَّر للمندوب، ويُضاف أو يُحذف للمدير. يسري من الطلب التالي دون خروج.

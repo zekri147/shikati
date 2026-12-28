@@ -163,7 +163,7 @@ export async function handleHandover(req: Request, env: Env, user: User): Promis
   const again = await getRow(env, id);
   if (again) {
     if (again.user_id === user.id && (again.state === 'waiting' || again.state === 'done')) return json({ ok: true, state: again.state, repeated: true });
-    throw new HttpError(409, 'هذه المحاولة سُجّلت من قبل. راجعها في «تسليمات النقد».');
+    throw new HttpError(409, 'هذه المحاولة سُجّلت من قبل. راجعها في «الصندوق».');
   }
   const p = await readPlan(env, user, b);
 
@@ -177,7 +177,7 @@ export async function handleHandover(req: Request, env: Env, user: User): Promis
     ).bind(id, p.direct ? 'pending' : 'waiting', user.id, user.display_name, p.from.id, p.fromName, p.to.id, p.toName, p.amount, p.note, p.from.balance).run()).meta.changes;
   } catch {
     await audit(env, user, 'cash_handover', 'denied', `${p.to.id} / ${p.amount}`, 'locked');
-    throw new HttpError(409, `المبلغ نفسه مسلَّم إلى ${p.toName} ولم ينتهِ بعد. راجعه في «تسليمات النقد» قبل أن تسلّمه مرة ثانية.`);
+    throw new HttpError(409, `المبلغ نفسه مسلَّم إلى ${p.toName} ولم ينتهِ بعد. راجعه في «الصندوق» قبل أن تسلّمه مرة ثانية.`);
   }
   if (!added) throw new HttpError(409, shortText(p));
   const row = (await getRow(env, id))!;
@@ -244,29 +244,28 @@ function deleteBlocker(user: User, r: Row): string | null {
   return r.txn_id ? null : 'حسمه المدير بعد انقطاع، فلا يُحذف من التطبيق. احذفه في زوهو مباشرة.';
 }
 
-export async function listHandovers(env: Env, user: User): Promise<Response> {
+// في صندوق واحد (شاشة الصندوق)، أو كل ما يراه المستخدم. «dir» من جهة ذلك الصندوق
+export async function handoverRows(env: Env, user: User, only?: string) {
   const admin = user.role === 'admin';
-  const box = await linkedBox(env, user);
+  const box = only || await linkedBox(env, user);
   // المعلّق دائماً مهما قدُم، والباقي 30 يوماً. الموظف يرى ما خرج من صندوقه أو دخله، وما سجّله هو
   const stmt = env.DB.prepare(
     `SELECT ${COLS} FROM cash_handovers WHERE (state IN ('waiting', 'pending', 'unknown') OR (state IN ('done', 'refused', 'failed') AND created_at >= datetime('now', '-30 days')))` +
-    `${admin ? '' : ' AND (from_box = ?1 OR to_box = ?1 OR user_id = ?2)'} ORDER BY created_at DESC LIMIT 200`);
-  const [{ results }, who] = await Promise.all([(admin ? stmt : stmt.bind(box || '-', user.id)).all<Row>(), confirmers(env)]);
-  return json({
-    at: Date.now(), today: todayAlgiers(),
-    handovers: results.map((r) => {
+    `${only ? ' AND (from_box = ?1 OR to_box = ?1)' : admin ? '' : ' AND (from_box = ?1 OR to_box = ?1 OR user_id = ?2)'} ORDER BY created_at DESC LIMIT 200`);
+  const [{ results }, who] = await Promise.all([(only ? stmt.bind(only) : admin ? stmt : stmt.bind(box || '-', user.id)).all<Row>(), confirmers(env)]);
+  return results.map((r) => {
       const accept = r.state === 'waiting' && confirms(user, r.to_box, who);
       return {
-        id: r.request_id, state: r.state, from: r.from_name, to: r.to_name, dir: r.from_box === box ? 'out' : r.to_box === box ? 'in' : '',
+        id: r.request_id, txn: r.txn_id, state: r.state, from: r.from_name, to: r.to_name, dir: r.from_box === box ? 'out' : r.to_box === box ? 'in' : '',
         amount: r.amount, note: r.note, by: r.display_name, confirmer: who.get(r.to_box)?.name || 'المدير', confirmed_by: r.confirmed_by, at: r.created_at, date: r.date,
         accept, cancel: r.state === 'waiting' && (admin || r.user_id === user.id), remove: admin && r.state === 'done' && !!r.txn_id,
         // نص رفض زوهو أو نقص الرصيد في آخر محاولة تأكيد
         message: r.state === 'waiting' || r.state === 'failed' ? r.message : null,
         blocker: deleteBlocker(user, r),
       };
-    }),
   });
 }
+export const listHandovers = async (env: Env, user: User) => json({ at: Date.now(), today: todayAlgiers(), handovers: await handoverRows(env, user) });
 
 // ——— الحذف: للمدير وحده ———
 

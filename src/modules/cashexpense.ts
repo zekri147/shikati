@@ -145,7 +145,7 @@ export async function handleExpense(req: Request, env: Env, user: User): Promise
   const again = await getRow(env, id);
   if (again) {
     if (again.user_id === user.id && (again.state === 'waiting' || again.state === 'done')) return json({ ok: true, state: again.state, repeated: true, warning: null });
-    throw new HttpError(409, 'هذه المحاولة سُجّلت من قبل. راجعها في «مصاريفي».');
+    throw new HttpError(409, 'هذه المحاولة سُجّلت من قبل. راجعها في «الصندوق».');
   }
   const image = b.image ? parseImage(b.image) : null;
   if (image && image.type === 'image/webp') throw new HttpError(400, 'صيغة الصورة غير مقبولة.');
@@ -167,7 +167,7 @@ export async function handleExpense(req: Request, env: Env, user: User): Promise
   } catch (e) {
     console.error('expense insert', e instanceof Error ? e.message : e);
     await audit(env, user, 'cash_expense', 'denied', `${p.label} / ${p.amount}`, 'locked');
-    throw new HttpError(409, 'هذا المصروف نفسه مسجَّل ولم ينتهِ بعد. راجعه في «مصاريفي» قبل أن تسجّله مرة ثانية.');
+    throw new HttpError(409, 'هذا المصروف نفسه مسجَّل ولم ينتهِ بعد. راجعه في «الصندوق» قبل أن تسجّله مرة ثانية.');
   }
   if (!added) throw short(1);
   const row = (await getRow(env, id))!;
@@ -310,23 +310,22 @@ function undoBlocker(user: User, r: Row): string | null {
   return r.date === todayAlgiers() ? null : 'تحذف المصروف في يومه فقط. اطلب ذلك من المدير.';
 }
 
-export async function listExpenses(env: Env, user: User): Promise<Response> {
+// في صندوق واحد (شاشة الصندوق)، أو كل ما يراه المستخدم
+export async function expenseRows(env: Env, user: User, box?: string) {
   const admin = user.role === 'admin';
   // المعلّق دائماً مهما قدُم، والباقي 30 يوماً. ما رفضه زوهو فوراً رآه الموظف في بطاقته، فلا يظهر إلا ما حسمه المدير
   const stmt = env.DB.prepare(
     `SELECT ${COLS} FROM cash_expenses WHERE (state IN ('waiting', 'pending', 'unknown') OR (created_at >= datetime('now', '-30 days') AND (state IN ('done', 'refused') OR (state = 'failed' AND message LIKE 'حسمه%'))))` +
-    `${admin ? '' : ' AND user_id = ?1'} ORDER BY created_at DESC LIMIT 200`);
-  const { results } = await (admin ? stmt : stmt.bind(user.id)).all<Row>();
-  return json({
-    at: Date.now(), today: todayAlgiers(),
-    expenses: results.map((r) => ({
-      id: r.request_id, state: r.state, kind: r.kind, amount: r.amount, note: r.note, by: r.display_name, box: r.box_name, date: r.date, at: r.created_at, again: !!r.again, photo: r.photo,
-      decided_by: r.decided_by, approve: admin && r.state === 'waiting', cancel: !admin && r.state === 'waiting', remove: r.state === 'done' && !undoBlocker(user, r),
-      resend: r.state === 'done' && !!r.expense_id && r.photo === 'held',
+    `${box ? ' AND box = ?1' : admin ? '' : ' AND user_id = ?1'} ORDER BY created_at DESC LIMIT 200`);
+  const { results } = await (box ? stmt.bind(box) : admin ? stmt : stmt.bind(user.id)).all<Row>();
+  return results.map((r) => ({
+      id: r.request_id, txn: r.expense_id, state: r.state, kind: r.kind, amount: r.amount, note: r.note, by: r.display_name, box: r.box_name, date: r.date, at: r.created_at, again: !!r.again, photo: r.photo,
+      decided_by: r.decided_by, approve: admin && r.state === 'waiting', cancel: !admin && r.state === 'waiting' && r.user_id === user.id, remove: r.state === 'done' && !undoBlocker(user, r),
+      resend: r.state === 'done' && !!r.expense_id && r.photo === 'held' && (admin || r.user_id === user.id),
       message: r.state === 'waiting' || r.state === 'refused' ? r.message : null, blocker: undoBlocker(user, r),
-    })),
-  });
+  }));
 }
+export const listExpenses = async (env: Env, user: User) => json({ at: Date.now(), today: todayAlgiers(), expenses: await expenseRows(env, user) });
 
 export async function expensePhoto(env: Env, user: User, id: string): Promise<Response> {
   const row = REQUEST_RE.test(id) ? await getRow(env, id) : null;

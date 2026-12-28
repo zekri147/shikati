@@ -1,26 +1,20 @@
-// تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): من يسلّم يختار المستلم والمبلغ، والمستلم يؤكد أو يرفض من «تسليمات النقد».
+// تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): من يسلّم يختار المستلم والمبلغ، والمستلم يؤكد أو يرفض من شاشة الصندوق.
 // لا شيء في زوهو قبل التأكيد. والمدير يسلّم من الخزنتين وإليهما مباشرة، ويحذف المسجّل.
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ التحويل.
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
 import { Amount, Num } from '@/components/ltr';
-import { PullToRefresh } from '@/components/pull';
-import { Empty, ErrorBox, FormError, Note, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
+import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { api, errText, isCutOff, isRefused, type Me } from '@/lib/api';
-import { fmtDate, fmtDateTime, isoAddDays, longDate, newRequestId, parseAmount } from '@/lib/format';
-import { goTo, replaceHash } from '@/lib/hash';
+import { fmtDate, newRequestId, parseAmount } from '@/lib/format';
+import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
 import { placeHash } from '@/lib/places';
 import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell } from '@/features/cheques/regkit';
-import { useBoxData } from './BoxModule';
 import { PickField } from './pick';
-
-const LIST = '#box/handovers';
 
 type Option = { id: string; title: string; confirmer?: string | null; safe?: boolean; mine?: boolean; balance?: number };
 type Boxes = { from: { id: string; balance: number; held: number; available: number } | null; boxes: Option[] };
@@ -42,7 +36,7 @@ export function HandoverForm({ me }: { me: Me }) {
   const [confirm, setConfirm] = useState<Preview | null>(null);
   const requestId = useRef(newRequestId());
   const locked = useRef(false);
-  useEffect(() => { document.title = 'تسليم نقد'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then(setData).catch((e) => setError(errText(e))); }, []);
+  useEffect(() => { document.title = isAdmin ? 'تسليم نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then(setData).catch((e) => setError(errText(e))); }, []);
   useFixedBottom(112, true);
 
   const value = parseAmount(amount);
@@ -66,7 +60,7 @@ export function HandoverForm({ me }: { me: Me }) {
 
   const mine = data?.from;
   return (
-    <RegisterShell title="تسليم نقد" onClose={() => goTo(placeHash('box'))}
+    <RegisterShell title={isAdmin ? 'تسليم نقد' : 'سلّمت نقداً'} onClose={() => goTo(placeHash('box'))}
       top={<div className="mb-0 mt-4 text-base text-on-dark-muted">
         {isAdmin ? <p className="m-0">من خزنة أو إليها. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
           <>
@@ -88,7 +82,7 @@ export function HandoverForm({ me }: { me: Me }) {
         <HandoverConfirm requestId={requestId} body={body} amount={value} note={note.trim()} p={confirm} onClose={(done, cut) => {
           setConfirm(null);
           if (cut) locked.current = true;
-          if (done) { toast(confirm.direct ? 'سُجّل التسليم في زوهو' : `سُلّم، وينتظر تأكيد ${confirm.confirmer || 'المدير'}`); replaceHash(LIST); }
+          if (done) { toast(confirm.direct ? 'سُجّل التسليم في زوهو' : `سُلّم، وينتظر تأكيد ${confirm.confirmer || 'المدير'}`); goTo('#box'); }
         }} />
       ) : null}
     </RegisterShell>
@@ -139,78 +133,13 @@ function HandoverConfirm({ requestId, body, amount, note, p, onClose }: {
   );
 }
 
-// ——— تسليمات النقد: ما ينتظر التأكيد أولاً، ثم آخر 30 يوماً ———
-type Handover = {
-  id: string; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; from: string; to: string; dir: 'in' | 'out' | ''; amount: number; note: string | null;
+export type Handover = {
+  id: string; txn: string | null; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; from: string; to: string; dir: 'in' | 'out' | ''; amount: number; note: string | null;
   by: string | null; confirmer: string; confirmed_by: string | null; at: string; date: string | null; accept: boolean; cancel: boolean; remove: boolean; message: string | null; blocker: string | null;
 };
-const STATE: Record<Handover['state'], string> = { waiting: 'ينتظر التأكيد', pending: 'قيد التسجيل', done: '', refused: 'مرفوض', failed: 'لم يُسجَّل', unknown: 'بانتظار التحقق' };
-const nameOf = (h: Handover) => (h.dir === 'out' ? 'إلى ' + h.to : h.dir === 'in' ? 'من ' + h.from : `من ${h.from} إلى ${h.to}`);
-// اليوم بتوقيت الجزائر، من وقت التسجيل بالتوقيت العالمي
-const dayOf = (h: Handover) => h.date || new Date(h.at.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA', { timeZone: 'Africa/Algiers' });
-
-export function HandoverList({ me }: { me: Me }) {
-  const { data, at, error, busy, load } = useBoxData<{ at: number; today: string; handovers: Handover[] }>('box-handovers:' + me.user.username, '/api/m/box/handovers');
-  const [picked, setPicked] = useState<Handover | null>(null);
-  useEffect(() => { document.title = 'تسليمات النقد'; window.scrollTo(0, 0); }, []);
-  // إشعار تسليم وصل والقائمة مفتوحة
-  useEffect(() => { const f = () => load(true); window.addEventListener('mydani:push', f); return () => window.removeEventListener('mydani:push', f); }, [load]);
-
-  const all = data?.handovers || [];
-  const incoming = all.filter((h) => h.accept);
-  const open = all.filter((h) => !h.accept && ['waiting', 'pending', 'unknown'].includes(h.state));
-  const groups: { date: string; items: Handover[] }[] = [];
-  for (const h of all.filter((x) => ['done', 'refused', 'failed'].includes(x.state)).sort((a, b) => (dayOf(a) < dayOf(b) ? 1 : dayOf(a) > dayOf(b) ? -1 : 0))) {
-    const d = dayOf(h); const g = groups[groups.length - 1];
-    if (g?.date === d) g.items.push(h); else groups.push({ date: d, items: [h] });
-  }
-  const section = (title: string, items: Handover[], key = title) => items.length ? (
-    <section key={key} className="mt-4">
-      <h2 className="m-0 mb-2 text-base font-bold">{title}</h2>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {items.map((h) => (
-          <li key={h.id}>
-            <button type="button" data-handover={h.id} onClick={() => setPicked(h)} className={`flex min-h-[64px] w-full items-center gap-3 bg-surface px-4 py-3 text-start text-foreground active:bg-surface-alt ${h.accept ? 'border-s-4 border-warning' : ''}`}>
-              <span className="flex min-w-0 flex-1 flex-col gap-1 leading-snug">
-                <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{nameOf(h)}</bdi></span>
-                <span className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
-                  <Num>{fmtDateTime(h.at)}</Num>
-                  {h.state === 'done' || h.accept ? null : <Badge tone={h.state === 'waiting' ? undefined : 'warn'}>{STATE[h.state]}</Badge>}
-                </span>
-              </span>
-              <Amount value={h.amount} className="whitespace-nowrap font-display text-base font-semibold" />
-              <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  ) : null;
-
-  return (
-    <>
-      <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      <ScreenHead title="تسليمات النقد" up="box" />
-      {!data ? (error ? <ErrorBox>{error}</ErrorBox> : <SkeletonList rows={5} />) : (
-        <>
-          <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
-            <div className="min-w-0 text-sm text-muted" aria-live="polite">{incoming.length ? <span className="font-semibold text-foreground">{incoming.length === 1 ? 'تسليم واحد ينتظر تأكيدك' : `ينتظر تأكيدك: ${incoming.length}`}</span> : 'لا شيء ينتظر تأكيدك'}</div>
-            <RefreshButton busy={busy} loadedAt={at} onClick={() => load(true)} />
-          </div>
-          {section('ينتظر تأكيدك', incoming)}
-          {section(me.user.role === 'admin' ? 'لم ينتهِ بعد' : 'سلّمته ولم ينتهِ بعد', open)}
-          {groups.map((g) => section((g.date === data.today ? 'اليوم، ' : g.date === isoAddDays(data.today, -1) ? 'أمس، ' : '') + longDate(g.date), g.items, g.date))}
-          {all.length ? null : <div className="mt-4"><Empty>لا تسليمات في آخر 30 يوماً. سلّم من «تسليم نقد» في قسم «الصندوق».</Empty></div>}
-        </>
-      )}
-      {picked ? <HandoverCard key={picked.id} h={picked} onClose={(changed) => { setPicked(null); if (changed) load(true); }} /> : null}
-    </>
-  );
-}
-
 // بطاقة التسليم: تأكيد المستلم أو رفضه، أو إلغاء من سلّم، أو حذف المدير
-function HandoverCard({ h, onClose }: { h: Handover; onClose: (changed: boolean) => void }) {
-  const [asking, setAsking] = useState<'' | 'refuse' | 'cancel' | 'delete'>('');
+export function HandoverCard({ h, start = '', onClose }: { h: Handover; start?: '' | 'refuse'; onClose: (changed: boolean) => void }) {
+  const [asking, setAsking] = useState<'' | 'refuse' | 'cancel' | 'delete'>(start);
   // زر التأكيد يظهر مكان الأول: لا يُقبل قبل لحظة، حتى لا تنفّذه لمسة مزدوجة
   const [ready, setReady] = useState(false);
   useEffect(() => { setReady(false); if (!asking) return; const t = setTimeout(() => setReady(true), 700); return () => clearTimeout(t); }, [asking]);

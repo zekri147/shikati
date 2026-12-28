@@ -107,7 +107,7 @@ export async function notifyCustody(env: Env, actor: User, action: string, items
 // ——— فوراً: تسليم النقد بين الصناديق (26/12/2026) ———
 
 type CashRow = { amount: number; from_name: string; to_name: string; display_name: string | null };
-const CASH_URL = '/#box/handovers';
+const CASH_URL = '/#box';
 
 export async function notifyCash(env: Env, actor: User, kind: 'give' | 'accept' | 'refuse' | 'cancel' | 'direct', r: CashRow, to: (number | undefined)[]): Promise<void> {
   try {
@@ -129,7 +129,7 @@ export async function notifyCash(env: Env, actor: User, kind: 'give' | 'accept' 
 
 // ——— فوراً: مصروف فوق الحد (26/12/2026): للمدير حين يُطلب، وللموظف حين يُوافَق عليه أو يُرفض ———
 
-const EXPENSE_URL = '/#box/spent';
+const EXPENSE_URL = '/#box';
 
 export async function notifyExpense(env: Env, actor: User, kind: 'ask' | 'approve' | 'refuse', r: { amount: number; kind: string; display_name: string | null; message: string | null }, to: number[]): Promise<void> {
   try {
@@ -155,7 +155,7 @@ async function notifyExpensePending(env: Env, users: UserRow[], today: string): 
     if (!(await claim(env, `expense:${today}:${u.id}`))) continue;
     await notifyUsers(env, [u.id], {
       title: 'مصاريف تنتظر موافقتك',
-      body: `${s.n === 1 ? 'مصروف واحد' : `${count(s.n, '', 'مصروفان', 'مصاريف', 'مصروفاً')} مجموعها`} ${money(s.amount)}. وافق عليها أو ارفضها من «المصاريف».`,
+      body: `${s.n === 1 ? 'مصروف واحد' : `${count(s.n, '', 'مصروفان', 'مصاريف', 'مصروفاً')} مجموعها`} ${money(s.amount)}. وافق عليها أو ارفضها من «الصندوق».`,
       url: EXPENSE_URL, tag: 'expense-in',
     });
   }

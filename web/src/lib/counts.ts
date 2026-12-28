@@ -56,4 +56,4 @@ export function useCounts(me: Me): Counts {
 }
 
 // مجموع القسم
-export const placeCount = (p: Place, me: Me, n: Counts) => opsOf(p, me).reduce((t, o) => t + (o.count ? n[o.count] : 0), 0);
+export const placeCount = (p: Place, me: Me, n: Counts) => opsOf(p, me).reduce((t, o) => t + (o.count ? n[o.count] : 0), (p.counts || []).reduce((t, k) => t + n[k], 0));
