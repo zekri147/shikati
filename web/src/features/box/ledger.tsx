@@ -1,0 +1,154 @@
+// قائمة الصندوق الواحدة (28/12/2026، بقرار ZEKRI): حركات زوهو، وعمليات التطبيق مطابقةً بها برقم الحركة.
+// كل سطر يُلمس: عملية التطبيق تفتح بطاقتها (الصورة والحذف)، وحركة زوهو تفتح تفاصيلها للقراءة.
+import { useState } from 'react';
+import { ChevronLeft } from 'lucide-react';
+import { Amount, Num } from '@/components/ltr';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
+import { fmtAmount, fmtDate, fmtDateTime } from '@/lib/format';
+import { KV } from '@/features/cheques/pickers';
+import { ExpenseCard, type Expense } from './expense';
+import { HandoverCard, type Handover } from './handover';
+import { ReceiptCard, type Receipt } from './receipt';
+
+export type Move = { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number };
+export type Ops = { receipts: Receipt[]; handovers: Handover[]; expenses: Expense[] };
+type Op = { kind: 'receipt'; x: Receipt } | { kind: 'handover'; x: Handover } | { kind: 'expense'; x: Expense };
+// in: دخل أو خرج، أو null لما لم يغيّر الرصيد. time: وقت التسجيل من التطبيق، وزوهو لا يعطي إلا اليوم
+export type Entry = { key: string; date: string; in: boolean | null; title: string; sub: string; time: string; amount: number; badge?: string; warn?: boolean; op?: Op; move?: Move };
+
+// اليوم بتوقيت الجزائر، من وقت التسجيل بالتوقيت العالمي
+const dayOf = (at: string) => new Date(at.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA', { timeZone: 'Africa/Algiers' });
+const clock = (at: string) => fmtDateTime(at).split(' ')[1] || '';
+const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
+const boxName = (t: string) => t.replace(/^صندوق (?!الورشة)/, '');
+
+const TYPE_OF = { receipt: ['قبض من عميل'], expense: ['مصروف', 'سحب شريك'], handover: ['تحويل من', 'تحويل إلى'] };
+const whenOf = (op: Op) => (op.kind === 'receipt' ? op.x.started_at : op.x.at);
+const dateOf = (op: Op) => op.x.date || dayOf(whenOf(op));
+const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
+
+// بكلام الموظف عن صندوقه، وباسم العملية للمدير
+function opText(op: Op, admin: boolean): { title: string; sub: string; in: boolean } {
+  if (op.kind === 'receipt') return { title: `${admin ? 'قبض' : 'قبضت'} من ${op.x.customer}`, sub: '', in: true };
+  if (op.kind === 'expense') return { title: `${admin ? 'مصروف' : 'صرفت'}: ${op.x.kind}`, sub: op.x.note, in: false };
+  const h = op.x;
+  if (h.dir === 'in') return { title: `${admin ? 'استلام' : 'استلمت'} من ${boxName(h.from)}`, sub: h.note || '', in: true };
+  return { title: h.dir === 'out' ? `${admin ? 'تسليم' : 'سلّمت'} إلى ${boxName(h.to)}` : `من ${boxName(h.from)} إلى ${boxName(h.to)}`, sub: h.note || '', in: false };
+}
+function moveText(m: Move, admin: boolean): string {
+  if (!m.what) return m.type;
+  if (m.type === 'قبض من عميل') return `${admin ? 'قبض' : 'قبضت'} من ${m.what}`;
+  if (m.type === 'مصروف') return `${admin ? 'مصروف' : 'صرفت'}: ${m.what}`;
+  if (m.type === 'تحويل من') return `${admin ? 'استلام' : 'استلمت'} من ${boxName(m.what)}`;
+  if (m.type === 'تحويل إلى') return `${admin ? 'تسليم' : 'سلّمت'} إلى ${boxName(m.what)}`;
+  return `${m.type}: ${m.what}`;
+}
+
+const BADGES: Record<string, string> = { refused: 'مرفوض', failed: 'لم يُسجَّل', unknown: 'بانتظار التحقق', pending: 'قيد التسجيل' };
+const opsOf = (o: Ops): Op[] => [
+  ...o.receipts.map((x): Op => ({ kind: 'receipt', x })), ...o.handovers.map((x): Op => ({ kind: 'handover', x })), ...o.expenses.map((x): Op => ({ kind: 'expense', x })),
+];
+const fromOp = (op: Op, admin: boolean, move?: Move): Entry => {
+  const t = opText(op, admin);
+  return { key: op.x.id, date: move?.date || dateOf(op), in: t.in, title: t.title, sub: t.sub, time: clock(whenOf(op)), amount: op.x.amount, op, move,
+    ...(op.kind === 'expense' && op.x.resend ? { badge: 'الصورة لم تصل', warn: true } : {}) };
+};
+
+// حركات زوهو بترتيبها، ومعها ما سُجّل من التطبيق ورُفض أو لم يظهر في زوهو بعد
+export function buildLedger(moves: Move[], ops: Ops, admin: boolean, more: boolean): Entry[] {
+  const all = opsOf(ops).filter((o) => ['done', 'refused', 'failed'].includes(o.x.state));
+  const done = all.filter((o) => o.x.state === 'done');
+  const byTxn = new Map(done.filter(txnOf).map((o) => [txnOf(o), o]));
+  const used = new Set<Op>();
+  const list = moves.map((m): Entry => {
+    // ما حسمه المدير بعد انقطاع لا رقم له: يُعرف بنوعه ومبلغه ويومه، فلا يظهر مرتين
+    const op = byTxn.get(m.id) || done.find((o) => !txnOf(o) && !used.has(o) && TYPE_OF[o.kind].includes(m.type) && opText(o, admin).in === m.in && near(o.x.amount, m.amount) && dateOf(o) === m.date);
+    if (op) { used.add(op); return fromOp(op, admin, m); }
+    return { key: m.id, date: m.date, in: m.in, title: moveText(m, admin), sub: m.note, time: '', amount: m.amount, move: m };
+  });
+  const oldest = more ? moves[moves.length - 1]?.date || '' : '';
+  for (const o of all) {
+    if (used.has(o) || dateOf(o) < oldest || (o.x.state === 'done' && !txnOf(o))) continue;
+    list.push(o.x.state === 'done' ? { ...fromOp(o, admin), badge: 'لا يظهر في زوهو', warn: true } : { ...fromOp(o, admin), in: null, badge: BADGES[o.x.state] });
+  }
+  // الفرز ثابت: ترتيب زوهو داخل اليوم يبقى
+  return list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+// ما لم ينتهِ: ما ينتظر جواب المستخدم، ثم الباقي
+export function openEntries(o: Omit<Ops, 'receipts'> & { receipts?: Receipt[] }, admin: boolean): { asking: Entry[]; open: Entry[] } {
+  const list = opsOf({ receipts: [], ...o }).filter((x) => ['waiting', 'pending', 'unknown'].includes(x.x.state));
+  const asks = (x: Op) => (x.kind === 'handover' && x.x.accept) || (x.kind === 'expense' && x.x.approve);
+  const badge = (x: Op) => (x.x.state !== 'waiting' ? BADGES[x.x.state] : x.kind === 'expense' ? 'ينتظر موافقة المدير' : `ينتظر تأكيد ${x.kind === 'handover' ? x.x.confirmer : 'المدير'}`);
+  return {
+    asking: list.filter(asks).map((x) => ({ ...fromOp(x, admin), in: null, title: x.kind === 'expense' ? `${x.x.by || x.x.box}: ${x.x.kind}` : x.kind === 'handover' ? askTitle(x.x, admin) : '' })),
+    open: list.filter((x) => !asks(x)).map((x) => ({ ...fromOp(x, admin), in: null, badge: badge(x), warn: true })),
+  };
+}
+// المدير يؤكد عن صندوق لا موظف له، فيُذكر له الطرفان
+const askTitle = (h: Handover, admin: boolean) => (h.dir === 'in' && !admin ? `${h.by || boxName(h.from)} سلّمك نقداً` : `نقد من ${boxName(h.from)} إلى ${boxName(h.to)}`);
+
+export function Asking({ e, onPick }: { e: Entry; onPick: (e: Entry, refuse?: boolean) => void }) {
+  const expense = e.op?.kind === 'expense';
+  return (
+    <li data-ask={e.key} className="border-s-4 border-warning bg-surface px-4 py-3">
+      <div className="flex items-start justify-between gap-3">
+        <span className="min-w-0 text-base font-semibold leading-snug [overflow-wrap:anywhere]"><bdi>{e.title}</bdi></span>
+        <Amount value={e.amount} className="whitespace-nowrap font-display text-base font-semibold" />
+      </div>
+      {e.sub ? <p className="m-0 mt-1 text-sm text-muted [overflow-wrap:anywhere]"><bdi>{e.sub}</bdi></p> : null}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {expense ? <Button variant="primary" className="col-span-2" onClick={() => onPick(e)}>راجعه</Button> : (
+          <>
+            <Button variant="primary" onClick={() => onPick(e)}>استلمت</Button>
+            <Button onClick={() => onPick(e, true)}>لم أستلم</Button>
+          </>
+        )}
+      </div>
+    </li>
+  );
+}
+
+export function EntryRow({ e, onPick }: { e: Entry; onPick: (e: Entry) => void }) {
+  return (
+    <li>
+      <button type="button" data-entry={e.op?.kind || 'zoho'} onClick={() => onPick(e)} className="flex min-h-[60px] w-full items-center gap-3 bg-surface px-4 py-2 text-start text-foreground active:bg-surface-alt">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
+          <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{e.title}</bdi></span>
+          {e.time || e.sub ? <span className="flex min-w-0 items-baseline gap-2 text-sm text-muted">{e.time ? <Num>{e.time}</Num> : null}{e.sub ? <bdi className="min-w-0 truncate">{e.sub}</bdi> : null}</span> : null}
+          {e.badge ? <span><Badge tone={e.warn ? 'warn' : undefined}>{e.badge}</Badge></span> : null}
+        </span>
+        <bdi dir="ltr" className={`ltr num whitespace-nowrap font-display text-base font-semibold ${e.in ? 'text-success' : e.in === null ? 'text-muted' : ''}`}>{(e.in === null ? '' : e.in ? '+ ' : '− ') + fmtAmount(e.amount).replace(/ DA$/, '')}</bdi>
+        <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
+      </button>
+    </li>
+  );
+}
+
+export function EntryCard({ e, refuse, isAdmin, onClose }: { e: Entry; refuse?: boolean; isAdmin: boolean; onClose: (changed: boolean) => void }) {
+  if (e.op?.kind === 'receipt') return <ReceiptCard key={e.key} r={e.op.x} onClose={onClose} />;
+  if (e.op?.kind === 'handover') return <HandoverCard key={e.key} h={e.op.x} start={refuse ? 'refuse' : ''} onClose={onClose} />;
+  if (e.op?.kind === 'expense') return <ExpenseCard key={e.key} x={e.op.x} isAdmin={isAdmin} onClose={onClose} />;
+  return e.move ? <MoveCard m={e.move} isAdmin={isAdmin} onClose={() => onClose(false)} /> : null;
+}
+
+// حركة سُجّلت في زوهو مباشرة: للقراءة وحدها
+function MoveCard({ m, isAdmin, onClose }: { m: Move; isAdmin: boolean; onClose: () => void }) {
+  const [open, setOpen] = useState(true);
+  const finish = () => { setOpen(false); setTimeout(onClose, CLOSE_MS); };
+  return (
+    <Modal open={open} onClose={finish} title={m.type}>
+      <dl className="m-0 mt-2 flex flex-col">
+        <KV label="المبلغ"><Amount value={m.amount} className="font-display text-lg" /></KV>
+        {m.what ? <KV label={m.type === 'مصروف' ? 'النوع' : m.in ? 'من' : 'إلى'}><bdi>{m.what}</bdi></KV> : null}
+        <KV label="التاريخ"><Num>{fmtDate(m.date)}</Num></KV>
+        {m.note ? <KV label="الوصف"><bdi>{m.note}</bdi></KV> : null}
+        <KV label="الرصيد بعدها"><Amount value={m.balance} /></KV>
+      </dl>
+      <p className="mb-0 mt-3 text-sm text-muted">{isAdmin ? 'ليست من عمليات التطبيق في آخر 30 يوماً. تُعدَّل أو تُحذف في زوهو.' : 'مسجّلة في زوهو، فلا تُحذف من هنا. إن كان فيها خطأ فأخبر المدير.'}</p>
+      <ModalActions><Button onClick={finish} autoFocus>إغلاق</Button></ModalActions>
+    </Modal>
+  );
+}

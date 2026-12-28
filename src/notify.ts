@@ -8,6 +8,7 @@ import { normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
 import { confirmers } from './modules/cashhandover';
+import { cleanPhotos } from './modules/cashexpense';
 import { isTrial } from './trial';
 import { can, sectionsSql } from './sections';
 
@@ -83,7 +84,7 @@ export async function notifyCustody(env: Env, actor: User, action: string, items
       await notifySafe(env, [to], {
         title: one ? 'شيك سُلّم إليك' : 'شيكات سُلّمت إليك',
         body: `سلّمك ${actor.display_name} ${brief}. أكّد استلام${one ? 'ه' : 'ها'} في التطبيق إن كان${one ? '' : 'ت'} في يدك، ولا ${one ? 'يُودَع' : 'تُودَع'} قبل ذلك.`,
-        url: '/#cheques/custody', tag: 'custody-in', chime: true,
+        url: '/#cheques', tag: 'custody-in', chime: true,
       });
       return;
     }
@@ -106,7 +107,7 @@ export async function notifyCustody(env: Env, actor: User, action: string, items
 // ——— فوراً: تسليم النقد بين الصناديق (26/12/2026) ———
 
 type CashRow = { amount: number; from_name: string; to_name: string; display_name: string | null };
-const CASH_URL = '/#box/handovers';
+const CASH_URL = '/#box';
 
 export async function notifyCash(env: Env, actor: User, kind: 'give' | 'accept' | 'refuse' | 'cancel' | 'direct', r: CashRow, to: (number | undefined)[]): Promise<void> {
   try {
@@ -123,6 +124,40 @@ export async function notifyCash(env: Env, actor: User, kind: 'give' | 'accept' 
     await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: CASH_URL, tag: kind === 'give' ? 'cash-in' : 'cash-out', chime: true });
   } catch (e) {
     console.error('notify cash', e instanceof Error ? e.message : e);
+  }
+}
+
+// ——— فوراً: مصروف فوق الحد (26/12/2026): للمدير حين يُطلب، وللموظف حين يُوافَق عليه أو يُرفض ———
+
+const EXPENSE_URL = '/#box';
+
+export async function notifyExpense(env: Env, actor: User, kind: 'ask' | 'approve' | 'refuse', r: { amount: number; kind: string; display_name: string | null; message: string | null }, to: number[]): Promise<void> {
+  try {
+    const ids = to.filter((x) => x !== actor.id);
+    if (!ids.length || isTrial(env) || !(await getNotifySettings(env)).handover) return;
+    const m = money(r.amount);
+    const text: Record<typeof kind, [string, string]> = {
+      ask: ['مصروف ينتظر موافقتك', `${r.display_name}: ${r.kind}، ${m}. راجع الوصف والوصل، ثم وافق أو ارفض.`],
+      approve: ['وُوفق على مصروفك', `وافق ${actor.display_name} على ${r.kind}، ${m}، فخرج المبلغ من صندوقك.`],
+      refuse: ['رُفض مصروفك', `رفض ${actor.display_name} ${r.kind}، ${m}${r.message ? `: ${r.message}` : ''}. لم يُسجَّل شيء.`],
+    };
+    await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: EXPENSE_URL, tag: kind === 'ask' ? 'expense-in' : 'expense-out', chime: true });
+  } catch (e) {
+    console.error('notify expense', e instanceof Error ? e.message : e);
+  }
+}
+
+// كل صباح للمدير: مصاريف لم يُجب عنها
+async function notifyExpensePending(env: Env, users: UserRow[], today: string): Promise<void> {
+  const s = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM cash_expenses WHERE state = 'waiting' AND created_at <= datetime('now', '-1 hour')").first<{ n: number; amount: number }>();
+  if (!s?.n) return;
+  for (const u of users.filter((x) => x.role === 'admin')) {
+    if (!(await claim(env, `expense:${today}:${u.id}`))) continue;
+    await notifyUsers(env, [u.id], {
+      title: 'مصاريف تنتظر موافقتك',
+      body: `${s.n === 1 ? 'مصروف واحد' : `${count(s.n, '', 'مصروفان', 'مصاريف', 'مصروفاً')} مجموعها`} ${money(s.amount)}. وافق عليها أو ارفضها من «الصندوق».`,
+      url: EXPENSE_URL, tag: 'expense-in',
+    });
   }
 }
 
@@ -172,7 +207,7 @@ async function notifyHandoverPending(env: Env, users: UserRow[], today: string):
     await notifyUsers(env, [uid], {
       title: 'استلام ينتظر تأكيدك',
       body: `${one ? 'سُلّم' : 'سُلّمت'} إليك ${cheques(list.length)} ${one ? 'بمبلغ' : 'مجموعها'} ${money(list.reduce((t, c) => t + c.amount, 0))} ولم تؤكد استلام${one ? 'ه' : 'ها'}. لا ${one ? 'يُودَع' : 'تُودَع'} قبل التأكيد.`,
-      url: '/#cheques/custody', tag: 'custody-in',
+      url: '/#cheques', tag: 'custody-in',
     });
   }
 }
@@ -267,7 +302,7 @@ async function notifyAdmin(env: Env, users: UserRow[], today: string): Promise<v
   if (!lines.length) return;
   for (const a of admins) {
     if (!(await claim(env, `admin:${today}:${a.id}`))) continue;
-    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: '/#cheques/alerts', tag: 'admin-daily' });
+    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: '/#cheques', tag: 'admin-daily' });
   }
 }
 
@@ -281,6 +316,8 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
   await step('owners', () => refreshOwners(env));
   // سجل العمليات: يُحفظ سنة واحدة (24/11/2026)، حتى لا يكبر دون حد
   await step('audit', async () => { await env.DB.prepare("DELETE FROM audit_log WHERE at < datetime('now', '-365 days')").run(); });
+  // صور وصولات المصاريف التي لم يبقَ لها استعمال
+  await step('photos', async () => { await cleanPhotos(env); });
   // إشعارات بنك AGB: ما لم يُعالج بعد، وما ينتظر (شيك لم يُسجَّل إيداعه) يُعاد فحصه. لا طلب إلى زوهو إن لم يبقَ شيء
   await step('bank', async () => { await processBankNotices(env); });
   // لا طلبات أخرى إلى زوهو ما دام لم يفعّل أحد الإشعارات
@@ -297,6 +334,7 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
     if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today));
     if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(env, users, today));
     if (cfg.handover_remind) await step('cash', () => notifyCashPending(env, users, today));
+    if (cfg.handover_remind) await step('expense', () => notifyExpensePending(env, users, today));
   }
   // تنظيف المفاتيح القديمة
   await step('cleanup', async () => { await env.DB.prepare("DELETE FROM notify_sent WHERE at < datetime('now', '-120 days') AND key NOT LIKE 'seed:%' AND key NOT LIKE 'rejected:%'").run(); });

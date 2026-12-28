@@ -1,6 +1,7 @@
 // شاشات الشيكات والتحويلات ودفعات الموردين (أقسامها في lib/places.ts)، وصفحة تفاصيل لكل منها.
-// العنوان بعد # يحدد الشاشة: #cheques الإيداع، و#cheques/new التسجيل، و#cheques/custody التسليم والاستلام، و#cheques/all كل الشيكات،
-// و#cheques/alerts ما يحتاج متابعة، و#cheques/transfer تسجيل تحويل، و#cheques/transfers قائمة التحويلات،
+// العنوان بعد # يحدد الشاشة: #cheques شاشة القسم الواحدة (home.tsx)، و#cheques/all البحث فيها، و#cheques/new التسجيل،
+// و#cheques/deposit الإيداع، و#cheques/give التسليم لزميل. وللمدير: #cheques/by/<الحامل> و#cheques/nodest و#cheques/bank،
+// و#cheques/transfer تسجيل تحويل، و#cheques/transfers قائمة التحويلات،
 // و#cheques/out ما دُفع للموردين (outlist.tsx)، و#cheques/out/new و#cheques/out/transfer دفعة لمورد،
 // و#cheques/c/<معرّف الدفعة> و#cheques/out/c/<دفعة المورد> (outdetail.tsx).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -23,19 +24,19 @@ import { readCache, writeCache } from '@/lib/cache';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { chequeWord, fmtAmount, fmtDate, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
-import { CardList, ChequeCard, ChequeSection, outHash, SectionHead, weekGroups } from './ui';
+import { CardList, ChequeCard, outHash, SectionHead, weekGroups } from './ui';
 import { OutPage } from './outlist';
-import { countAlerts, reasonOf, REASONS, savedOr, savedScope, SCOPE_KEY, SCOPES, TIERS, type Tier } from './alerts';
+import { inHandOf, savedOr } from './alerts';
+import { ChequesHome, holderKey, NO_HOLDER } from './home';
 import { UnsettledTransfers } from './transfer';
 import { OutDetailPage } from './outdetail';
-import { Fold } from '@/components/ui/collapsible';
 import { DetailPage } from './detail';
 import { RegisterPage } from './register';
 import { DepositRun, RECIPIENTS, SlideConfirm, type DepositResult, type Recipient } from './deposit';
 import { CollectDialog } from './collect';
-import { HandoverDialog, heldByMe, IncomingSection } from './custody';
+import { HandoverDialog, heldByMe } from './custody';
 import { byCustody, CUSTODY_FILTERS } from './custody';
-import type { AlertKind, Cheque, ChequesData } from './types';
+import type { Cheque, ChequesData } from './types';
 
 const MAX_BATCH = 15;
 const STALE_MS = 60_000;
@@ -46,9 +47,9 @@ const LOCATIONS = [{ value: '', label: 'الكل' }, { value: 'الجزائر', 
 const MAIN_STATUSES = ['في الحوزة', 'مودع في البنك', 'محصّل', 'مظهّر لمورد', 'مرفوض'];
 const STATUS_FILTERS: [string, string][] = [['', 'كل الحالات'], ['في الحوزة', 'في الحوزة'], ['مودع في البنك', 'في البنك'], ['محصّل', 'محصّل'],
   ['مظهّر لمورد', 'مظهّر'], ['مرفوض', 'مرفوض'], ['other', 'أخرى']];
-type View = 'deposit' | 'custody' | 'all' | 'transfers' | 'out' | 'alerts' | 'new' | 'transfer' | 'outnew' | 'outtransfer' | 'detail' | 'outdetail';
+type View = 'home' | 'all' | 'deposit' | 'custody' | 'by' | 'nodest' | 'bank' | 'transfers' | 'out' | 'new' | 'transfer' | 'outnew' | 'outtransfer' | 'detail' | 'outdetail';
 const VIEWS: Record<string, View> = {
-  'cheques/custody': 'custody', 'cheques/all': 'all', 'cheques/alerts': 'alerts', 'cheques/new': 'new',
+  'cheques/all': 'all', 'cheques/deposit': 'deposit', 'cheques/give': 'custody', 'cheques/nodest': 'nodest', 'cheques/bank': 'bank', 'cheques/new': 'new',
   'cheques/transfer': 'transfer', 'cheques/transfers': 'transfers', 'cheques/out': 'out', 'cheques/out/new': 'outnew', 'cheques/out/transfer': 'outtransfer',
 };
 // شاشات التسجيل: نوع كل منها من عنوانها، والعودة إلى قسمها
@@ -56,15 +57,22 @@ const FORMS: Partial<Record<View, { party: 'customer' | 'vendor'; method: 'chequ
   new: { party: 'customer', method: 'cheque', place: 'cheques' }, transfer: { party: 'customer', method: 'transfer', place: 'transfers' },
   outnew: { party: 'vendor', method: 'cheque', place: 'vendors' }, outtransfer: { party: 'vendor', method: 'transfer', place: 'vendors' },
 };
-const TITLES: Partial<Record<View, string>> = { deposit: 'إيداع', custody: 'تسليم واستلام', all: 'كل الشيكات', transfers: 'قائمة التحويلات', alerts: 'ما يحتاج متابعة' };
+const TITLES: Partial<Record<View, string>> = {
+  deposit: 'أودعت', custody: 'سلّمت لزميل', transfers: 'قائمة التحويلات', by: 'من يحمل الشيكات', nodest: 'شيكات دون وجهة', bank: 'بانتظار التحصيل',
+};
+// قوائم المدير، من شاشة القسم
+const ADMIN_VIEWS: View[] = ['by', 'nodest', 'bank'];
 function parseRoute(hash: string): { view: View; id?: string } {
-  const h = decodeURIComponent(hash.replace(/^#/, ''));
+  let h = hash.replace(/^#/, '');
+  try { h = decodeURIComponent(h); } catch { /* عنوان غير صالح: شاشة القسم */ }
   const m = h.match(/^cheques\/c\/(\d{10,25})$/);
   if (m) return { view: 'detail', id: m[1] };
   const o = h.match(/^cheques\/out\/c\/(\d{10,25})$/);
   if (o) return { view: 'outdetail', id: o[1] };
-  if (VIEWS[h]) return { view: VIEWS[h] };
-  return { view: 'deposit' };
+  const w = h.match(/^cheques\/by\/(.+)$/);
+  if (w) return { view: 'by', id: w[1] };
+  // وما عداها شاشة القسم، ومنه العناوين القديمة (custody وalerts) في إشعارات وصلت قبل 28/12/2026
+  return { view: VIEWS[h] || 'home' };
 }
 
 const byStatus = (c: Cheque, s: string) => !s || (s === 'other' ? !MAIN_STATUSES.includes(c.status) : c.status === s);
@@ -78,7 +86,7 @@ const inTransit = (c: Cheque) => !!c.custody?.to;
 const canPick = (c: Cheque, isAdmin: boolean) => !inTransit(c) && (isAdmin || heldByMe(c));
 const whyNotHeld = (c: Cheque) => {
   const k = c.custody;
-  if (k?.incoming) return 'سُلّم إليك: أكّد استلامه من «تسليم واستلام»، ثم أودِعه.';
+  if (k?.incoming) return 'سُلّم إليك: أكّد استلامه من شاشة «الشيكات»، ثم أودِعه.';
   if (k?.outgoing) return 'سلّمته وينتظر تأكيد المستلم، فلا تودعه.';
   if (k?.to) return `سُلّم إلى ${k.to} وينتظر تأكيده، فلا يُودَع قبل ذلك.`;
   if (!k?.holder) return 'عهدته غير محددة: إن كان معك، افتحه واضغط «هو في عهدتي».';
@@ -87,7 +95,11 @@ const whyNotHeld = (c: Cheque) => {
 
 export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   const isAdmin = me.user.role === 'admin';
-  const route = useMemo(() => parseRoute(hash), [hash]);
+  const route = useMemo(() => {
+    const x = parseRoute(hash);
+    return !isAdmin && ADMIN_VIEWS.includes(x.view) ? { view: 'home' as const } : x;
+  }, [hash, isAdmin]);
+  useEffect(() => { if (route.view === 'home' && hash !== '#cheques') replaceHash('#cheques'); }, [route.view, hash]);
   // آخر بيانات على الهاتف تُعرض فوراً، ثم تُحدَّث. الإيداع ينتظر البيانات الجديدة (fresh)
   const cacheKey = 'cheques:' + me.user.username;
   const [cached] = useState(() => readCache<ChequesData>(cacheKey));
@@ -99,18 +111,16 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   const [, tick] = useState(0);
   const [loc, setLoc] = useState(() => loadKey(LOC_KEY));
   const [q, setQ] = useState('');
+  // نص البحث في شاشة القسم: يبقى عند فتح شيك والرجوع منه
+  const [text, setText] = useState('');
   const [status, setStatus] = useState('');
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Map<string, Cheque>>(new Map());
-  const [open, setOpen] = useState<Record<string, boolean>>({});
   const [sheet, setSheet] = useState(false);
-  const hasRep = !!(me.user.rep_code || '').trim();
-  // المندوب يبدأ على عهدته في الإيداع، وعلى عملائه وعهدته في التنبيهات، حتى يختار غير ذلك
-  const [custody, setCustody] = useState(() => savedOr(CUSTODY_KEY, isAdmin ? '' : 'mine'));
-  const [scope, setScope] = useState(() => savedScope(me));
-  const [scopeSheet, setScopeSheet] = useState(false);
+  // تصفية الإيداع بالعهدة للمدير وحده. الموظف يرى ما في عهدته
+  const [custody, setCustody] = useState(() => (isAdmin ? savedOr(CUSTODY_KEY, '') : 'mine'));
   const [custodySheet, setCustodySheet] = useState(false);
-  // «تسليم واستلام»: ما في عهدتي، والمدير يستطيع عرض ما عند غيره ليسلّمه
+  // «سلّمت»: ما في عهدتي، والمدير يستطيع عرض ما عند غيره ليسلّمه
   const [handFilter, setHandFilter] = useState('mine');
   const [depositing, setDepositing] = useState<Cheque[] | null>(null);
   // شاشة الإيداع (ميداني 2.0): بنك AGB أو الرستمية في رأسها، وتاريخ الإيداع (اليوم إلا إن غيّره)، ومكان تسليم الرستمية
@@ -158,7 +168,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [load, loadedAt, selected.size]);
-  // إشعار تسليم وصل والتطبيق مفتوح (lib/page.tsx): تحديث فوري، فيظهر «استلام ينتظر تأكيدك»، إلا أثناء التأكيد أو التحديد
+  // إشعار تسليم وصل والتطبيق مفتوح (lib/page.tsx): تحديث فوري، فيظهر «ينتظر جوابك»، إلا أثناء التأكيد أو التحديد
   useEffect(() => {
     const onPush = () => { if (!dialogRef.current && !selected.size) load(false); };
     window.addEventListener('mydani:push', onPush);
@@ -178,21 +188,26 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   }, [route.view, route.id]);
 
   // البحث يُمسح عند تغيير الشاشة، لأن حقله يُغلق معها: لا تصفية خفية
-  useEffect(() => { setQ(''); }, [route.view]);
+  useEffect(() => {
+    setQ('');
+    if (route.view === 'home') { setText(''); setStatus(''); setSelected((x) => (x.size ? new Map() : x)); }
+  }, [route.view]);
 
   const title = TITLES[route.view];
 
-  const matches = (c: Cheque) =>
+  // في الإيداع والتسليم: أدوات التصفية للمدير، ولمن معه شيكات كثيرة. ودونها لا تصفية خفية
+  const heldCount = data ? inHandOf(data).filter(heldByMe).length : 0;
+  const tools = isAdmin || heldCount > 8 || !(route.view === 'deposit' || route.view === 'custody');
+  const matches = (c: Cheque) => !tools || matchesWith(c, q);
+  const matchesWith = (c: Cheque, q: string) =>
     (!loc || c.location === loc) &&
     (!q || norm(c.customer).includes(q) || norm(c.cheque_number).includes(q) || norm(c.invoices).includes(q) || norm(c.number) === q || norm(c.vendor).includes(q));
   const pick = (items: Cheque[]) => items.filter(matches);
 
-  const inScope = (c: Cheque | undefined) => !scope || !!c?.own;
   // الشيكات وحدها في قسمها، والتحويلات من العملاء كلها في قسمها، الأحدث أولاً
   const cheques = useMemo(() => (data?.all || []).filter((c) => !c.transfer), [data]);
   const transfers = useMemo(() => [...(data?.all || []).filter((c) => c.transfer), ...(data?.other_transfers || [])]
     .sort((a, b) => (b.date || '').localeCompare(a.date || '')), [data]);
-  const allById = useMemo(() => new Map((data?.all || []).map((c) => [c.id, c])), [data]);
 
   // إزالة ما لم يعد قابلاً للإيداع من التحديد
   useEffect(() => {
@@ -217,12 +232,9 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     });
   }
 
-  const openFold = (id: string, has: boolean) => (q ? has : !!open[id]);
-  const setFold = (id: string) => (v: boolean) => { if (!q) setOpen((o) => ({ ...o, [id]: v })); };
-
   // ——— الأشرطة الثابتة ———
   const onCustody = route.view === 'custody';
-  const selItems = route.view === 'deposit' || onCustody || route.view === 'transfers' ? [...selected.values()] : [];
+  const selItems = route.view === 'deposit' || onCustody || route.view === 'transfers' || route.view === 'bank' ? [...selected.values()] : [];
   const barShown = selItems.length > 0;
   const selRost = selItems.length > 0 && selItems.every(isRost);
   const selMixed = selItems.some(isRost) && !selRost;
@@ -236,7 +248,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   function depositFromDetail(c: Cheque) {
     setDest(isRost(c) ? 'rost' : '');
     setSelected(new Map([[c.id, c]]));
-    navigate('#cheques');
+    navigate('#cheques/deposit');
   }
   function pickDest(v: '' | 'rost') {
     if (v === dest) return;
@@ -261,18 +273,22 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     if (!r.done.length) return;
     setSelected(new Map());
     toast(r.done.length === 1 ? `سُلّم الشيك إلى ${r.to}، وينتظر تأكيده.` : `سُلّمت ${chequeWord(r.done.length)} إلى ${r.to}، وتنتظر تأكيده.`);
+    // ما سُلّم كله: إلى شاشة القسم، وفيها «سلّمتها وتنتظر جواب المستلم»
+    if (r.done.length === handing?.length) goTo('#cheques');
     await load(true);
   }
 
-  // شاشة «تم» عرضت النتيجة، فلا رسالة نجاح هنا. ما لم يُودَع يبقى في القائمة ليُتحقق منه
+  // شاشة «تم» عرضت النتيجة، فلا رسالة نجاح هنا. إن أُودع كل المحدد فإلى شاشة القسم، وإلا بقي ما لم يُودَع في القائمة ليُتحقق منه
   async function afterDeposit(r: DepositResult) {
+    const all = r.done.length === depositing?.length;
     dialogRef.current = false;
     setDepositing(null);
     if (!r.attempted) return;
     setSelected(new Map());
     let hide: ReturnType<typeof setTimeout> | undefined;
-    if (r.done.length) {
-      const ids = new Set(r.done.map((c) => c.id));
+    const ids = new Set(r.done.map((c) => c.id));
+    if (all) { setGone(ids); goTo('#cheques'); }
+    else if (r.done.length) {
       setLeaving(ids);
       hide = setTimeout(() => { setGone(ids); setLeaving(new Set()); }, 320);
     }
@@ -319,12 +335,9 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
 
   if (data && route.view === 'deposit') {
     // العهدة تصفّي ما في الحوزة وحده
-    const held = (items: Cheque[]) => pick(items).filter((c) => byCustody(c.custody, custody));
+    const held = (items: Cheque[]) => pick(items).filter((c) => (isAdmin ? byCustody(c.custody, custody) : heldByMe(c)));
     const agb = held(data.agb_in_hand.items).filter((c) => !gone.has(c.id));
     const rost = held(data.rostomia_in_hand.items).filter((c) => !gone.has(c.id));
-    // البيانات المحفوظة على الهاتف قبل هذا القسم لا تحمله
-    const rostRecent = pick(data.rostomia_recent?.items || []);
-    const noDest = held(data.no_destination.items);
     // ما أُودع اليوم: من تاريخ الإيداع في زوهو، فيشمل ما أودعته دالة رسائل البنك أيضاً
     const today = todayIso();
     const doneToday = pick(data.all.filter((c) => !c.transfer && c.deposit_date && c.deposit_date.slice(0, 10) === today));
@@ -352,11 +365,11 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
           <div className="flex items-center justify-between gap-3">
             <span className="min-w-0 text-sm text-muted">{sel.length
               ? <>{verb} {depDate === today ? 'اليوم' : longDate(depDate)} · {chequeWord(sel.length)}</>
-              : <>{dest === 'rost' ? 'للرستمية' : 'لبنك AGB'}{loc ? ` — ${loc}` : ''} · {main.length ? chequeWord(main.length) : 'لا شيكات'}</>}</span>
+              : <>{dest === 'rost' ? 'للرستمية' : 'لبنك AGB'}{tools && loc ? ` — ${loc}` : ''} · {main.length ? chequeWord(main.length) : 'لا شيكات'}</>}</span>
             {refresh(false)}
           </div>
           <BigAmount value={sel.length ? sum(sel) : sum(main.filter((c) => !leaving.has(c.id)))}
-            className={cn('text-4xl max-[360px]:text-3xl', !sel.length && 'text-muted')} unitClassName="text-muted opacity-100" />
+            className={cn('text-right text-4xl max-[360px]:text-3xl', !sel.length && 'text-muted')} unitClassName="text-muted opacity-100" />
           <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted">
             {lateCount ? <span className="font-semibold text-warning"><Num>{String(lateCount)}</Num> متأخرة</span> : null}
             <span>{doneToday.length ? <>أُودع اليوم <span className="font-semibold text-foreground">{doneToday.length}</span> · <Amount value={sum(doneToday)} /></> : 'لم يُودَع شيء اليوم بعد'}</span>
@@ -365,9 +378,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       </>
     );
     const opts = { selected: false, onToggle: toggle, link: true };
-    const rejected = pick(data.rejected.items);
-    const bankItems = pick(data.agb_pending_collection.items).filter((c) => !c.transfer && !gone.has(c.id));
-    const heldTitle = custody === 'mine' ? 'في عهدتك' : custody === 'others' ? 'عند غيرك' : custody === 'none' ? 'عهدتها غير محددة' : 'في الحوزة';
+    const heldTitle = !isAdmin ? 'المس ما أودعته' : custody === 'mine' ? 'في عهدتك' : custody === 'others' ? 'عند غيرك' : custody === 'none' ? 'عهدتها غير محددة' : 'في الحوزة';
     body = (
       <>
         <section className="mt-4">
@@ -385,38 +396,19 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
                   note: !ok ? whyNotHeld(c) : undefined }} />;
               })}
             </CardList>
-          ) : <Empty>{q || loc ? 'لا شيك يطابق البحث أو الموقع.'
+          ) : <Empty>{tools && (q || loc) ? 'لا شيك يطابق البحث أو الموقع.'
+            : !isAdmin ? (dest === 'rost' ? 'لا شيكات للرستمية معك.' : 'لا شيكات لبنك AGB معك. الشيك الذي في يدك ولا يظهر هنا: ابحث عنه في «الشيكات»، وافتحه، ثم المس «هو في عهدتي».')
             : dest === 'rost' ? 'لا شيكات للرستمية في الحوزة بهذا الاختيار.'
-              : custody === 'mine' ? 'لا شيكات في عهدتك لبنك AGB. الشيك الذي تصوّره يدخل عهدتك، وكذلك ما يسلّمه إليك زميل بعد أن تؤكد استلامه. لرؤية شيكات غيرك اختر «كل العهد».'
                 : custody ? 'لا شيكات لبنك AGB بهذه العهدة. لرؤية كل الشيكات اختر «كل العهد».'
                   : 'لا شيكات تنتظر الإيداع في بنك AGB.'}</Empty>}
           {dest === 'rost' && data.can_deposit && main.length ? <p className="m-0 mt-2 text-sm text-muted">إيداعها تسليمها في الجزائر أو قسنطينة. حدّد ما سلّمته منها، ثم اختر المكان واسحب.</p> : null}
         </section>
-        <div className="mt-6 flex flex-col gap-2">
-          {rejected.length ? <ChequeSection title="شيكات مرفوضة" items={rejected} opts={opts} collapsible note="تحتاج متابعة مع العميل." noteTone="alert"
-            open={openFold('rejected', rejected.length > 0)} onOpenChange={setFold('rejected')} /> : null}
-          {noDest.length ? <ChequeSection title="في الحوزة والوجهة غير محددة" items={noDest} opts={opts} collapsible noteTone="warn"
-            note="لا تأخذها إلى البنك قبل أن يحدد المدير وجهتها." open={openFold('nodest', noDest.length > 0)} onOpenChange={setFold('nodest')} /> : null}
-          {/* التحصيل اليدوي للمدير (24/11/2026)، والتحويلات في قائمتها. ومنذ 6/12/2026 تُحصَّل الشيكات آلياً من إشعارات بريد AGB،
-              وما ذكره إشعار ولم يُحصَّل به (تحويل مقترح، أو شيك للمراجعة) عليه سطر بتاريخه */}
-          <ChequeSection title="في البنك بانتظار التحصيل" items={bankItems} opts={opts} collapsible
-            note={isAdmin && bankItems.length ? 'المس ما تأكدت من تحصيله في كشف البنك، ثم «حصّلت المحدد».' : undefined}
-            optsFor={isAdmin ? collectOpts : undefined}
-            open={openFold('pending', bankItems.length > 0)} onOpenChange={setFold('pending')} />
-          {dest === 'rost'
-            // آخر تسليمات الرستمية: التراجع عن التسليم من صفحة الشيك، كالإيداع في AGB
-            ? <ChequeSection title="آخر 5 شيكات سُلّمت للرستمية" items={rostRecent} opts={{ ...opts, showStatus: true, noAge: true }} collapsible hideTotal
-              emptyText="لا توجد تسليمات بعد." open={openFold('rostrecent', rostRecent.length > 0)} onOpenChange={setFold('rostrecent')} />
-            : <ChequeSection title="آخر 5 شيكات أُودعت في بنك AGB" items={pick(data.agb_recent.items)} opts={{ ...opts, showStatus: true, noAge: true }} collapsible hideTotal
-              emptyText="لا توجد إيداعات بعد." open={openFold('recent', pick(data.agb_recent.items).length > 0)} onOpenChange={setFold('recent')} />}
-        </div>
       </>
     );
   } else if (data && route.view === 'all') {
-    const items = cheques.filter((c) => byStatus(c, status) && matches(c));
+    const items = cheques.filter((c) => byStatus(c, status) && matchesWith(c, norm(text)));
     const shown = items.slice(0, limit);
     const more = items.length - shown.length;
-    
     statusText = items.length ? <><span className="font-semibold text-foreground">{itemsWord(items)}</span> · <Amount value={sum(items)} /></> : 'لا نتائج';
     body = (
       <>
@@ -461,105 +453,72 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       </>
     );
   } else if (data && route.view === 'custody') {
-    // تسليم واستلام بين الزملاء، في قاعدة التطبيق وحدها: ما ينتظر تأكيدي، ثم ما أسلّمه، ثم ما سلّمته وينتظر المستلم
-    const inHand = [...data.agb_in_hand.items, ...data.rostomia_in_hand.items, ...data.no_destination.items];
-    const outgoing = inHand.filter((c) => c.custody?.outgoing);
-    const mine = pick(inHand).filter((c) => byCustody(c.custody, isAdmin ? handFilter : 'mine') && !c.custody?.to).sort((a, b) => b.days - a.days);
-    const handTitle = !isAdmin || handFilter === 'mine' ? 'في عهدتك' : CUSTODY_FILTERS.find(([v]) => v === handFilter)?.[1] || 'في الحوزة';
-    statusText = mine.length ? <><span className="font-semibold text-foreground">{chequeWord(mine.length)}</span> · <Amount value={sum(mine)} /></> : 'لا شيكات بهذا الاختيار';
+    // التسليم لزميل، في قاعدة التطبيق وحدها. وجواب ما سُلّم إليّ، وما سلّمته وينتظر المستلم، في شاشة القسم
+    const mine = pick(inHandOf(data)).filter((c) => (isAdmin ? byCustody(c.custody, handFilter) : heldByMe(c)) && !c.custody?.to).sort((a, b) => b.days - a.days);
+    const handTitle = !isAdmin ? 'المس ما سلّمته' : handFilter === 'mine' ? 'في عهدتك' : CUSTODY_FILTERS.find(([v]) => v === handFilter)?.[1] || 'في الحوزة';
+    statusText = mine.length ? <><span className="font-semibold text-foreground">{chequeWord(mine.length)}</span> · <Amount value={sum(mine)} /></> : 'لا شيكات معك';
     body = (
-      <>
-        <IncomingSection items={data.all.filter((c) => c.custody?.incoming)} onChanged={() => load(true)} />
-          <section className="mt-4">
-            <div className="mb-2"><SectionHead title={handTitle} count={mine.length} meta="الأقدم أولاً" primary /></div>
-            {mine.length ? (
-              <>
-                <p className="mb-2 mt-0 text-sm text-muted">المس الشيكات التي سلّمتها، ثم اختر الزميل. تبقى في عهدتك حتى يؤكد استلامها.</p>
-                <CardList>{mine.map((c) => {
-                  const ok = !c.lock && canPick(c, isAdmin);
-                  return <ChequeCard key={c.id} c={c} o={{ selectable: ok, link: !ok, selected: selected.has(c.id), onToggle: toggle }} />;
-                })}</CardList>
-              </>
-            ) : <Empty>{q || loc ? 'لا شيك يطابق البحث أو الموقع.' : 'لا شيكات لتسلّمها. الشيك الذي تسجّله يدخل عهدتك، وكذلك ما تؤكد استلامه.'}</Empty>}
-          </section>
-        {outgoing.length ? (
-          <section className="mt-6">
-            <div className="mb-2"><SectionHead title="سلّمتها وتنتظر التأكيد" count={outgoing.length} total={sum(outgoing)} /></div>
-            <CardList>{outgoing.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, noAge: true }} />)}</CardList>
-          </section>
-        ) : null}
-      </>
+      <section className="mt-4">
+        <div className="mb-2"><SectionHead title={handTitle} count={mine.length} meta="الأقدم أولاً" primary /></div>
+        {mine.length ? (
+          <>
+            <p className="mb-2 mt-0 text-sm text-muted">ثم اختر الزميل في الأسفل. تبقى في عهدتك حتى يؤكد استلامها.</p>
+            <CardList>{mine.map((c) => {
+              const ok = !c.lock && canPick(c, isAdmin);
+              return <ChequeCard key={c.id} c={c} o={{ selectable: ok, link: !ok, selected: selected.has(c.id), onToggle: toggle }} />;
+            })}</CardList>
+          </>
+        ) : <Empty>{tools && (q || loc) ? 'لا شيك يطابق البحث أو الموقع.' : 'لا شيكات لتسلّمها. الشيك الذي تسجّله يدخل عهدتك، وكذلك ما تؤكد استلامه.'}</Empty>}
+      </section>
     );
-  } else if (data && route.view === 'alerts') {
-    const byId = new Map(data.all.map((c) => [c.id, c]));
-    // ما في البنك بانتظار التحصيل: متابعة للمدير، لا عمل يومي للمودِع
-    const bankItems = pick(data.agb_pending_collection.items).filter((c) => !c.transfer);
-    summary = (
-      <>
-        <ScreenHead title={title} up="cheques" />
-        <div className="cut mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-hero px-4 py-3 text-white">
-          <div className="text-sm font-semibold">في البنك بانتظار التحصيل<span className="block font-normal text-on-dark-muted">{bankItems.length ? itemsWord(bankItems) : 'لا شيء'}</span></div>
-          <BigAmount value={sum(bankItems)} className="whitespace-nowrap text-2xl" unitClassName="text-on-dark-muted opacity-100" />
-        </div>
-      </>
-    );
-    const alertCount = countAlerts(data, scope);
-    statusText = alertCount ? <>تحتاج متابعة: <span className="font-semibold text-foreground">{chequeWord(alertCount)}</span></> : 'لا شيك يحتاج متابعة.';
-    // كل شيك مرة واحدة: أسبابه كلها، وأعجلها يحدد مجموعته وترتيبه
-    const groups = new Map<string, { c: Cheque; kinds: { kind: AlertKind; text?: string }[]; rank: number; tier: Tier }>();
-    for (const x of data.alerts) {
-      const c = byId.get(x.id);
-      if (!REASONS[x.kind] || !c || c.transfer || !matches(c) || !inScope(c)) continue;
-      const def = reasonOf(x.kind, c);
-      const g = groups.get(x.id) || { c, kinds: [], rank: 99, tier: 'info' as Tier };
-      if (!g.kinds.some((k) => k.kind === x.kind)) g.kinds.push({ kind: x.kind, text: x.text });
-      if (def.rank < g.rank) { g.rank = def.rank; g.tier = def.tier; }
-      groups.set(x.id, g);
-    }
-    const sorted = [...groups.values()].sort((a, b) => a.rank - b.rank || b.c.days - a.c.days);
-    const parts = TIERS.map((t) => {
-      const list = sorted.filter((g) => g.tier === t.id);
-      if (!list.length) return null;
-      const cards = (
-        <CardList>
-          {list.map((g) => {
-            const reasons = g.kinds.sort((a, b) => REASONS[a.kind].rank - REASONS[b.kind].rank)
-              .map((k) => ({ tone: REASONS[k.kind].tier === 'urgent' ? 'alert' as const : REASONS[k.kind].tier === 'follow' ? 'warn' as const : 'info' as const, text: REASONS[k.kind].text(k.text, isAdmin) }))
-              .filter((r): r is { tone: 'alert' | 'warn' | 'info'; text: string } => !!r.text);
-            return <ChequeCard key={g.c.id} c={g.c} o={{ link: true, showStatus: true, lateOnly: true, ageInHandOnly: true, reasons }} />;
-          })}
-        </CardList>
-      );
-      const items = list.map((g) => g.c);
-      // «للعلم» مطوي: ليس عملاً للمودِع
-      if (t.id === 'info') {
-        return (
-          <Fold key={t.id} open={openFold('al-info', true)} onOpenChange={setFold('al-info')} className="fold mt-2"
-            head={<SectionHead title={t.title} count={items.length} total={sum(items)} inTrigger />}>
-            <div className="[&_.item]:bg-raised">{cards}</div>
-          </Fold>
-        );
-      }
-      return (
-        <section key={t.id} className="mt-4">
-          <div className={cn('mb-2 border-b pb-2', t.id === 'urgent' ? 'border-brand' : 'border-warning')}>
-            <SectionHead title={t.title} count={items.length} total={sum(items)} primary />
-          </div>
-          {cards}
-        </section>
-      );
-    }).filter(Boolean);
-    body = parts.length ? <div>{parts}</div>
-      : <div className="mt-4"><Empty>{q || loc ? 'لا شيك يطابق البحث أو الموقع.' : scope ? 'لا شيء يحتاج متابعة في شيكات عملائك وعهدتك. لرؤية الشركة كلها اختر «كل الشركة».' : 'لا شيء يحتاج متابعة. كل الشيكات في وضع سليم.'}</Empty></div>;
+  } else if (data && (route.view === 'by' || route.view === 'nodest')) {
+    // قائمتا المدير: شيكات حامل واحد، وما لم تُحدَّد وجهته
+    const key = route.id || '';
+    const items = (route.view === 'nodest' ? data.no_destination.items : inHandOf(data).filter((c) => holderKey(c) === key && c.lock !== 'done')).slice().sort((a, b) => b.days - a.days);
+    const name = route.view === 'nodest' ? title : items[0]?.custody?.mine ? 'الشيكات التي معك' : key === NO_HOLDER ? 'حاملها غير محدد' : <>عند <bdi>{key}</bdi></>;
+    summary = <ScreenHead title={name} up="cheques" />;
+    statusText = items.length ? <><span className="font-semibold text-foreground">{chequeWord(items.length)}</span> · <Amount value={sum(items)} /></> : null;
+    body = items.length ? (
+      <section className="mt-2">
+        {route.view === 'nodest' ? <p className="mb-2 mt-0 text-sm text-muted">افتح الشيك، ثم «المزيد» في أعلى صفحته، ثم «تعديل الشيك»، واختر وجهته. لا يُودَع قبل ذلك.</p>
+          : key === NO_HOLDER ? <p className="mb-2 mt-0 text-sm text-muted">سُجّلت قبل العهدة أو من خارج التطبيق. من معه أحدها يفتحه ويضغط «هو في عهدتي».</p> : null}
+        <CardList>{items.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true }} />)}</CardList>
+      </section>
+    ) : <div className="mt-2"><Empty>{route.view === 'nodest' ? 'كل الشيكات لها وجهة.' : 'لا شيكات في هذه العهدة الآن.'}</Empty></div>;
+  } else if (data && route.view === 'bank') {
+    // التحصيل اليدوي للمدير (24/11/2026)، والتحويلات في قائمتها. ومنذ 6/12/2026 تُحصَّل الشيكات آلياً من إشعارات بريد AGB،
+    // وما ذكره إشعار ولم يُحصَّل به (شيك للمراجعة) عليه سطر بتاريخه
+    const items = pick(data.agb_pending_collection.items).filter((c) => !c.transfer && !gone.has(c.id));
+    statusText = items.length ? <><span className="font-semibold text-foreground">{chequeWord(items.length)}</span> · <Amount value={sum(items)} /></> : null;
+    body = items.length ? (
+      <section className="mt-2">
+        <p className="mb-2 mt-0 text-sm text-muted">المس ما تأكدت من تحصيله في كشف البنك، ثم «حصّلت المحدد».</p>
+        <CardList>{items.map((c) => <ChequeCard key={c.id} c={c} o={collectOpts(c)} />)}</CardList>
+      </section>
+    ) : <div className="mt-2"><Empty>{q || loc ? 'لا شيك يطابق البحث أو الموقع.' : 'لا شيك في بنك AGB ينتظر التحصيل.'}</Empty></div>;
   }
 
   const statusDef = STATUS_FILTERS.find(([v]) => v === status) || STATUS_FILTERS[0];
   const custodyDef = CUSTODY_FILTERS.find(([v]) => v === custody) || CUSTODY_FILTERS[0];
-  const scopeDef = SCOPES.find(([v]) => v === scope) || SCOPES[1];
+
+  const segLoc = <Segmented label="الموقع" className="min-w-0 flex-[2]" value={loc} options={LOCATIONS} onChange={(v) => { setLoc(v); saveKey(LOC_KEY, v); setLimit(PAGE); }} />;
 
   return (
     <>
-      {title ? (
+      {route.view === 'home' || route.view === 'all' ? (
+        <>
+          <PullToRefresh busy={busy} onRefresh={() => load(true)} />
+          <ChequesHome data={data} isAdmin={isAdmin} gone={gone} error={error} busy={busy} at={loadedAt} onRefresh={() => load(true)} onChanged={() => load(true)}
+            text={text} onText={(v) => { setText(v); setLimit(PAGE); }} searching={route.view === 'all'}>
+            <div className="mt-3 flex items-center gap-2">
+              {segLoc}
+              <FilterButton className="status-btn max-w-[38%]" label={'تصفية بالحالة: ' + statusDef[1]} value={statusDef[1]} active={!!status} onClick={() => setSheet(true)} />
+            </div>
+            <div className="mt-3 text-sm text-muted" aria-live="polite">{statusText}</div>
+            {body}
+          </ChequesHome>
+        </>
+      ) : title ? (
         <>
           <PullToRefresh busy={busy} onRefresh={() => load(true)} disabled={selected.size > 0} />
           {summary || <ScreenHead title={title} up={route.view === 'transfers' ? 'transfers' : 'cheques'} />}
@@ -570,23 +529,19 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
               {refresh(false)}
             </div>
           ) : null}
-          {/* شريط الأدوات الموحّد: الموقع، والحالة في «كل الشيكات»، ثم العدسة */}
-          <ListTools key={route.view} className={onDeposit ? 'mt-4' : 'mt-2'} placeholder="بحث باسم العميل أو رقم الشيك أو الفاتورة"
-            onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
-            <Segmented label="الموقع" className="min-w-0 flex-[2]" value={loc} options={LOCATIONS} onChange={(v) => { setLoc(v); saveKey(LOC_KEY, v); setLimit(PAGE); }} />
-            {route.view === 'deposit' ? (
-              <FilterButton className="custody-btn max-w-[38%]" label={'تصفية بالعهدة: ' + custodyDef[1]} value={custodyDef[1]} active={!!custody} onClick={() => { if (data) setCustodySheet(true); }} />
-            ) : null}
-            {route.view === 'custody' && isAdmin ? (
-              <FilterButton className="hand-btn max-w-[38%]" label="تصفية بالعهدة" value={CUSTODY_FILTERS.find(([v]) => v === handFilter)?.[1] || ''} active={handFilter !== 'mine'} onClick={() => { if (data) setCustodySheet(true); }} />
-            ) : null}
-            {route.view === 'alerts' && hasRep ? (
-              <FilterButton className="scope-btn max-w-[38%]" label={'نطاق المتابعة: ' + scopeDef[1]} value={scopeDef[2]} active={!!scope} onClick={() => { if (data) setScopeSheet(true); }} />
-            ) : null}
-            {route.view === 'all' ? (
-              <FilterButton className="status-btn max-w-[38%]" label={'تصفية بالحالة: ' + statusDef[1]} value={statusDef[1]} active={!!status} onClick={() => { if (data) setSheet(true); }} />
-            ) : null}
-          </ListTools>
+          {/* شريط الأدوات الموحّد: الموقع، والعهدة للمدير، ثم العدسة */}
+          {tools && route.view !== 'by' && route.view !== 'nodest' ? (
+            <ListTools key={route.view} className={onDeposit ? 'mt-4' : 'mt-2'} placeholder="بحث باسم العميل أو رقم الشيك أو الفاتورة"
+              onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
+              {segLoc}
+              {isAdmin && route.view === 'deposit' ? (
+                <FilterButton className="custody-btn max-w-[38%]" label={'تصفية بالعهدة: ' + custodyDef[1]} value={custodyDef[1]} active={!!custody} onClick={() => { if (data) setCustodySheet(true); }} />
+              ) : null}
+              {isAdmin && route.view === 'custody' ? (
+                <FilterButton className="hand-btn max-w-[38%]" label="تصفية بالعهدة" value={CUSTODY_FILTERS.find(([v]) => v === handFilter)?.[1] || ''} active={handFilter !== 'mine'} onClick={() => { if (data) setCustodySheet(true); }} />
+              ) : null}
+            </ListTools>
+          ) : null}
           {error && !data ? <ErrorBox>{error}</ErrorBox> : !data ? <SkeletonList rows={route.view === 'deposit' ? 5 : 8} /> : <div aria-live="polite">{body}</div>}
         </>
       ) : route.view === 'out' ? (
@@ -602,7 +557,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
             || data.rostomia_in_hand.items.find((c) => c.id === route.id && !c.lock && !inTransit(c) && heldByMe(c)) || null : null}
           // «حصّلته» للمدير: شيك مودع في AGB بانتظار التحصيل، دون قفل تحصيل
           collectable={fresh && isAdmin ? data?.agb_pending_collection.items.find((c) => c.id === route.id && !c.clock) || null : null}
-          onDeposit={depositFromDetail} onDeposited={() => load(true)} onBack={() => { if (fromList.current || cameFrom()) history.back(); else goTo(transfers.some((c) => c.id === route.id) ? '#cheques/transfers' : '#cheques/all'); }} />
+          onDeposit={depositFromDetail} onDeposited={() => load(true)} onBack={() => { if (fromList.current || cameFrom()) history.back(); else goTo(transfers.some((c) => c.id === route.id) ? '#cheques/transfers' : '#cheques'); }} />
       ) : FORMS[route.view] ? (
         // بعد التسجيل تحل صفحة الشيك أو التحويل محل النموذج في السجل، فالرجوع منها إلى القسم
         <RegisterPage key={route.view} party={FORMS[route.view]!.party} method={FORMS[route.view]!.method}
@@ -683,7 +638,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
 
       <Sheet open={sheet} onClose={() => setSheet(false)} title="تصفية بالحالة" action={<Button onClick={() => setSheet(false)}>إغلاق</Button>}>
         {data ? STATUS_FILTERS.map(([value, label]) => {
-          const items = cheques.filter((c) => matches(c) && byStatus(c, value));
+          const items = cheques.filter((c) => matchesWith(c, norm(text)) && byStatus(c, value));
           const on = value === status;
           return (
             <SheetOption key={value || 'all'} selected={on} empty={!items.length} label={label}
@@ -705,18 +660,6 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
               onClick={() => { setCustodySheet(false); setSelected(new Map()); if (onCustody) setHandFilter(value); else { setCustody(value); saveKey(CUSTODY_KEY, value); } window.scrollTo(0, 0); }} />
           );
         }) : null}
-      </Sheet>
-
-      <Sheet open={scopeSheet} onClose={() => setScopeSheet(false)} title="نطاق المتابعة" action={<Button onClick={() => setScopeSheet(false)}>إغلاق</Button>}>
-        {data ? SCOPES.map(([value, label]) => {
-          const n = new Set(data.alerts.filter((x) => REASONS[x.kind] && (!value || allById.get(x.id)?.own)).map((x) => x.id)).size;
-          return (
-            <SheetOption key={value || 'all'} selected={value === scope} empty={!n} label={label}
-              meta={<span>{n ? chequeWord(n) : 'لا شيء'}</span>}
-              onClick={() => { setScopeSheet(false); setScope(value); saveKey(SCOPE_KEY, value); window.scrollTo(0, 0); }} />
-          );
-        }) : null}
-        <p className="m-0 px-4 pb-2 pt-3 text-sm text-muted">«عملائي وعهدتي»: شيكات عملائك، والشيكات التي في عهدتك أو سُلّمت إليك.</p>
       </Sheet>
 
       {depositing ? <DepositRun items={depositing} date={depDate} to={selRost ? rostTo : ''} onClosed={afterDeposit} /> : null}

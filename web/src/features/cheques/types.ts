@@ -5,6 +5,8 @@ export type Cheque = {
   has_image?: boolean; lock?: string; clock?: string; deposit_date?: string; deposit_days?: number; v?: string; custody?: Custody;
   // «لي» لصاحب رمز المندوب: في عهدته أو سُلّم إليه، أو عميله
   own?: boolean;
+  // أودعه المستخدم نفسه من التطبيق
+  by_me?: boolean;
   customer_id?: string;
   // تحويل بنكي من عميل: اسم البنك (منذ 24/11/2026)
   transfer?: string;

@@ -171,9 +171,9 @@ interface RegisterBody {
 }
 
 const LOCK_MESSAGES: Record<string, string> = {
-  pending: 'تسجيل هذا الشيك قيد التنفيذ الآن. انتظر قليلاً ثم افتح «كل الشيكات».',
+  pending: 'تسجيل هذا الشيك قيد التنفيذ الآن. انتظر قليلاً ثم ابحث عنه في «الشيكات».',
   done: 'هذا الشيك مسجّل من قبل لنفس العميل.',
-  unknown: 'محاولة سابقة لتسجيل هذا الشيك لم تُعرف نتيجتها. تحقق في «كل الشيكات» قبل أي محاولة، وأخبر المدير.',
+  unknown: 'محاولة سابقة لتسجيل هذا الشيك لم تُعرف نتيجتها. ابحث عنه في «الشيكات» قبل أي محاولة، وأخبر المدير.',
 };
 
 // هل حُذفت الدفعة من زوهو؟ نعم فقط إن ردّ زوهو صراحة بأنها غير موجودة. أي خطأ آخر أو انقطاع: لا.
@@ -304,7 +304,7 @@ export async function handleRegister(req: Request, env: Env, user: User): Promis
     invoices: lines.map((l) => ({ invoice_id: l.invoice_id, amount_applied: l.applied })),
   };
 
-  const NO_RETRY = 'لم يصل رد واضح من زوهو بعد إرسال التسجيل. لا تعد المحاولة: افتح «كل الشيكات» بعد دقيقة وتحقق، ثم أخبر المدير.';
+  const NO_RETRY = 'لم يصل رد واضح من زوهو بعد إرسال التسجيل. لا تعد المحاولة: ابحث عنه في «الشيكات» بعد دقيقة وتحقق، ثم أخبر المدير.';
   let created;
   try {
     created = await zohoRequest<{ payment?: { payment_id?: string } }>(env, 'POST', '/customerpayments', { body: payment, timeoutMs: 30_000 });

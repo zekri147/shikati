@@ -5,6 +5,7 @@ import { audit } from '../audit';
 import { LOCATIONS, todayAlgiers } from './constants';
 import { allocate, searchContacts, type Allocation } from './register';
 import { boxOf, dropBox, holders, listBoxes, titleOf } from './box';
+import { heldOf } from './boxheld';
 
 // القبض النقدي من عميل (بموافقة ZEKRI يوم 26/12/2026): دفعة عميل بطريقة «نقد» في صندوق الموظف المربوط به وحده،
 // موزّعة على أقدم فواتيره، بتاريخ اليوم. والتراجع حذف الدفعة: الموظف ما سجّله هو في يومه، والمدير أي قبض من التطبيق،
@@ -190,21 +191,20 @@ function undoBlocker(user: User, r: Pick<Row, 'state' | 'user_id' | 'date' | 'pa
   return r.date === todayAlgiers() ? null : 'تحذف القبض في يومه فقط. اطلب ذلك من المدير.';
 }
 
-export async function listReceipts(env: Env, user: User): Promise<Response> {
-  const admin = user.role === 'admin';
+// ما قُبض من التطبيق في آخر 30 يوماً: في صندوق واحد (شاشة الصندوق)، أو كل ما يراه المستخدم
+export async function receiptRows(env: Env, user: User, box?: string) {
+  const by = box ? 'box = ?' : user.role === 'admin' ? '' : 'user_id = ?';
   const stmt = env.DB.prepare(
     "SELECT request_id, state, user_id, display_name, box, customer, amount, date, started_at, payment_id FROM cash_receipts WHERE state IN ('done', 'unknown') " +
-    `AND started_at >= datetime('now', '-30 days')${admin ? '' : ' AND user_id = ?'} ORDER BY started_at DESC LIMIT 200`);
-  const [{ results }, boxes, who] = await Promise.all([(admin ? stmt : stmt.bind(user.id)).all<Row>(), listBoxes(env), holders(env)]);
+    `AND started_at >= datetime('now', '-30 days')${by && ' AND ' + by} ORDER BY started_at DESC LIMIT 200`);
+  const [{ results }, boxes, who] = await Promise.all([(by ? stmt.bind(box || user.id) : stmt).all<Row>(), listBoxes(env), holders(env)]);
   const titles = new Map(boxes.data.map((b) => [b.id, titleOf(b, who)]));
-  return json({
-    at: Date.now(), today: todayAlgiers(),
-    receipts: results.map((r) => ({
-      id: r.request_id, payment_id: r.payment_id, state: r.state, customer: r.customer || 'عميل', amount: r.amount, date: r.date, started_at: r.started_at,
-      by: r.display_name, box: titles.get(r.box) || 'صندوق', blocker: undoBlocker(user, r),
-    })),
-  });
+  return results.map((r) => ({
+    id: r.request_id, payment_id: r.payment_id, state: r.state, customer: r.customer || 'عميل', amount: r.amount, date: r.date, started_at: r.started_at,
+    by: r.display_name, box: titles.get(r.box) || 'صندوق', blocker: undoBlocker(user, r),
+  }));
 }
+export const listReceipts = async (env: Env, user: User) => json({ at: Date.now(), today: todayAlgiers(), receipts: await receiptRows(env, user) });
 
 // ——— التراجع: حذف الدفعة في زوهو ———
 
@@ -247,7 +247,7 @@ export async function handleReceiptUndo(req: Request, env: Env, user: User): Pro
   let balance: number | undefined;
   try { balance = (await listBoxes(env)).data.find((x) => x.id === row.box)?.balance; } catch { /* يُرفض أدناه */ }
   if (balance === undefined) return deny(502, 'تعذّرت قراءة رصيد الصندوق من زوهو. لم يُحذف شيء.');
-  if (round2(balance - row.amount) < 0) return deny(409, 'حذف هذا القبض يجعل الصندوق بالسالب، لأن جزءاً من المبلغ خرج منه. لم يُحذف شيء.');
+  if (round2(balance - await heldOf(env, row.box) - row.amount) < 0) return deny(409, 'حذف هذا القبض يجعل الصندوق بالسالب، لأن جزءاً من المبلغ خرج منه أو ينتظر الخروج. لم يُحذف شيء.');
 
   // 3. الحذف. لا إعادة تلقائية بعد الطلب
   const NO_RETRY = user.role === 'admin'

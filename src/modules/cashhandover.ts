@@ -5,6 +5,7 @@ import { audit } from '../audit';
 import { notifyCash } from '../notify';
 import { can, sectionsSql } from '../sections';
 import { todayAlgiers } from './constants';
+import { heldOf, heldSql, writingOf } from './boxheld';
 import { boxOf, dropBox, holders, isStaffBox, linkedBox, listBoxes, titleOf, type Box } from './box';
 
 // تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): الموظف يسلّم من صندوقه، والمستلم يؤكد أو يرفض.
@@ -40,18 +41,8 @@ const confirms = (user: User, toBox: string, who: Map<string, { id: number }>) =
   return c ? c.id === user.id : user.role === 'admin';
 };
 
-// ما خرج من الصندوق ولم يظهر في رصيده بعد: ينتظر التأكيد، أو لم تُعرف نتيجته
-const HELD = "SELECT COALESCE(SUM(amount), 0) AS s FROM cash_handovers WHERE from_box = ? AND state IN ('waiting', 'pending', 'unknown')";
-const heldOf = async (env: Env, box: string) => round2((await env.DB.prepare(HELD).bind(box).first<number>('s')) || 0);
-
-// تسليمات الموظف المعلّقة في صندوقه: تمنع إغلاق القسم وتغيير الربط (admin.ts)
-export async function handoversOpen(env: Env, box: string | null): Promise<number> {
-  if (!box) return 0;
-  return (await env.DB.prepare("SELECT COUNT(*) AS n FROM cash_handovers WHERE (from_box = ?1 OR to_box = ?1) AND state IN ('waiting', 'pending', 'unknown')").bind(box).first<number>('n')) || 0;
-}
-
 // رصيد طازج من زوهو، لا المحفوظ
-async function freshBoxes(env: Env, ...ids: string[]): Promise<Box[]> {
+export async function freshBoxes(env: Env, ...ids: string[]): Promise<Box[]> {
   for (const id of ids) await dropBox(env, id);
   return (await listBoxes(env, true)).data;
 }
@@ -104,7 +95,7 @@ async function readPlan(env: Env, user: User, b: Body) {
 }
 
 const shortText = (p: { available: number; held: number }) =>
-  p.held > 0 ? 'المبلغ أكبر من المتاح في الصندوق: جزء من رصيده في تسليم لم ينتهِ بعد.' : 'المبلغ أكبر من رصيد الصندوق.';
+  p.held > 0 ? 'المبلغ أكبر من المتاح في الصندوق: جزء من رصيده في تسليم أو مصروف لم ينتهِ بعد.' : 'المبلغ أكبر من رصيد الصندوق.';
 
 export async function handleHandoverPreview(req: Request, env: Env, user: User): Promise<Response> {
   const p = await readPlan(env, user, await readJson<Body>(req));
@@ -133,10 +124,9 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
   catch { return fail(502, 'تعذّرت قراءة رصيد الصندوق من زوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.'); }
   const from = boxes.find((b) => b.id === row.from_box);
   if (!from || !boxes.some((b) => b.id === row.to_box)) return fail(409, 'أحد الصندوقين غير موجود في زوهو أو أُوقف. لم يُسجَّل شيء.');
-  const others = (await env.DB.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM cash_handovers WHERE from_box = ? AND request_id != ? AND state IN ('pending', 'unknown')")
-    .bind(row.from_box, id).first<number>('s')) || 0;
+  const others = await writingOf(env, row.from_box, id);
   if (round2(from.balance - others) < row.amount) {
-    return fail(409, others > 0 ? `في ${row.from_name} تسليم آخر لم تُعرف نتيجته بعد، والباقي لا يكفي. لم يُسجَّل شيء.` : `رصيد ${row.from_name} لم يعد يكفي لهذا المبلغ. لم يُسجَّل شيء.`);
+    return fail(409, others > 0 ? `في ${row.from_name} تسليم أو مصروف آخر لم تُعرف نتيجته بعد، والباقي لا يكفي. لم يُسجَّل شيء.` : `رصيد ${row.from_name} لم يعد يكفي لهذا المبلغ. لم يُسجَّل شيء.`);
   }
 
   // 2. التحويل. بعد هذا الطلب لا إعادة تلقائية أبداً
@@ -173,7 +163,7 @@ export async function handleHandover(req: Request, env: Env, user: User): Promis
   const again = await getRow(env, id);
   if (again) {
     if (again.user_id === user.id && (again.state === 'waiting' || again.state === 'done')) return json({ ok: true, state: again.state, repeated: true });
-    throw new HttpError(409, 'هذه المحاولة سُجّلت من قبل. راجعها في «تسليمات النقد».');
+    throw new HttpError(409, 'هذه المحاولة سُجّلت من قبل. راجعها في «الصندوق».');
   }
   const p = await readPlan(env, user, b);
 
@@ -183,11 +173,11 @@ export async function handleHandover(req: Request, env: Env, user: User): Promis
     added = (await env.DB.prepare(
       `INSERT INTO cash_handovers (request_id, state, user_id, display_name, from_box, from_name, to_box, to_name, amount, note)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
-       WHERE ROUND(?11 - (SELECT COALESCE(SUM(amount), 0) FROM cash_handovers WHERE from_box = ?5 AND state IN ('waiting', 'pending', 'unknown')), 2) >= ?9`,
+       WHERE ROUND(?11 - (${heldSql('?5', '?1')}), 2) >= ?9`,
     ).bind(id, p.direct ? 'pending' : 'waiting', user.id, user.display_name, p.from.id, p.fromName, p.to.id, p.toName, p.amount, p.note, p.from.balance).run()).meta.changes;
   } catch {
     await audit(env, user, 'cash_handover', 'denied', `${p.to.id} / ${p.amount}`, 'locked');
-    throw new HttpError(409, `المبلغ نفسه مسلَّم إلى ${p.toName} ولم ينتهِ بعد. راجعه في «تسليمات النقد» قبل أن تسلّمه مرة ثانية.`);
+    throw new HttpError(409, `المبلغ نفسه مسلَّم إلى ${p.toName} ولم ينتهِ بعد. راجعه في «الصندوق» قبل أن تسلّمه مرة ثانية.`);
   }
   if (!added) throw new HttpError(409, shortText(p));
   const row = (await getRow(env, id))!;
@@ -201,7 +191,7 @@ export async function handleHandover(req: Request, env: Env, user: User): Promis
   return json({ ok: true, state: 'waiting' });
 }
 
-const admins = async (env: Env) => (await env.DB.prepare("SELECT id FROM users WHERE active = 1 AND role = 'admin'").all<{ id: number }>()).results.map((u) => u.id);
+export const admins = async (env: Env) => (await env.DB.prepare("SELECT id FROM users WHERE active = 1 AND role = 'admin'").all<{ id: number }>()).results.map((u) => u.id);
 
 // ——— التأكيد والرفض والإلغاء ———
 
@@ -254,29 +244,28 @@ function deleteBlocker(user: User, r: Row): string | null {
   return r.txn_id ? null : 'حسمه المدير بعد انقطاع، فلا يُحذف من التطبيق. احذفه في زوهو مباشرة.';
 }
 
-export async function listHandovers(env: Env, user: User): Promise<Response> {
+// في صندوق واحد (شاشة الصندوق)، أو كل ما يراه المستخدم. «dir» من جهة ذلك الصندوق
+export async function handoverRows(env: Env, user: User, only?: string) {
   const admin = user.role === 'admin';
-  const box = await linkedBox(env, user);
+  const box = only || await linkedBox(env, user);
   // المعلّق دائماً مهما قدُم، والباقي 30 يوماً. الموظف يرى ما خرج من صندوقه أو دخله، وما سجّله هو
   const stmt = env.DB.prepare(
     `SELECT ${COLS} FROM cash_handovers WHERE (state IN ('waiting', 'pending', 'unknown') OR (state IN ('done', 'refused', 'failed') AND created_at >= datetime('now', '-30 days')))` +
-    `${admin ? '' : ' AND (from_box = ?1 OR to_box = ?1 OR user_id = ?2)'} ORDER BY created_at DESC LIMIT 200`);
-  const [{ results }, who] = await Promise.all([(admin ? stmt : stmt.bind(box || '-', user.id)).all<Row>(), confirmers(env)]);
-  return json({
-    at: Date.now(), today: todayAlgiers(),
-    handovers: results.map((r) => {
+    `${only ? ' AND (from_box = ?1 OR to_box = ?1)' : admin ? '' : ' AND (from_box = ?1 OR to_box = ?1 OR user_id = ?2)'} ORDER BY created_at DESC LIMIT 200`);
+  const [{ results }, who] = await Promise.all([(only ? stmt.bind(only) : admin ? stmt : stmt.bind(box || '-', user.id)).all<Row>(), confirmers(env)]);
+  return results.map((r) => {
       const accept = r.state === 'waiting' && confirms(user, r.to_box, who);
       return {
-        id: r.request_id, state: r.state, from: r.from_name, to: r.to_name, dir: r.from_box === box ? 'out' : r.to_box === box ? 'in' : '',
+        id: r.request_id, txn: r.txn_id, state: r.state, from: r.from_name, to: r.to_name, dir: r.from_box === box ? 'out' : r.to_box === box ? 'in' : '',
         amount: r.amount, note: r.note, by: r.display_name, confirmer: who.get(r.to_box)?.name || 'المدير', confirmed_by: r.confirmed_by, at: r.created_at, date: r.date,
         accept, cancel: r.state === 'waiting' && (admin || r.user_id === user.id), remove: admin && r.state === 'done' && !!r.txn_id,
         // نص رفض زوهو أو نقص الرصيد في آخر محاولة تأكيد
         message: r.state === 'waiting' || r.state === 'failed' ? r.message : null,
         blocker: deleteBlocker(user, r),
       };
-    }),
   });
 }
+export const listHandovers = async (env: Env, user: User) => json({ at: Date.now(), today: todayAlgiers(), handovers: await handoverRows(env, user) });
 
 // ——— الحذف: للمدير وحده ———
 

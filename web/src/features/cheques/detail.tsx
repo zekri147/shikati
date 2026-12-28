@@ -270,7 +270,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
       }} /> : null}
       {deletingTransfer && td ? <DeleteTransferDialog t={{ payment_id: d.id, customer: d.customer, amount: d.amount, bank: tr || '', date: d.date, effect: td.effect }}
         onClose={(deleted) => { setDeletingTransfer(false); if (deleted) { onDeposited?.(); navigate('#cheques/transfers'); } }} /> : null}
-      {undoOpen && u ? <UndoDialog d={d} onClose={(after) => { setUndoOpen(false); if (after === 'gone') navigate('#cheques/all'); else if (after === 'reload') { reload(); onDeposited?.(); } }} /> : null}
+      {undoOpen && u ? <UndoDialog d={d} onClose={(after) => { setUndoOpen(false); if (after === 'gone') navigate('#cheques'); else if (after === 'reload') { reload(); onDeposited?.(); } }} /> : null}
     </>
   );
 }

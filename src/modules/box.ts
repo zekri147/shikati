@@ -4,12 +4,14 @@ import { requireSection } from '../sections';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
 import { todayAlgiers } from './constants';
 import type { AppModule } from './types';
-import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, listHandovers } from './cashhandover';
-import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, searchReceiptCustomers } from './cashreceipt';
+import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, handoverRows, listHandovers } from './cashhandover';
+import { countExpenses, expenseOptions, expensePhoto, expenseRows, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses } from './cashexpense';
+import { heldOf } from './boxheld';
+import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, receiptRows, searchReceiptCustomers } from './cashreceipt';
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
 // الموظف يرى صندوقه وحده، وهو ما ربطه به المدير (users.box_account). الخزنتان وصندوق الورشة للمدير وحده.
-// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف خطة لاحقة بموافقة ZEKRI.
+// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
 const BOX_CODE = /^53[01]-/;
@@ -131,11 +133,14 @@ export async function holders(env: Env): Promise<Map<string, string>> {
 }
 export const titleOf = (b: Box, who: Map<string, string>) => NAMES[b.id] || (who.has(b.id) ? `صندوق ${who.get(b.id)}` : b.name);
 
-async function handleList(env: Env, refresh: boolean): Promise<Response> {
-  const [s, who] = await Promise.all([listBoxes(env, refresh), holders(env)]);
+// ما لم ينتهِ: يظهر فوق الصناديق في شاشة المدير
+const isOpen = (x: { state: string }) => ['waiting', 'pending', 'unknown'].includes(x.state);
+
+async function handleList(env: Env, user: User, refresh: boolean): Promise<Response> {
+  const [s, who, handovers, expenses] = await Promise.all([listBoxes(env, refresh), holders(env), handoverRows(env, user), expenseRows(env, user)]);
   return json({
-    at: s.at,
-    boxes: s.data.map((b) => ({ id: b.id, title: titleOf(b, who), zoho: b.name, balance: b.balance, linked: !isStaffBox(b) || who.has(b.id) }))
+    at: s.at, today: todayAlgiers(), handovers: handovers.filter(isOpen), expenses: expenses.filter(isOpen),
+    boxes: s.data.map((b) => ({ id: b.id, title: titleOf(b, who), zoho: b.name, balance: b.balance, group: b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
       // السالب أولاً، ثم الأكبر رصيداً
       .sort((a, b) => Number(b.balance < 0) - Number(a.balance < 0) || b.balance - a.balance),
   });
@@ -169,7 +174,10 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   const who = await holders(env);
   const names = new Map(list.data.map((b) => [b.name, titleOf(b, who)]));
   const { balance, txns, more } = snap.data;
+  // عمليات التطبيق في هذا الصندوق، حيّةً من القاعدة: تطابقها الواجهة بحركات زوهو برقم الحركة، فتصير قائمة واحدة
+  const [held, receipts, handovers, expenses] = page > 1 ? [] : await Promise.all([heldOf(env, id), receiptRows(env, user, id), handoverRows(env, user, id), expenseRows(env, user, id)]);
   return json({
+    held, receipts, handovers, expenses,
     linked: true, at: snap.at, today: todayAlgiers(), id, title: user.role === 'admin' ? titleOf(box, who) : 'صندوقي',
     balance, more, moves: txns.map((t) => toMove(t, names)),
   });
@@ -184,7 +192,7 @@ export const boxModule: AppModule = {
     if (req.method === 'GET' && subpath === '/moves') return handleMoves(req, env, user);
     if (req.method === 'GET' && subpath === '/list') {
       if (user.role !== 'admin') throw new HttpError(403, 'كل الصناديق للمدير وحده.');
-      return handleList(env, new URL(req.url).searchParams.get('refresh') === '1');
+      return handleList(env, user, new URL(req.url).searchParams.get('refresh') === '1');
     }
     // القبض النقدي من عميل، والتراجع عنه (cashreceipt.ts)
     if (req.method === 'GET' && subpath === '/receipt/customers') return searchReceiptCustomers(env, new URL(req.url).searchParams.get('q') || '');
@@ -200,6 +208,15 @@ export const boxModule: AppModule = {
     if (req.method === 'GET' && subpath === '/handovers/count') return countHandovers(env, user);
     if (req.method === 'POST' && subpath === '/handovers/act') return handleHandoverAct(req, env, user);
     if (req.method === 'POST' && subpath === '/handovers/undo') return handleHandoverUndo(req, env, user);
+    // المصروف من صندوق الموظف: التسجيل، وموافقة المدير فوق الحد، والحذف (cashexpense.ts)
+    if (req.method === 'GET' && subpath === '/expense/options') return expenseOptions(env, user);
+    if (req.method === 'POST' && subpath === '/expense/preview') return handleExpensePreview(req, env, user);
+    if (req.method === 'POST' && subpath === '/expense') return handleExpense(req, env, user);
+    if (req.method === 'GET' && subpath === '/expense/photo') return expensePhoto(env, user, new URL(req.url).searchParams.get('id') || '');
+    if (req.method === 'GET' && subpath === '/expenses') return listExpenses(env, user);
+    if (req.method === 'GET' && subpath === '/expenses/count') return countExpenses(env, user);
+    if (req.method === 'POST' && subpath === '/expenses/act') return handleExpenseAct(req, env, user);
+    if (req.method === 'POST' && subpath === '/expenses/undo') return handleExpenseUndo(req, env, user);
     throw new HttpError(404, 'غير موجود.');
   },
 };

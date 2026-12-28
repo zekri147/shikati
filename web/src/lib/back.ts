@@ -8,9 +8,11 @@ export function useBackClose(open: boolean, close: () => void) {
   useEffect(() => {
     if (!open) return;
     let popped = false;
-    const onPop = () => { popped = true; closeRef.current(); };
+    // عمق النافذة: صورة مكبّرة فوق بطاقة خطوتان، وإغلاق العليا يُبقي البطاقة مفتوحة
+    const depth = (Number(history.state?.overlay) || 0) + 1;
+    const onPop = () => { if ((Number(history.state?.overlay) || 0) >= depth) return; popped = true; closeRef.current(); };
     // رقم الشاشة (hash.ts) يبقى في خطوة النافذة، لأنها فوق الشاشة نفسها
-    history.pushState({ ...(history.state || {}), overlay: true }, '');
+    history.pushState({ ...(history.state || {}), overlay: depth }, '');
     window.addEventListener('popstate', onPop);
     return () => {
       window.removeEventListener('popstate', onPop);

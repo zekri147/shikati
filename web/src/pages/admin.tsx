@@ -30,6 +30,7 @@ const ACTION: Record<string, string> = {
   outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر',
   vendor_transfer: 'تحويل لمورد', 'undo.vendor_transfer': 'حذف تحويل لمورد', cash_receipt: 'قبض نقدي', 'undo.cash_receipt': 'حذف قبض نقدي',
   cash_handover: 'تسليم نقد', 'cash_handover.refuse': 'رفض استلام نقد', 'cash_handover.cancel': 'إلغاء تسليم نقد', 'undo.cash_handover': 'حذف تسليم نقد',
+  cash_expense: 'مصروف', 'cash_expense.refuse': 'رفض مصروف', 'cash_expense.cancel': 'إلغاء مصروف', 'cash_expense.photo': 'صورة وصل', 'undo.cash_expense': 'حذف مصروف',
   collect: 'تحصيل يدوي', 'collect.bank': 'تحصيل من إشعار البنك', 'bank.ingest': 'استقبال إشعارات البنك', 'bank.recheck': 'إعادة فحص إشعار البنك', 'bank.close': 'إغلاق إشعار البنك',
   'coll.ack.undo': 'تراجع عن إقرار دين', 'coll.dispute': 'اعتراض على دين', 'coll.dispute.comment': 'تعليق اعتراض في زوهو', 'coll.dispute.resolve': 'حسم تعليق اعتراض', 'coll.dispute.close': 'إغلاق اعتراض',
   'push.subscribe': 'تفعيل الإشعارات', 'push.unsubscribe': 'إيقاف الإشعارات', 'push.clear': 'حذف الإشعارات', 'notify.settings': 'إعدادات الإشعارات', 'notify.send': 'إشعار يدوي',

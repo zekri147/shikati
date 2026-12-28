@@ -23,19 +23,20 @@ fs.mkdirSync(OUT, { recursive: true });
 const SCREENS = [
   // الرئيسية ثم الأقسام (26/12/2026): الخريطة في web/src/lib/places.ts
   { name: 'home', path: '/#home' },
-  { name: 'place-cheques', path: '/#s/cheques' },
+  { name: 'cheques', path: '/#cheques' },
+  { name: 'cheques-bank', path: '/#cheques/bank' },
   { name: 'place-transfers', path: '/#s/transfers' },
   { name: 'place-customers', path: '/#s/customers' },
   { name: 'place-vendors', path: '/#s/vendors' },
   { name: 'place-admin', path: '/#s/admin' },
   { name: 'place-me', path: '/#s/me' },
-  { name: 'custody', path: '/#cheques/custody' },
-  { name: 'custody-selected', path: '/#cheques/custody', act: async (p) => { await pick(p, 0); }, full: false },
-  { name: 'deposit', path: '/#cheques' },
+  { name: 'custody', path: '/#cheques/give' },
+  { name: 'custody-selected', path: '/#cheques/give', act: async (p) => { await pick(p, 0); }, full: false },
+  { name: 'deposit', path: '/#cheques/deposit' },
   // التحديد بلمس اسم العميل (يمين البطاقة): لمس وسطها قد يقع على زر السهم إلى التفاصيل
-  { name: 'deposit-selected', path: '/#cheques', act: async (p) => { await pick(p, 0); await pick(p, 1); }, full: false },
+  { name: 'deposit-selected', path: '/#cheques/deposit', act: async (p) => { await pick(p, 0); await pick(p, 1); }, full: false },
   // تاريخ الإيداع في لوحة سفلية من شريط السحب. السحب نفسه يكتب في زوهو الوهمي، فلا يُلتقط هنا
-  { name: 'deposit-date', path: '/#cheques', act: async (p) => {
+  { name: 'deposit-date', path: '/#cheques/deposit', act: async (p) => {
     await pick(p, 0);
     await p.locator('.actionbar button').first().click();
   }, full: false },
@@ -64,7 +65,6 @@ const SCREENS = [
     await p.getByRole('button', { name: 'المزيد: تعديل أو حذف' }).click();
     await p.getByRole('menuitem', { name: /حذف الشيك/ }).click();
   }, full: false },
-  { name: 'alerts', path: '/#cheques/alerts' },
   { name: 'register', path: '/#cheques/new' },
   // التحويل البنكي وشيك المورد بشكل التسجيل نفسه (3/12/2026)
   { name: 'register-transfer', path: '/#cheques/transfer' },

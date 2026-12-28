@@ -21,8 +21,8 @@ type Person = { id: number; display_name: string; role: string; devices: number 
 type LogRow = { id: number; at: string; body: string; devices: number; to_id: number | null; to_name: string | null; by_name: string | null };
 
 const TYPES: { key: keyof Settings; title: string; desc: string }[] = [
-  { key: 'handover', title: 'شيك أو نقد سُلّم إليك', desc: 'فوراً للمستلم، ولمن سلّمه حين يؤكد المستلم أو يرفض.' },
-  { key: 'handover_remind', title: 'استلام ينتظر التأكيد', desc: 'كل صباح لمن سُلّمت إليه شيكات أو نقد ولم يؤكد الاستلام.' },
+  { key: 'handover', title: 'تسليم أو مصروف ينتظر جواباً', desc: 'فوراً لمن سُلّم إليه شيك أو نقد، وللمدير في مصروف فوق الحد، ثم الجواب لمن سجّله.' },
+  { key: 'handover_remind', title: 'تذكير بما لم يُجب عنه', desc: 'كل صباح لمن سُلّمت إليه شيكات أو نقد ولم يؤكد الاستلام، وللمدير في مصروف ينتظر موافقته.' },
   { key: 'rejected', title: 'شيك مرفوض', desc: 'للمدير، ولمندوب العميل، ولمن سجّله، ولمن كان في عهدته.' },
   { key: 'late', title: 'شيكات تأخر إيداعها', desc: 'كل صباح لمن هي في عهدته.' },
   { key: 'admin_daily', title: 'ملخص تنبيهات اليوم', desc: 'كل صباح للمدير.' },
@@ -127,7 +127,7 @@ export function NotifyTab() {
           </Select>
         </Field>
       </Block>
-      <Note>تنطبق على كل المستخدمين، وتبدأ من الفحص التالي (كل ساعة من 7:00 إلى 20:00). أيام التأخر هنا للإشعار وحده، وشاشة «ما يحتاج متابعة» تبقى على 7 أيام.</Note>
+      <Note>تنطبق على كل المستخدمين، وتبدأ من الفحص التالي (كل ساعة من 7:00 إلى 20:00). أيام التأخر هنا للإشعار وحده، وعلامة «متأخر» في «الشيكات» تبقى على 7 أيام.</Note>
       <Button variant="primary" size="lg" disabled={saving} blocked={!dirty} onClick={save}>{saving ? 'جارٍ الحفظ…' : 'احفظ الإعدادات'}</Button>
 
       <Block title="إشعار يدوي">

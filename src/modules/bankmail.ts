@@ -254,7 +254,7 @@ export async function processBankNotices(env: Env): Promise<ProcessResult> {
       body: collected.length === 1
         ? `حُصّل شيك ${collected[0].customer} بمبلغ ${fmt(total)} في AGB.`
         : `حُصّلت ${collected.length} شيكات مجموعها ${fmt(total)} في AGB.`,
-      url: '/#cheques/all', tag: 'bank-collect',
+      url: '/#cheques', tag: 'bank-collect',
     });
   }
   if (newReview) {
