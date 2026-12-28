@@ -44,7 +44,7 @@ const KINDS: Record<Kind, KindDef> = {
   },
   register: {
     table: 'registrations', key: 'request_id', label: 'تسجيل شيك', canDone: true,
-    check: 'ابحث في دفعات العميل في زوهو عن رقم الشيك: هل أُنشئت الدفعة؟',
+    check: 'ابحث في دفعات الزبون في زوهو عن رقم الشيك: هل أُنشئت الدفعة؟',
     select: "request_id AS key, display_name, customer AS party, cheque_number AS ref, amount, message, state, started_at, payment_id",
   },
   endorse: {
@@ -58,8 +58,8 @@ const KINDS: Record<Kind, KindDef> = {
     select: "request_id AS key, display_name, vendor AS party, cheque_number AS ref, amount, message, state, started_at, vendor_payment_id AS payment_id",
   },
   transfer: {
-    table: 'transfers', key: 'request_id', label: 'تحويل من عميل', canDone: true,
-    check: 'ابحث في دفعات العميل في زوهو عن التحويل بالمبلغ والتاريخ والمرجع: هل أُنشئت الدفعة؟ وهل لها إيداع في البنك؟ (تحويل الرستمية يُسجَّل في حسابها مباشرة دون إيداع.) إن بقيت في الحوزة دون إيداع فاحذفها أو أودعها في زوهو قبل الحسم.',
+    table: 'transfers', key: 'request_id', label: 'تحويل من زبون', canDone: true,
+    check: 'ابحث في دفعات الزبون في زوهو عن التحويل بالمبلغ والتاريخ والمرجع: هل أُنشئت الدفعة؟ وهل لها إيداع في البنك؟ (تحويل الرستمية يُسجَّل في حسابها مباشرة دون إيداع.) إن بقيت في الحوزة دون إيداع فاحذفها أو أودعها في زوهو قبل الحسم.',
     select: "request_id AS key, display_name, customer AS party, reference AS ref, amount, message, state, started_at, payment_id",
   },
   vendor_transfer: {
@@ -69,7 +69,7 @@ const KINDS: Record<Kind, KindDef> = {
   },
   cash_receipt: {
     table: 'cash_receipts', key: 'request_id', label: 'قبض نقدي', canDone: true,
-    check: 'ابحث في دفعات العميل في زوهو عن دفعة نقدية بهذا المبلغ وهذا اليوم في صندوق الموظف: هل أُنشئت؟',
+    check: 'ابحث في دفعات الزبون في زوهو عن دفعة نقدية بهذا المبلغ وهذا اليوم في صندوق الموظف: هل أُنشئت؟',
     select: "request_id AS key, display_name, customer AS party, NULL AS ref, amount, message, state, started_at, payment_id",
   },
   cash_handover: {

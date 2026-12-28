@@ -117,7 +117,7 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
       const b = await readJson<{ section?: string; on?: boolean }>(req);
       const { section, on } = b;
       if (!isSection(section) || typeof on !== 'boolean') throw new HttpError(400, 'القسم غير صالح.');
-      if (on && section === 'customers' && !(target.rep_code || '').trim()) throw new HttpError(409, 'أضف رمز المندوب أولاً: منه يُعرف عملاؤه.');
+      if (on && section === 'customers' && !(target.rep_code || '').trim()) throw new HttpError(409, 'أضف رمز المندوب أولاً: منه يُعرف زبائنه.');
       if (on && section === 'box' && !target.box_account) throw new HttpError(409, 'اربطه بصندوقه أولاً، من زر «ربط الصندوق» أسفل الأقسام.');
       if (!on && section === 'cheques') {
         // من يحمل شيكاً لا يُغلق له القسم: لا يستطيع بعده إيداعه ولا تسليمه. القائمة جديدة من زوهو، لا المحفوظة

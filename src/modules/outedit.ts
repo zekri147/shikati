@@ -81,7 +81,7 @@ async function readPayment(env: Env, pid: string, transfers = false): Promise<Ve
   const p = r.data?.vendorpayment;
   if (!r.data || r.data.code !== 0 || !p) throw new HttpError(502, 'تعذّرت قراءة الشيك من زوهو. لم يتغيّر شيء.');
   if (str(p.paid_through_account_id) === ACCOUNT_ENDORSED) {
-    throw new HttpError(409, 'هذا شيك عميل مظهّر، لا شيك من الشركة. افتح صفحة شيك العميل للتراجع عن تظهيره.');
+    throw new HttpError(409, 'هذا شيك زبون مظهّر، لا شيك من الشركة. افتح صفحة شيك الزبون للتراجع عن تظهيره.');
   }
   if (transfers && str(p.payment_mode) === 'Bank Transfer') return p;
   if (str(p.payment_mode) !== 'Check' || !bankKeyOf(p)) throw new HttpError(409, 'هذه الدفعة ليست شيكاً من أحد بنوك الشركة. راجعها في زوهو.');

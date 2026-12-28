@@ -168,7 +168,7 @@ export async function undoPlan(env: Env, p: Payment): Promise<UndoPlan | null> {
   // 3. التسجيل
   const plan: UndoPlan = {
     kind: 'register', title: 'حذف تسجيل الشيك',
-    effect: 'تُحذف دفعة العميل من زوهو، فتعود فواتيره غير مدفوعة، ويختفي الشيك من التطبيق.',
+    effect: 'تُحذف دفعة الزبون من زوهو، فتعود فواتيره غير مدفوعة، ويختفي الشيك من التطبيق.',
     blocker: null,
   };
   // الشيك المرفوض أو المعاد أو شيك الضمان: مراحل لم يدخلها التطبيق بعد

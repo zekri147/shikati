@@ -24,7 +24,7 @@ import { Segmented } from '@/components/ui/segmented';
 const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
 const ACTION: Record<string, string> = {
   login: 'دخول', 'user.create': 'إنشاء مستخدم', 'user.disable': 'إيقاف مستخدم', 'user.enable': 'تفعيل مستخدم',
-  'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.box': 'ربط صندوق', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة عميل', 'coll.review.cancel': 'إلغاء مراجعة',
+  'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.box': 'ربط صندوق', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة زبون', 'coll.review.cancel': 'إلغاء مراجعة',
   'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
   deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
   outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر', duty_cheque: 'شيك ضرائب أو كناس', 'undo.duty_cheque': 'حذف شيك ضرائب أو كناس', 'duty_cheque.photo': 'صورة شيك ضرائب',
@@ -110,10 +110,10 @@ function Table({ head, children, empty, cols }: { head: string[]; children: Reac
 // الفتح فوري، إلا الموردين لأنه يُنشئ دفعات مورد، والإغلاق بعد تأكيد يذكر أثره
 const SECTION_TEXT: Record<SectionId, { title: string; desc: string; off: string }> = {
   cheques: { title: 'شيكات الزبائن', desc: 'تسجيل وإيداع وتسليم', off: 'لن يرى الشيكات ولن يسجّل أو يودع، ولن يظهر بين الزملاء عند تسليم شيك، ولن تصله إشعارات الشيكات. إن كان في عهدته شيك، يسلّمه أو يودعه قبل ذلك.' },
-  transfers: { title: 'تحويلات الزبائن', desc: 'تسجيلها ورؤيتها', off: 'لن يرى تحويلات العملاء ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
-  customers: { title: 'ديون الزبائن', desc: 'ديون عملائه وفواتيرهم', off: 'لن يرى ديون عملائه. تبقى ظاهرة لك.' },
+  transfers: { title: 'تحويلات الزبائن', desc: 'تسجيلها ورؤيتها', off: 'لن يرى تحويلات الزبائن ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
+  customers: { title: 'ديون الزبائن', desc: 'ديون زبائنه وفواتيرهم', off: 'لن يرى ديون زبائنه. تبقى ظاهرة لك.' },
   vendors: { title: 'للموردين', desc: 'دفعات المورد والتظهير', off: 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.' },
-  box: { title: 'الصندوق', desc: 'رصيد صندوقه وحركاته، وقبض النقد من العملاء', off: 'لن يرى رصيد صندوقه ولا حركاته، ولن يسجّل قبضاً نقدياً. ويبقى ربطه بصندوقه محفوظاً.' },
+  box: { title: 'الصندوق', desc: 'رصيد صندوقه وحركاته، وقبض النقد من الزبائن', off: 'لن يرى رصيد صندوقه ولا حركاته، ولن يسجّل قبضاً نقدياً. ويبقى ربطه بصندوقه محفوظاً.' },
 };
 function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -132,7 +132,7 @@ function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void
     }
     setAsk({
       title: `${on ? 'فتح' : 'إغلاق'} «${t.title}» لـ ${u.display_name}`, danger: !on, okText: on ? 'افتح القسم' : 'أغلق القسم',
-      text: on ? 'سيسجّل دفعة لمورد من حساب البنك، بشيك أو بتحويل. وإن كان قسم الشيكات مفتوحاً له، يظهّر شيك عميل لمورد. كل ذلك يُنشئ دفعة مورد في زوهو.' : t.off,
+      text: on ? 'سيسجّل دفعة لمورد من حساب البنك، بشيك أو بتحويل. وإن كان قسم الشيكات مفتوحاً له، يظهّر شيك زبون لمورد. كل ذلك يُنشئ دفعة مورد في زوهو.' : t.off,
       run: () => save(s, on),
     });
   };
@@ -175,7 +175,7 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
         run: async (name) => { await post('name', { display_name: name }); toast('حُفظ الاسم'); await refresh(); } })}>تغيير الاسم الظاهر</Button>
       {/* رمز المندوب: يربط المستخدم بعملائه في زوهو (حقل «Owner») فيرى تحصيلهم */}
       <Button onClick={() => setAsk({ title: 'رمز المندوب لـ ' + u.display_name,
-        text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على العميل في زوهو. يرى المندوب في «ديون الزبائن» عملاء هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون عملائه. اتركه فارغاً لإزالته.',
+        text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على الزبون في زوهو. يرى المندوب في «ديون الزبائن» زبائن هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون زبائنه. اتركه فارغاً لإزالته.',
         okText: 'حفظ الرمز', field: { label: 'رمز المندوب', value: u.rep_code || '', placeholder: 'AMINE' },
         run: async (code) => { await post('rep', { rep_code: code }); toast('حُفظ رمز المندوب'); await refresh(); } })}>رمز المندوب{u.rep_code ? <> (<Ltr>{u.rep_code}</Ltr>)</> : null}</Button>
       {/* ربط الصندوق: المدير يختاره من صناديق زوهو، ولا يُستنتج من الاسم */}
@@ -328,7 +328,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
             <div className="mt-4 border-s-4 border-s-warning bg-surface-alt px-3 py-3">
               <p className="m-0 font-semibold">{reps.length === 1 ? 'مندوب في زوهو بلا حساب' : `${reps.length} مندوبين في زوهو بلا حساب`}</p>
               <ul className="m-0 mt-1 list-none p-0 text-sm text-muted">
-                {reps.map((r) => <li key={r.code} className="mt-2"><span className="block font-semibold text-foreground">{r.display_name}</span>الرمز <Ltr>{r.code}</Ltr> · الدخول <Ltr>{r.username}</Ltr> · عملاؤه المدينون <Num>{r.customers}</Num></li>)}
+                {reps.map((r) => <li key={r.code} className="mt-2"><span className="block font-semibold text-foreground">{r.display_name}</span>الرمز <Ltr>{r.code}</Ltr> · الدخول <Ltr>{r.username}</Ltr> · زبائنه المدينون <Num>{r.customers}</Num></li>)}
               </ul>
               <Button className="mt-3 w-full" onClick={importReps}>{reps.length === 1 ? 'أضف المندوب' : `أضف ${reps.length} مندوبين`}</Button>
             </div>
@@ -344,7 +344,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
             <div>
               <h3 className="mb-2 mt-4 text-base">إيداعات سجّلها التطبيق: {rec.app.count}، منها للمراجعة: {rec.app.problems}</h3>
               {rec.app.count ? (
-                <Table cols={6} head={['النتيجة', 'العميل', 'الشيك', 'المبلغ', 'الموظف', 'الوقت']}>
+                <Table cols={6} head={['النتيجة', 'الزبون', 'الشيك', 'المبلغ', 'الموظف', 'الوقت']}>
                   {rec.app.items.map((d: any, i: number) => (
                     <tr key={i}>
                       <td className={d.ok ? '' : 'font-semibold'}>{d.ok ? 'سليم' : 'للمراجعة: ' + d.problem}</td>
@@ -358,7 +358,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
               <h3 className="mb-2 mt-4 text-base">شيكات AGB مودعة من خارج التطبيق: {rec.outside.count}</h3>
               <p className="text-sm text-muted">من القسم القديم أو يدوياً في زوهو. التاريخ هو آخر تعديل للدفعة، وهو تقريبي.</p>
               {rec.outside.count ? (
-                <Table cols={5} head={['العميل', 'الشيك', 'المبلغ', 'الحالة', 'آخر تعديل']}>
+                <Table cols={5} head={['الزبون', 'الشيك', 'المبلغ', 'الحالة', 'آخر تعديل']}>
                   {rec.outside.items.map((d: any, i: number) => (
                     <tr key={i}><td>{d.customer}</td><td>{d.cheque_number ? <Num>{d.cheque_number}</Num> : '—'}</td>
                       <td className="whitespace-nowrap"><Amount value={d.amount} /></td><td>{d.status}</td><td className="whitespace-nowrap"><Num>{fmtIso(d.modified)}</Num></td></tr>
@@ -402,7 +402,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
             <BankSection data={bank} onChanged={refresh} />
           </Section>
           <Section title="الإيداعات" meta="آخر 100 محاولة">
-            <Table cols={7} head={['الوقت', 'الموظف', 'العميل', 'الشيك', 'المبلغ', 'الحالة', 'الرسالة']} empty={!deposits ? 'جارٍ التحميل…' : deposits.length ? null : 'لا محاولات إيداع بعد.'}>
+            <Table cols={7} head={['الوقت', 'الموظف', 'الزبون', 'الشيك', 'المبلغ', 'الحالة', 'الرسالة']} empty={!deposits ? 'جارٍ التحميل…' : deposits.length ? null : 'لا محاولات إيداع بعد.'}>
               {(deposits || []).map((d, i) => {
                 const state = d.stale ? 'unknown' : d.state;
                 return (

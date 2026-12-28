@@ -114,7 +114,7 @@ export function EditPanel({ d, onSaved, onCancel }: { d: Detail; onSaved: () => 
           <BigInput label="المبلغ (دج)" inputMode="decimal" value={amount} onChange={(x) => setAmount(x.target.value)} className="text-2xl" />
           <BigInput ref={first} label="رقم الشيك" inputMode="numeric" maxLength={7} value={num} onChange={(x) => setNum(x.target.value)} className="text-xl tracking-[0.12em]" />
         </div>
-        <p className="m-0 -mt-2 text-sm text-muted">إن تغيّر المبلغ يُعاد توزيعه آلياً على أقدم فواتير العميل.</p>
+        <p className="m-0 -mt-2 text-sm text-muted">إن تغيّر المبلغ يُعاد توزيعه آلياً على أقدم فواتير الزبون.</p>
         <DateField label="تاريخ الاستلام" value={date} max={todayIso()} onChange={setDate} />
         <SideRow label="الوجهة">
           <Segmented label="الوجهة" value={destination} onChange={setDestination} options={(e?.destinations || Object.keys(DEST_LABELS)).map((value: string) => ({ value, label: destChoice(value) }))} />
@@ -165,8 +165,8 @@ function EditConfirm({ d, b, p, onClose }: { d: Detail; b: any; p: any; onClose:
       {p.allocation ? (
         <>
           <h3 className="mb-1 mt-3 text-base">التوزيع الجديد على الفواتير</h3>
-          <AllocList lines={p.allocation.lines} emptyText="لا فواتير غير مدفوعة لهذا العميل." />
-          {p.allocation.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={p.allocation.unused} className="font-semibold" /> رصيداً للعميل.</Note> : null}
+          <AllocList lines={p.allocation.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
+          {p.allocation.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={p.allocation.unused} className="font-semibold" /> رصيداً للزبون.</Note> : null}
         </>
       ) : null}
       {b.image ? <img src={b.image} alt="الصورة الجديدة" className="mt-3 block max-h-[260px] w-full bg-surface-alt object-contain" /> : null}

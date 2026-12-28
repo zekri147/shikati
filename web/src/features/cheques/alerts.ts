@@ -14,7 +14,7 @@ const REASONS: Partial<Record<AlertKind, Why>> = {
   unknown_lock: { rank: 0, tone: 'alert', text: (_t, admin) => admin
     ? 'بانتظار التحقق: انقطع الرد أثناء إيداعه أو التراجع عن إيداعه. تحقق في زوهو، ثم احسمه في «الإدارة»، ثم «التحقق».'
     : 'انقطع الرد أثناء إيداعه أو التراجع عنه، فلا نعرف النتيجة. لا تعد المحاولة، وأبلغ المدير.' },
-  rejected: { rank: 1, tone: 'alert', text: () => 'تابعه مع العميل.' },
+  rejected: { rank: 1, tone: 'alert', text: () => 'تابعه مع الزبون.' },
   endorse_incomplete: { rank: 2, tone: 'alert', text: () => 'تظهير غير مكتمل: لم تُنشأ دفعة المورد. افتح الشيك وأتمّ التظهير.' },
   wrong_account: { rank: 5, tone: 'warn', text: (t, admin) => admin && t ? t + '.' : 'سُجّل في حساب خطأ في زوهو. أبلغ المدير ليصحّحه.' },
   box: { rank: 6, tone: 'warn', text: (t, admin) => admin && t ? 'الصندوق غير مطابق: ' + t.replace(/\s*\|\s*/g, ' · ') : 'الصندوق المسجّل لا يطابق من استلم الشيك. أبلغ المدير.' },

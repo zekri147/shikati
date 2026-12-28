@@ -71,7 +71,7 @@ export function itemsWord(items: { transfer?: string }[], gen = false): string {
 }
 // للشيك الصادر: النوع بدل اسم البنك
 export const outWord = (items: { kind: string }[]) => itemsWord(items.map((o) => ({ transfer: o.kind === 'transfer' ? '1' : undefined })));
-export const customersWord = (n: number) => word(n, 'عميل واحد', 'عميلان', 'عملاء', 'عميلاً');
+export const customersWord = (n: number) => word(n, 'زبون واحد', 'زبونان', 'زبائن', 'زبوناً');
 export const invoicesWord = (n: number) => word(n, 'فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة');
 export const daysWord = (n: number) => word(n, 'يوماً واحداً', 'يومين', 'أيام', 'يوماً');
 

@@ -39,7 +39,7 @@ export function ReceiptForm() {
 
   const value = parseAmount(amount);
   const missing: string[] = [];
-  if (!who) missing.push('العميل');
+  if (!who) missing.push('الزبون');
   if (!value) missing.push('المبلغ');
   if (!location) missing.push('الموقع');
 
@@ -55,8 +55,8 @@ export function ReceiptForm() {
 
   return (
     <RegisterShell title="قبضت نقداً" onClose={() => goTo(placeHash('box'))}
-      top={<p className="mb-0 mt-4 text-base text-on-dark-muted">النقد الذي استلمته الآن من عميل. يدخل صندوقك بتاريخ اليوم، ويُدفع به أقدم فواتيره.</p>}>
-      <div><span className="block text-sm text-muted">العميل</span><PartyPicker kind="customer" value={who} onChange={setWho} searchPath="/api/m/box/receipt/customers" underline /></div>
+      top={<p className="mb-0 mt-4 text-base text-on-dark-muted">النقد الذي استلمته الآن من زبون. يدخل صندوقك بتاريخ اليوم، ويُدفع به أقدم فواتيره.</p>}>
+      <div><span className="block text-sm text-muted">الزبون</span><PartyPicker kind="customer" value={who} onChange={setWho} searchPath="/api/m/box/receipt/customers" underline /></div>
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       <SideRow label="الموقع">
         <Segmented label="الموقع" value={location} onChange={(v) => { setLocation(v); save(LOC_KEY, v); }} options={LOCATIONS} />
@@ -100,9 +100,9 @@ function ReceiptConfirm({ requestId, who, amount, location, preview, onClose }: 
 
   return (
     <Modal open={open} onClose={() => finish(false)} busy={busy} title="تأكيد قبض نقدي">
-      {preview.repeated ? <Note tone="warn" className="mt-2">سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا العميل. أكّد فقط إن استلمت المبلغ مرة ثانية.</Note> : null}
+      {preview.repeated ? <Note tone="warn" className="mt-2">سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا الزبون. أكّد فقط إن استلمت المبلغ مرة ثانية.</Note> : null}
       <dl className="m-0 mt-2 flex flex-col">
-        <KV label="العميل">{who.name}</KV>
+        <KV label="الزبون">{who.name}</KV>
         <KV label="المبلغ"><Amount value={amount} /></KV>
         <KV label="الموقع">{LOCATIONS.find((l) => l.value === location)?.label}</KV>
         <KV label="دينه الآن"><Amount value={preview.debt} /></KV>
@@ -110,8 +110,8 @@ function ReceiptConfirm({ requestId, who, amount, location, preview, onClose }: 
         <KV label="صندوقك بعده"><Amount value={round2(preview.box_balance + amount)} /></KV>
       </dl>
       <h3 className="mb-1 mt-3 text-base">الفواتير التي تُدفع</h3>
-      <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا العميل." />
-      {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> دون فاتورة، رصيداً مسبقاً للعميل.</Note> : null}
+      <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
+      {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> دون فاتورة، رصيداً مسبقاً للزبون.</Note> : null}
       <p className="text-sm text-muted">عُدّ النقد قبل التأكيد. يُسجَّل في زوهو باسمك، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.</p>
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
@@ -149,14 +149,14 @@ export function ReceiptCard({ r, onClose }: { r: Receipt; onClose: (deleted: boo
   return (
     <Modal open={open} onClose={() => finish(!!failed)} busy={busy} title={asking ? 'حذف القبض' : 'قبض نقدي'}>
       <dl className="m-0 mt-2 flex flex-col">
-        <KV label="العميل">{r.customer}</KV>
+        <KV label="الزبون">{r.customer}</KV>
         <KV label="المبلغ"><Amount value={r.amount} /></KV>
         <KV label="التاريخ"><Num>{fmtDate(r.date)}</Num></KV>
         <KV label="الصندوق">{r.box}</KV>
         <KV label="سجّله">{r.by}</KV>
       </dl>
       {r.blocker ? <Note tone={r.state === 'unknown' ? 'warn' : undefined} className="mt-3">{r.blocker}</Note> : null}
-      {asking ? <Note tone="warn" className="mt-3 text-base">يخرج المبلغ من الصندوق، ويعود ديناً على العميل. الحذف في زوهو نهائي، ويُسجَّل باسمك.</Note> : null}
+      {asking ? <Note tone="warn" className="mt-3 text-base">يخرج المبلغ من الصندوق، ويعود ديناً على الزبون. الحذف في زوهو نهائي، ويُسجَّل باسمك.</Note> : null}
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
         {r.blocker || failed ? null : asking

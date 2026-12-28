@@ -170,7 +170,7 @@ function Waiting({ asking, open, onPick }: { asking: Entry[]; open: Entry[]; onP
 }
 
 const ACTS: { id: string; href: string; label: string; sub: string; Icon: LucideIcon }[] = [
-  { id: 'in', href: '#box/in', label: 'قبضت', sub: 'من عميل', Icon: ArrowDownToLine },
+  { id: 'in', href: '#box/in', label: 'قبضت', sub: 'من زبون', Icon: ArrowDownToLine },
   { id: 'spend', href: '#box/spend', label: 'صرفت', sub: 'مصروف', Icon: ArrowUpFromLine },
   { id: 'give', href: '#box/give', label: 'سلّمت', sub: 'لزميل', Icon: ArrowRightLeft },
 ];

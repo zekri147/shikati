@@ -29,8 +29,10 @@ export const outHash = (id: string) => '#cheques/out/c/' + encodeURIComponent(id
 export const detailHash = (id: string) => '#cheques/c/' + encodeURIComponent(id);
 
 // شارات الحالة محايدة، والأحمر للمرفوض وحده لأنه عاجل. الكلمة تميّز الحالة لا اللون
+// الحالة قيمة في زوهو فيها «العميل»، وتُعرض بكلمة التطبيق «الزبون». المقارنة والكتابة بالقيمة الأصلية دائماً
+export const statusText = (s: string) => s.replace('العميل', 'الزبون').replace('للعميل', 'للزبون');
 export function StatusBadge({ status, className }: { status: string; className?: string }) {
-  return <Badge tone={STATUS_TONE[status] || 'neutral'} className={className}>{status || 'بلا حالة'}</Badge>;
+  return <Badge tone={STATUS_TONE[status] || 'neutral'} className={className}>{statusText(status) || 'بلا حالة'}</Badge>;
 }
 
 // «متأخر»: نص تحذير برمز الساعة، وشارة حمراء بقطع الزاوية بعد 14 يوماً

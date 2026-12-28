@@ -144,7 +144,7 @@ export async function handlePreview(req: Request, env: Env, user: User): Promise
   const b = await readJson<{ customer_id?: string; amount?: number; vendor_id?: string }>(req);
   const customerId = String(b.customer_id || '');
   const amount = Number(b.amount);
-  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر العميل.');
+  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر الزبون.');
   if (!Number.isFinite(amount) || amount <= 0) throw new HttpError(400, 'المبلغ غير صالح.');
   const customer = await allocate(env, customerId, amount);
   // الشيك المظهّر لمورد: توزيعه أيضاً على أقدم فواتير المورد
@@ -179,7 +179,7 @@ interface RegisterBody {
 
 const LOCK_MESSAGES: Record<string, string> = {
   pending: 'تسجيل هذا الشيك قيد التنفيذ الآن. انتظر قليلاً ثم ابحث عنه في «من الزبائن».',
-  done: 'هذا الشيك مسجّل من قبل لنفس العميل.',
+  done: 'هذا الشيك مسجّل من قبل لنفس الزبون.',
   unknown: 'محاولة سابقة لتسجيل هذا الشيك لم تُعرف نتيجتها. ابحث عنه في «من الزبائن» قبل أي محاولة، وأخبر المدير.',
 };
 
@@ -213,7 +213,7 @@ export async function handleRegister(req: Request, env: Env, user: User): Promis
   const dest = String(b.destination || '');
   const loc = LOCATIONS[String(b.location || '')];
   if (!REQUEST_RE.test(requestId)) throw new HttpError(400, 'طلب غير صالح. أعد فتح الشاشة.');
-  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر العميل.');
+  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر الزبون.');
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
   if (!CHEQUE_RE.test(chq) || chq === '0000000') throw new HttpError(400, 'رقم الشيك يجب أن يكون 7 أرقام.');
   if (!(DESTINATIONS as readonly string[]).includes(dest)) throw new HttpError(400, 'اختر وجهة الشيك.');
@@ -279,7 +279,7 @@ export async function handleRegister(req: Request, env: Env, user: User): Promis
       customer_id: customerId, filter_by: 'PaymentMode.Check', per_page: 200,
     });
     if ((dup.customerpayments || []).some((p) => String(p.cf_n_cheque || '').trim() === chq)) {
-      return fail(409, 'شيك بهذا الرقم مسجّل من قبل لهذا العميل في زوهو.');
+      return fail(409, 'شيك بهذا الرقم مسجّل من قبل لهذا الزبون في زوهو.');
     }
     lines = (await allocate(env, customerId, amount)).lines;
   } catch (e) {

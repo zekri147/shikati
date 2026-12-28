@@ -143,7 +143,7 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   const shown = items.slice(0, limit);
   const more = items.length - shown.length;
   const old = list.filter(isOld);
-  const who = data.is_admin ? (rep ? (rep === '-' ? 'العملاء بلا مندوب' : null) : 'كل العملاء') : 'عملائك';
+  const who = data.is_admin ? (rep ? (rep === '-' ? 'الزبائن بلا مندوب' : null) : 'كل الزبائن') : 'زبائنك';
   // الفئات في اللوحة السفلية: كل فئة بعدد عملائها ومجموعها، والفارغة تُخفى
   const catList = CATS.map(([v, t]) => ({ v, t, of: list.filter((c) => inCatV(c, v)) }))
     .filter((x) => !x.v || x.of.length || x.v === cat);
@@ -163,14 +163,14 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
         <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
       </div>
       <section className="cut mt-2 bg-hero px-4 py-4 text-white">
-        <div className="text-sm text-on-dark-muted">{who ? `مجموع ديون ${who}` : <>مجموع ديون عملاء <Ltr>{rep}</Ltr></>}</div>
+        <div className="text-sm text-on-dark-muted">{who ? `مجموع ديون ${who}` : <>مجموع ديون زبائن <Ltr>{rep}</Ltr></>}</div>
         <AnimatedAmount value={total(list)} className="block font-display text-3xl font-semibold leading-tight tracking-tight max-[360px]:text-2xl" />
         <div className="mt-1 text-sm text-on-dark-muted">{old.length ? <>منها <Amount value={total(old)} className="font-semibold text-white" /> تجاوزت 90 يوماً</> : list.length ? 'لا شيء تجاوز 90 يوماً' : 'لا رصيد مفتوح'}</div>
       </section>
 
       {/* شريط الأدوات الموحّد في صف واحد (6/12/2026): المندوب (للمدير) والفئة في لوحتين سفليتين، ثم العدسة.
           «أكثر من 90 يوماً» في لوحة الفئة بعددها */}
-      <ListTools className="mt-3" placeholder="بحث باسم العميل أو رقم الفاتورة" onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
+      <ListTools className="mt-3" placeholder="بحث باسم الزبون أو رقم الفاتورة" onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
         {data.is_admin ? <FilterButton className="rep-btn" label="اختيار المندوب" value={repLabel} active={!!rep} onClick={() => setSheet('rep')} /> : null}
         <FilterButton className="cat-btn" label="الفئة حسب التأخر" value={catLabel} active={!!cat} onClick={() => setSheet('cat')} />
       </ListTools>
@@ -186,8 +186,8 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
           <ul className={LIST_BOX}>
             {shown.map((c) => <CustomerItem key={c.id} c={c} d={data} rep={rep} />)}
           </ul>
-        ) : <Empty>{q ? 'لا عميل يطابق البحث.' : list.length ? 'لا عملاء في هذه الفئة.'
-          : data.is_admin ? 'لا أرصدة مفتوحة لهذا الاختيار.' : 'لا رصيد مفتوح على عملائك. إن كان هذا غير صحيح، تأكد مع الإدارة أن حقل «Owner» على عملائك في زوهو يحمل رمزك.'}</Empty>}
+        ) : <Empty>{q ? 'لا زبون يطابق البحث.' : list.length ? 'لا زبائن في هذه الفئة.'
+          : data.is_admin ? 'لا أرصدة مفتوحة لهذا الاختيار.' : 'لا رصيد مفتوح على زبائنك. إن كان هذا غير صحيح، تأكد مع الإدارة أن حقل «Owner» على زبائنك في زوهو يحمل رمزك.'}</Empty>}
         {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض {customersWord(more)} آخرين</Button> : null}
       </section>
 
@@ -203,7 +203,7 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
       <Sheet open={sheet === 'cat'} onClose={() => setSheet('')} title="الفئة حسب التأخر" action={<Button onClick={() => setSheet('')}>إغلاق</Button>}>
         {catList.map(({ v, t, of }) => (
           <SheetOption key={v || 'all'} selected={v === cat} empty={!of.length} label={v ? t : 'كل الفئات'}
-            meta={<><span>{of.length ? customersWord(of.length) : 'لا عملاء'}</span>{of.length ? <Amount value={total(of)} /> : null}</>}
+            meta={<><span>{of.length ? customersWord(of.length) : 'لا زبائن'}</span>{of.length ? <Amount value={total(of)} /> : null}</>}
             onClick={() => { setSheet(''); if (v !== cat) { setCat(v); setLimit(PAGE); window.scrollTo(0, 0); } }} />
         ))}
         <p className="m-0 px-4 pb-2 pt-3 text-sm text-muted">أيام التأخر تُعدّ من تاريخ استحقاق أقدم فاتورة غير مسدّدة. الرصيد الافتتاحي هو ما نُقل عند بداية زوهو بوكس.</p>
@@ -256,9 +256,9 @@ function CustomerPage({ data, id, me, onBack }: { data: CollData | null; id: str
   const c = data?.customers.find((x) => x.id === id);
   useFixedBottom(80, !!c);
   // رأس الصفحة: لوح أحمر ملاصق للشريط العلوي، كما في صفحة الشيك
-  const top = <Slab><SlabTop onBack={onBack} /><h1 className="m-0 text-lg font-bold">رصيد العميل</h1></Slab>;
+  const top = <Slab><SlabTop onBack={onBack} /><h1 className="m-0 text-lg font-bold">رصيد الزبون</h1></Slab>;
   if (!data) return <>{top}<SkeletonList rows={3} /></>;
-  if (!c) return <>{top}<div className="mt-4"><Empty>لم يعد لهذا العميل رصيد مفتوح، أو ليس من عملائك.</Empty></div></>;
+  if (!c) return <>{top}<div className="mt-4"><Empty>لم يعد لهذا الزبون رصيد مفتوح، أو ليس من زبائنك.</Empty></div></>;
 
   const msg = `السلام عليكم، معك ${me.user.display_name} من ELONAC. نتصل بخصوص رصيدك عندنا، ${fmtAmount(c.balance).replace(' DA', '')} دج. متى يناسبك أن نسوّيه؟`;
   return (
@@ -305,9 +305,9 @@ function CustomerPage({ data, id, me, onBack }: { data: CollData | null; id: str
 
       <div className="detailbar fixed inset-x-0 bottom-0 z-20 flex gap-2 bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 [&>*]:flex-1">
         {c.phone ? <Button asChild variant="primary" size="lg"><a href={'tel:+' + c.phone}>اتصال</a></Button>
-          : <Button variant="primary" blocked size="lg" onClick={() => toast('لا رقم هاتف لهذا العميل في زوهو.', 'warn')}>اتصال</Button>}
+          : <Button variant="primary" blocked size="lg" onClick={() => toast('لا رقم هاتف لهذا الزبون في زوهو.', 'warn')}>اتصال</Button>}
         {c.phone ? <Button asChild size="lg"><a href={`https://wa.me/${c.phone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener">واتساب</a></Button>
-          : <Button blocked size="lg" onClick={() => toast('لا رقم هاتف لهذا العميل في زوهو.', 'warn')}>واتساب</Button>}
+          : <Button blocked size="lg" onClick={() => toast('لا رقم هاتف لهذا الزبون في زوهو.', 'warn')}>واتساب</Button>}
       </div>
     </>
   );
@@ -338,7 +338,7 @@ function CustomerCheques({ me, id }: { me: Me; id: string }) {
           </ul>
           {mine.length > shown.length ? <Button className="mt-2 w-full" onClick={() => setAll(true)}>عرض {mine.length - shown.length} أخرى</Button> : null}
         </>
-      ) : <Note plain>لا شيكات مسجّلة لهذا العميل.</Note>}
+      ) : <Note plain>لا شيكات مسجّلة لهذا الزبون.</Note>}
     </section>
   );
 }
