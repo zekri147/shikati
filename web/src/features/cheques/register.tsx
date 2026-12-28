@@ -111,7 +111,7 @@ export function RegisterPage({ party, method, onDone, onClose }: {
     if (d) setDestination((cur) => (cur === 'Autre Fournisseur' ? cur : d));
   });
 
-  const title = method === 'duty' ? 'شيك ضرائب أو كناس' : `${method === 'cheque' ? 'شيك' : 'تحويل'} ${party === 'customer' ? 'من عميل' : 'لمورد'}`;
+  const title = method === 'duty' ? 'شيك ضرائب أو كناس' : `${method === 'cheque' ? 'شيك' : 'تحويل'} ${party === 'customer' ? 'من زبون' : 'لمورد'}`;
   const shell = { onClose, title };
   if (loadError) return <RegisterShell {...shell}><ErrorBox>{loadError}</ErrorBox></RegisterShell>;
   if (!opts) return <RegisterShell {...shell}><SkeletonList className="mt-0" rows={4} /></RegisterShell>;
@@ -134,7 +134,7 @@ export function RegisterPage({ party, method, onDone, onClose }: {
   const endorsed = destination === 'Autre Fournisseur';
   const locLabels = Object.fromEntries(opts.locations.map((l) => [l.key, l.label]));
   const missing: string[] = [];
-  if (!customer) missing.push('العميل');
+  if (!customer) missing.push('الزبون');
   if (endorsed && !vendor) missing.push('المورد');
   if (!parseAmount(amount)) missing.push('المبلغ');
   if (number.replace(/\D/g, '').length !== 7) missing.push('رقم الشيك');
@@ -179,7 +179,7 @@ export function RegisterPage({ party, method, onDone, onClose }: {
         <BigInput label="رقم الشيك" inputMode="numeric" maxLength={7} placeholder="0000000" value={number} onChange={(e) => setNumber(e.target.value)} className="text-xl tracking-[0.12em]" />
       </div>
 
-      <div><span className="block text-sm text-muted">العميل</span><PartyPicker kind="customer" value={customer} onChange={setCustomer} suggest={suggest} underline /></div>
+      <div><span className="block text-sm text-muted">الزبون</span><PartyPicker kind="customer" value={customer} onChange={setCustomer} suggest={suggest} underline /></div>
 
       <DateField label="متى استلمته؟" value={date} max={today} onChange={setDate} hint="لا يُقبل إيداع الشيك قبل هذا التاريخ." />
 
@@ -244,7 +244,7 @@ function RegisterConfirm({ requestId, form, preview, onClose }: { requestId: Rea
       {form.image ? <img src={form.image} alt="صورة الشيك" className="mt-1 block max-h-[260px] w-full bg-surface-alt object-contain" />
         : <div className="flex items-center justify-center bg-surface-alt p-4 text-sm text-soft">دون صورة</div>}
       <dl className="m-0 mt-2 flex flex-col">
-        <KV label="العميل">{form.customer.name}</KV>
+        <KV label="الزبون">{form.customer.name}</KV>
         <KV label="المبلغ"><Amount value={form.amount} /></KV>
         <KV label="رقم الشيك"><Num>{form.cheque_number}</Num></KV>
         <KV label="الوجهة">{DEST_LABELS[form.destination]}</KV>
@@ -252,9 +252,9 @@ function RegisterConfirm({ requestId, form, preview, onClose }: { requestId: Rea
         <KV label="الموقع">{form.locationLabel}</KV>
         <KV label="تاريخ الاستلام"><Num>{fmtDate(form.date)}</Num></KV>
       </dl>
-      <h3 className="mb-1 mt-3 text-base">{endorsed ? 'التوزيع على فواتير العميل' : 'التوزيع على الفواتير'}</h3>
-      <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا العميل." />
-      {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> رصيداً مسبقاً للعميل.</Note> : null}
+      <h3 className="mb-1 mt-3 text-base">{endorsed ? 'التوزيع على فواتير الزبون' : 'التوزيع على الفواتير'}</h3>
+      <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
+      {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> رصيداً مسبقاً للزبون.</Note> : null}
       {endorsed && preview.vendor ? (
         <>
           <h3 className="mb-1 mt-3 text-base">التوزيع على فواتير المورد</h3>

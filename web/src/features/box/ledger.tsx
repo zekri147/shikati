@@ -24,7 +24,7 @@ const clock = (at: string) => fmtDateTime(at).split(' ')[1] || '';
 const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
 const boxName = (t: string) => t.replace(/^صندوق (?!الورشة)/, '');
 
-const TYPE_OF = { receipt: ['قبض من عميل'], expense: ['مصروف', 'سحب شريك'], handover: ['تحويل من', 'تحويل إلى'] };
+const TYPE_OF = { receipt: ['قبض من زبون'], expense: ['مصروف', 'سحب شريك'], handover: ['تحويل من', 'تحويل إلى'] };
 const whenOf = (op: Op) => (op.kind === 'receipt' ? op.x.started_at : op.x.at);
 const dateOf = (op: Op) => op.x.date || dayOf(whenOf(op));
 const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
@@ -39,7 +39,7 @@ function opText(op: Op, admin: boolean): { title: string; sub: string; in: boole
 }
 function moveText(m: Move, admin: boolean): string {
   if (!m.what) return m.type;
-  if (m.type === 'قبض من عميل') return `${admin ? 'قبض' : 'قبضت'} من ${m.what}`;
+  if (m.type === 'قبض من زبون') return `${admin ? 'قبض' : 'قبضت'} من ${m.what}`;
   if (m.type === 'مصروف') return `${admin ? 'مصروف' : 'صرفت'}: ${m.what}`;
   if (m.type === 'تحويل من') return `${admin ? 'استلام' : 'استلمت'} من ${boxName(m.what)}`;
   if (m.type === 'تحويل إلى') return `${admin ? 'تسليم' : 'سلّمت'} إلى ${boxName(m.what)}`;

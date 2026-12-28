@@ -15,7 +15,7 @@ import { useFixedBottom } from '@/lib/layout';
 import { daysText, fmtDate, fmtDateTime, todayIso } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { haptic, sharedStyle } from '@/lib/motion';
-import { DEST_LABELS, StatusBadge } from './ui';
+import { DEST_LABELS, StatusBadge, statusText } from './ui';
 import { ChequeImage } from './media';
 import { AllocList, Block, KV, PartyPicker, type Party } from './pickers';
 import { EditPanel } from './edit';
@@ -171,7 +171,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
             {d.deposit_date && !tr ? <KV label="تاريخ الإيداع"><Num>{fmtDate(d.deposit_date)}</Num></KV> : null}
             {tr ? null : <KV label="الوجهة">{d.destination ? DEST_LABELS[d.destination] || d.destination : 'غير محددة'}</KV>}
             <KV label="الموقع">{d.location}</KV>
-            <KV label="مندوب العميل">{d.rep || 'غير محدد في زوهو'}</KV>
+            <KV label="مندوب الزبون">{d.rep || 'غير محدد في زوهو'}</KV>
             <KV label="سجّله">{d.created_by}</KV>
           </dl>
         </Block>
@@ -185,7 +185,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
               {d.unused_amount ? <KV label="مبلغ غير موزّع"><Amount value={d.unused_amount} /></KV> : null}
               {d.refunds ? <KV label="استردادات"><Num>{String(d.refunds)}</Num></KV> : null}
               {d.description ? <KV label="الوصف">{d.description}</KV> : null}
-              {d.fiscal !== undefined ? <KV label="الملف الجبائي للعميل">{d.fiscal || ''}</KV> : null}
+              {d.fiscal !== undefined ? <KV label="الملف الجبائي للزبون">{d.fiscal || ''}</KV> : null}
             </dl>
           </Block>
         ) : null}
@@ -281,7 +281,7 @@ export function ChequeFace({ c, dateWord }: { dateWord?: string; c: { customer: 
   const where = [c.transfer ? 'تحويل بنكي' : c.destination ? DEST_LABELS[c.destination] || c.destination : 'الوجهة غير محددة', c.location].filter(Boolean).join(' · ');
   return (
     <div className="cut mt-5 flex min-h-[176px] animate-rise flex-col bg-brand px-5 pb-3 pt-4 text-white">
-      <div className="text-sm">{where}{c.status ? <> · <span className="font-semibold">{c.status}</span></> : null}</div>
+      <div className="text-sm">{where}{c.status ? <> · <span className="font-semibold">{statusText(c.status)}</span></> : null}</div>
       <h1 className="m-0 mt-2 text-base font-semibold leading-snug [overflow-wrap:anywhere]" style={sharedStyle(true, 'cust')}>{c.customer}</h1>
       <BigAmount value={c.amount} className="text-right text-4xl max-[360px]:text-3xl" unitClassName="opacity-100" style={sharedStyle(true, 'amt')} />
       <div className="mt-auto flex justify-between gap-3 border-t border-dashed border-line-on-dark pt-2 text-sm">
@@ -443,7 +443,7 @@ function UndoDialog({ d, onClose }: { d: Detail; onClose: (after: 'gone' | 'relo
   return (
     <Modal open={open} onClose={() => finish(failed ? 'reload' : null)} busy={busy} title={u.title}>
       <dl className="m-0 mt-2 flex flex-col">
-        <KV label="العميل">{d.customer}</KV>
+        <KV label="الزبون">{d.customer}</KV>
         <KV label="المبلغ"><Amount value={d.amount} /></KV>
         <KV label="رقم الشيك">{d.cheque_number ? <Num>{d.cheque_number}</Num> : ''}</KV>
       </dl>

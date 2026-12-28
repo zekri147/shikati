@@ -450,7 +450,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
             <CardList>{g.items.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, showStatus: true, noAge: true }} />)}</CardList>
           </section>
         ))}
-        {!found.length ? <div className="mt-3"><Empty>{q || loc ? 'لا تحويل يطابق البحث أو الموقع.' : 'لا تحويلات بنكية من العملاء بعد.'}</Empty></div> : null}
+        {!found.length ? <div className="mt-3"><Empty>{q || loc ? 'لا تحويل يطابق البحث أو الموقع.' : 'لا تحويلات بنكية من الزبائن بعد.'}</Empty></div> : null}
         {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض المزيد ({more})</Button> : null}
       </>
     );
@@ -533,7 +533,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
           ) : null}
           {/* شريط الأدوات الموحّد: الموقع، والعهدة للمدير، ثم العدسة */}
           {tools && route.view !== 'by' && route.view !== 'nodest' ? (
-            <ListTools key={route.view} className={onDeposit ? 'mt-4' : 'mt-2'} placeholder="بحث باسم العميل أو رقم الشيك أو الفاتورة"
+            <ListTools key={route.view} className={onDeposit ? 'mt-4' : 'mt-2'} placeholder="بحث باسم الزبون أو رقم الشيك أو الفاتورة"
               onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
               {segLoc}
               {isAdmin && route.view === 'deposit' ? (

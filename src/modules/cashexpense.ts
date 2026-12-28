@@ -49,7 +49,7 @@ const KINDS: Kind[] = [
   { id: 'devices', title: 'تصليح هاتف أو حاسوب', account: '7418406000014365012' },
   { id: 'travel', title: 'سفر ومهمات', account: '7418406000000811905' },
   { id: 'parking', title: 'موقف سيارات', account: '7418406000000996119' },
-  { id: 'gifts', title: 'هدايا العملاء', account: '7418406000000260870' },
+  { id: 'gifts', title: 'هدايا الزبائن', account: '7418406000000260870' },
   { id: 'service', title: 'خدمة ما بعد البيع', account: '7418406000009849062' },
   { id: 'packaging', title: 'تغليف وتصميم', account: '7418406000000260854' },
   { id: 'tools', title: 'أدوات صغيرة', account: '7418406000013566296', hint: 'حتى 30,000 دج للقطعة' },

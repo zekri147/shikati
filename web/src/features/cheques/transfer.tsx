@@ -59,7 +59,7 @@ export function TransferForm({ shell, opts, party, who, setWho, location, setLoc
   // الترتيب نفسه في تسجيل الشيك: الصورة، ثم العميل، ثم المبلغ والتاريخ، ثم البنك والموقع (بطلب ZEKRI يوم 24/11/2026)
   const missing: string[] = [];
   if (!image) missing.push('صورة الإشعار');
-  if (!who) missing.push(toVendor ? 'المورد' : 'العميل');
+  if (!who) missing.push(toVendor ? 'المورد' : 'الزبون');
   if (!parseAmount(amount)) missing.push('المبلغ');
   if (!date) missing.push('التاريخ');
   if (!bank) missing.push('البنك');
@@ -132,7 +132,7 @@ export function TransferForm({ shell, opts, party, who, setWho, location, setLoc
         <BigInput label="المرجع (اختياري)" maxLength={50} placeholder="من الإشعار" value={reference} onChange={(e) => setReference(e.target.value)} className="text-lg" />
       </div>
 
-      <div><span className="block text-sm text-muted">{toVendor ? 'المورد' : 'العميل'}</span><PartyPicker key={party} kind={party} value={who} onChange={setWho} underline /></div>
+      <div><span className="block text-sm text-muted">{toVendor ? 'المورد' : 'الزبون'}</span><PartyPicker key={party} kind={party} value={who} onChange={setWho} underline /></div>
 
       <DateField label="تاريخ التحويل" value={date} max={today} onChange={setDate} hint={toVendor ? 'يوم خروج المبلغ من البنك، وهو تاريخ الدفعة في زوهو.' : 'يوم وصول المبلغ إلى البنك، وهو تاريخ الدفعة في زوهو.'} />
 
@@ -196,10 +196,10 @@ function TransferConfirm({ requestId, form, preview, onClose }: { requestId: Rea
   }
 
   return (
-    <Modal open={open} onClose={() => finish(null)} busy={busy} title={toVendor ? 'تأكيد تحويل لمورد' : 'تأكيد تحويل من عميل'}>
+    <Modal open={open} onClose={() => finish(null)} busy={busy} title={toVendor ? 'تأكيد تحويل لمورد' : 'تأكيد تحويل من زبون'}>
       {form.image ? <img src={form.image} alt="صورة إشعار التحويل" className="mt-1 block max-h-[200px] w-full bg-surface-alt object-contain" /> : null}
       <dl className="m-0 mt-2 flex flex-col">
-        <KV label={toVendor ? 'المورد' : 'العميل'}>{form.who.name}</KV>
+        <KV label={toVendor ? 'المورد' : 'الزبون'}>{form.who.name}</KV>
         <KV label="المبلغ"><Amount value={form.amount} /></KV>
         <KV label={toVendor ? 'من بنك' : 'إلى بنك'}>{form.bankLabel}</KV>
         <KV label="تاريخ التحويل"><Num>{fmtDate(form.date)}</Num></KV>
@@ -207,8 +207,8 @@ function TransferConfirm({ requestId, form, preview, onClose }: { requestId: Rea
         <KV label="الموقع">{form.locationLabel}</KV>
       </dl>
       <h3 className="mb-1 mt-3 text-base">{toVendor ? 'التوزيع على فواتير المورد' : 'التوزيع على الفواتير'}</h3>
-      <AllocList lines={preview.lines} emptyText={toVendor ? 'لا فواتير غير مدفوعة لهذا المورد.' : 'لا فواتير غير مدفوعة لهذا العميل.'} />
-      {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> رصيداً مسبقاً {toVendor ? 'عند المورد' : 'للعميل'}.</Note> : null}
+      <AllocList lines={preview.lines} emptyText={toVendor ? 'لا فواتير غير مدفوعة لهذا المورد.' : 'لا فواتير غير مدفوعة لهذا الزبون.'} />
+      {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> رصيداً مسبقاً {toVendor ? 'عند المورد' : 'للزبون'}.</Note> : null}
       {toVendor ? <BankBalance balance={preview.balance ?? null} amount={form.amount} bankLabel={form.bankLabel} after="بعد هذا التحويل" before="في كشف البنك" /> : null}
       <p className="text-sm text-muted">{toVendor ? <>ستُنشأ في زوهو دفعة مورد بتحويل بنكي من حساب {form.bankLabel}. تأكد أن البيانات تطابق الإشعار.</> : <>سيُسجَّل في زوهو باسمك تحويلاً، {form.direct ? <>في حساب {form.bankLabel} مباشرة دون إيداع،</> : <>ثم يُودَع فوراً في {form.bankLabel}</>} بحالة «مودع في البنك». لا يحتاج عهدة. يحصّله المدير بعد أن يراه في كشف البنك.</>}</p>
       {failed ? <FormError>{failed}</FormError> : null}
@@ -283,7 +283,7 @@ export function DeleteTransferDialog({ t, vendor, onClose }: {
   return (
     <Modal open={open} onClose={() => finish(done)} busy={busy} title="حذف التحويل">
       <dl className="m-0 mt-2 flex flex-col">
-        <KV label={vendor ? 'المورد' : 'العميل'}>{t.customer}</KV>
+        <KV label={vendor ? 'المورد' : 'الزبون'}>{t.customer}</KV>
         <KV label="المبلغ"><Amount value={t.amount} /></KV>
         <KV label="البنك">{t.bank}</KV>
         <KV label="تاريخ التحويل"><Num>{fmtDate(t.date)}</Num></KV>

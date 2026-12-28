@@ -194,7 +194,7 @@ async function plan(env: Env, user: User, b: EditBody) {
       customer_id: str(p.customer_id), filter_by: 'PaymentMode.Check', per_page: 200,
     });
     if ((dup.customerpayments || []).some((x) => x.payment_id !== pid && str(x.cf_n_cheque) === chq)) {
-      throw new HttpError(409, 'شيك بهذا الرقم مسجّل من قبل لهذا العميل في زوهو.');
+      throw new HttpError(409, 'شيك بهذا الرقم مسجّل من قبل لهذا الزبون في زوهو.');
     }
   }
 

@@ -179,7 +179,7 @@ async function decideTransfer(env: Env, r: Row, view: ChequesView): Promise<Deci
     return { act: 'set', state: 'suggest', c, message: `يطابق تحويل ${c.customer} بالمبلغ. حصّله من «بانتظار التحصيل» بعد التأكد.` };
   }
   if (cands.length > 1) return { act: 'set', state: 'review', reason: 'ambiguous', message: `${cands.length} تحويلات تنتظر التحصيل بالمبلغ نفسه. حصّل الصحيح منها بنفسك.` };
-  return { act: 'set', state: 'review', reason: 'nomatch', message: 'لا تحويل في AGB ينتظر التحصيل بهذا المبلغ. سجّله من «تحويل بنكي»، أو أغلقه إن لم يكن من عميل. يُعاد الفحص كل ساعة.' };
+  return { act: 'set', state: 'review', reason: 'nomatch', message: 'لا تحويل في AGB ينتظر التحصيل بهذا المبلغ. سجّله من «تحويل بنكي»، أو أغلقه إن لم يكن من زبون. يُعاد الفحص كل ساعة.' };
 }
 
 export async function processBankNotices(env: Env): Promise<ProcessResult> {

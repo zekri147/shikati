@@ -38,8 +38,8 @@ export async function searchReceiptCustomers(env: Env, q: string): Promise<Respo
 async function readCustomer(env: Env, id: string): Promise<{ name: string; debt: number }> {
   const r = await zohoGet<{ contact?: { contact_name?: string; contact_type?: string; currency_code?: string; outstanding_receivable_amount?: number } }>(env, `/contacts/${id}`);
   const c = r.contact;
-  if (!c || c.contact_type !== 'customer') throw new HttpError(400, 'اختر العميل من نتائج البحث.');
-  if (str(c.currency_code) !== CURRENCY) throw new HttpError(409, `حساب هذا العميل بعملة ${str(c.currency_code) || 'غير معروفة'}، فلا يُسجَّل قبضه من التطبيق. أخبر المدير.`);
+  if (!c || c.contact_type !== 'customer') throw new HttpError(400, 'اختر الزبون من نتائج البحث.');
+  if (str(c.currency_code) !== CURRENCY) throw new HttpError(409, `حساب هذا الزبون بعملة ${str(c.currency_code) || 'غير معروفة'}، فلا يُسجَّل قبضه من التطبيق. أخبر المدير.`);
   return { name: str(c.contact_name).slice(0, 200), debt: round2(Number(c.outstanding_receivable_amount) || 0) };
 }
 
@@ -60,7 +60,7 @@ async function sameToday(env: Env, customerId: string, amount: number, date: str
 export async function handleReceiptPreview(req: Request, env: Env, user: User): Promise<Response> {
   const b = await readJson<{ customer_id?: string; amount?: number }>(req);
   const customerId = str(b.customer_id);
-  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر العميل.');
+  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر الزبون.');
   const amount = readAmount(b.amount);
   const box = await boxOf(env, user);
   const [customer, alloc, repeated] = await Promise.all([
@@ -84,7 +84,7 @@ export async function handleReceipt(req: Request, env: Env, user: User): Promise
   const customerId = str(b.customer_id);
   const loc = LOCATIONS[str(b.location)];
   if (!REQUEST_RE.test(requestId)) throw new HttpError(400, 'طلب غير صالح. أعد فتح الشاشة.');
-  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر العميل.');
+  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر الزبون.');
   const amount = readAmount(b.amount);
   if (!loc) throw new HttpError(400, 'اختر الموقع.');
   const box = await boxOf(env, user);
@@ -139,12 +139,12 @@ export async function handleReceipt(req: Request, env: Env, user: User): Promise
       e instanceof HttpError ? e.publicMessage + ' لم يُسجَّل شيء.' : 'تعذّر الاتصال بزوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.');
   }
   // المبلغ نفسه مرتين في اليوم ممكن، لكنه بتأكيد صريح في البطاقة
-  if (repeated && b.again !== true) return fail(409, 'سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا العميل. إن كان قبضاً آخر فأعد فتح البطاقة وأكّده.');
+  if (repeated && b.again !== true) return fail(409, 'سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا الزبون. إن كان قبضاً آخر فأعد فتح البطاقة وأكّده.');
 
   // 4. الدفعة في الصندوق. بعد هذا الطلب لا إعادة تلقائية أبداً
   const NO_RETRY = user.role === 'admin'
-    ? 'لم يصل رد واضح من زوهو بعد إرسال القبض. لا تعد المحاولة: تحقق من دفعات العميل في زوهو، ثم احسمه من «الإدارة»، ثم «التحقق».'
-    : 'لم يصل رد واضح، فلا نعرف هل سُجّل القبض. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.';
+    ? 'لم يصل رد واضح من زوهو بعد إرسال القبض. لا تعد المحاولة: تحقق من دفعات الزبون في زوهو، ثم احسمه من «الإدارة»، ثم «التحقق».'
+    : 'لم يصل رد واضح، فلا نعرف هل سُجّل القبض. لا تعد المحاولة: أخبر المدير باسم الزبون والمبلغ.';
   const unknown = async (): Promise<never> => {
     await finish('unknown', NO_RETRY);
     throw new HttpError(504, NO_RETRY);
@@ -200,7 +200,7 @@ export async function receiptRows(env: Env, user: User, box?: string) {
   const [{ results }, boxes, who] = await Promise.all([(by ? stmt.bind(box || user.id) : stmt).all<Row>(), listBoxes(env), holders(env)]);
   const titles = new Map(boxes.data.map((b) => [b.id, titleOf(b, who)]));
   return results.map((r) => ({
-    id: r.request_id, payment_id: r.payment_id, state: r.state, customer: r.customer || 'عميل', amount: r.amount, date: r.date, started_at: r.started_at,
+    id: r.request_id, payment_id: r.payment_id, state: r.state, customer: r.customer || 'زبون', amount: r.amount, date: r.date, started_at: r.started_at,
     by: r.display_name, box: titles.get(r.box) || 'صندوق', blocker: undoBlocker(user, r),
   }));
 }
@@ -239,7 +239,7 @@ export async function handleReceiptUndo(req: Request, env: Env, user: User): Pro
   if (str(p.payment_mode) !== MODE || str(p.account_id) !== row.box || !same(Number(p.amount) || 0, row.amount)) {
     return deny(409, 'تغيّر هذا القبض في زوهو بعد تسجيله، فلا يُحذف من التطبيق. أخبر المدير.');
   }
-  if ((p.payment_refunds || []).length) return deny(409, 'أُرجع من هذا القبض مبلغ للعميل في زوهو، فلا يُحذف من التطبيق.');
+  if ((p.payment_refunds || []).length) return deny(409, 'أُرجع من هذا القبض مبلغ للزبون في زوهو، فلا يُحذف من التطبيق.');
   if ((p.imported_transactions || []).length) return deny(409, 'هذا القبض مطابَق مع كشف في زوهو، فلا يُحذف من التطبيق.');
 
   // 2. الرصيد الآن، لا المخزّن: ما صُرف من الصندوق لا يُحذف قبضه
@@ -251,8 +251,8 @@ export async function handleReceiptUndo(req: Request, env: Env, user: User): Pro
 
   // 3. الحذف. لا إعادة تلقائية بعد الطلب
   const NO_RETRY = user.role === 'admin'
-    ? 'لم يصل رد واضح من زوهو بعد طلب الحذف. لا تعد المحاولة: تحقق من دفعات العميل في زوهو بعد دقيقة.'
-    : 'لم يصل رد واضح، فلا نعرف هل حُذف القبض. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.';
+    ? 'لم يصل رد واضح من زوهو بعد طلب الحذف. لا تعد المحاولة: تحقق من دفعات الزبون في زوهو بعد دقيقة.'
+    : 'لم يصل رد واضح، فلا نعرف هل حُذف القبض. لا تعد المحاولة: أخبر المدير باسم الزبون والمبلغ.';
   const cut = async (): Promise<never> => {
     await dropBox(env, row.box);
     await audit(env, user, 'undo.cash_receipt', 'error', pid, NO_RETRY);
@@ -268,5 +268,5 @@ export async function handleReceiptUndo(req: Request, env: Env, user: User): Pro
   if (del.data.code !== 0) return deny(502, `زوهو رفض حذف القبض: ${str(del.data.message || del.data.code).slice(0, 200)}`);
   await markDeleted(`حذفه ${user.display_name}`);
   await audit(env, user, 'undo.cash_receipt', 'ok', pid, `${row.customer || ''}: ${row.amount}`);
-  return json({ ok: true, message: 'حُذف القبض من زوهو، فعاد المبلغ ديناً على العميل.' });
+  return json({ ok: true, message: 'حُذف القبض من زوهو، فعاد المبلغ ديناً على الزبون.' });
 }

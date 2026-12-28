@@ -250,7 +250,7 @@ async function notifyRejected(env: Env, users: UserRow[], send: boolean): Promis
     for (const id of to) if (!users.some((u) => u.id === id && can(u, c.transfer ? 'transfers' : 'cheques'))) to.delete(id);
     await notifyUsers(env, to, {
       title: 'شيك مرفوض',
-      body: `رُفض شيك ${c.customer}${c.cheque_number ? ' رقم ' + c.cheque_number : ''} بمبلغ ${money(c.amount)}. تابعه مع العميل.`,
+      body: `رُفض شيك ${c.customer}${c.cheque_number ? ' رقم ' + c.cheque_number : ''} بمبلغ ${money(c.amount)}. تابعه مع الزبون.`,
       url: chequeUrl(c.id), tag: 'rejected-' + c.id,
     });
   }

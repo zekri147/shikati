@@ -74,7 +74,7 @@ interface TransferBody {
 
 const LOCK_MESSAGES: Record<string, string> = {
   pending: 'تسجيل هذا التحويل قيد التنفيذ الآن. انتظر قليلاً ثم افتح «تحويلات سجّلتها».',
-  done: 'تحويل بهذا المرجع إلى هذا البنك مسجّل من قبل لنفس العميل.',
+  done: 'تحويل بهذا المرجع إلى هذا البنك مسجّل من قبل لنفس الزبون.',
   unknown: 'محاولة سابقة لتسجيل هذا التحويل لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.',
 };
 
@@ -122,7 +122,7 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
   const reference = normRef(b.reference).slice(0, 50) || null;
   const loc = LOCATIONS[str(b.location)];
   if (!REQUEST_RE.test(requestId)) throw new HttpError(400, 'طلب غير صالح. أعد فتح الشاشة.');
-  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر العميل.');
+  if (!ID_RE.test(customerId)) throw new HttpError(400, 'اختر الزبون.');
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
   if (!bank) throw new HttpError(400, 'اختر البنك الذي استلم التحويل.');
   if (!loc) throw new HttpError(400, 'اختر الموقع.');
@@ -172,11 +172,11 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
     });
     const near = (dup.customerpayments || []).filter((p) => [bank.account, ACCOUNT_CHEQUES_IN_HAND].includes(str(p.account_id)));
     if (reference && near.some((p) => normRef(p.reference_number) === reference)) {
-      return fail(409, `تحويل بالمرجع ${reference} مسجّل من قبل لهذا العميل في زوهو.`);
+      return fail(409, `تحويل بالمرجع ${reference} مسجّل من قبل لهذا الزبون في زوهو.`);
     }
     // دون مرجع: التحويل بالمبلغ والتاريخ نفسيهما يُعدّ مكرراً. المرجع يميّز تحويلين متشابهين
     if (!reference && near.some((p) => str(p.date) === date && Math.abs((Number(p.amount) || 0) - amount) < 0.005)) {
-      return fail(409, 'تحويل بهذا المبلغ وهذا التاريخ مسجّل من قبل لهذا العميل. إن كان تحويلاً آخر فاكتب رقم مرجعه.');
+      return fail(409, 'تحويل بهذا المبلغ وهذا التاريخ مسجّل من قبل لهذا الزبون. إن كان تحويلاً آخر فاكتب رقم مرجعه.');
     }
     lines = (await allocate(env, customerId, amount)).lines;
   } catch (e) {
@@ -210,8 +210,8 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
   // المندوب لا يفتح زوهو، فرسالته تقول ماذا يفعل دون ذكره (نص index.ts العام يذكر رقم الشيك)
   const admin = user.role === 'admin';
   const NO_RETRY = admin
-    ? 'لم يصل رد واضح من زوهو بعد إرسال التحويل. لا تعد المحاولة: تحقق من دفعات العميل في زوهو بعد دقيقة.'
-    : 'لم يصل رد واضح، فلا نعرف هل سُجّل التحويل. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.';
+    ? 'لم يصل رد واضح من زوهو بعد إرسال التحويل. لا تعد المحاولة: تحقق من دفعات الزبون في زوهو بعد دقيقة.'
+    : 'لم يصل رد واضح، فلا نعرف هل سُجّل التحويل. لا تعد المحاولة: أخبر المدير باسم الزبون والمبلغ.';
   const unknown = async (message: string, pid: string | null): Promise<never> => {
     await finish('unknown', message, pid);
     throw new HttpError(504, message);
@@ -239,14 +239,14 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
     const depositDate = posted > date ? posted : date;
     const DEP_UNKNOWN = admin
       ? 'أُنشئ التحويل في الحوزة، ولم يصل رد واضح عند إيداعه في البنك. لا تعد المحاولة: تحقق في زوهو هل له إيداع، ثم احسمه من «الإدارة»، ثم «التحقق».'
-      : 'لم يصل رد واضح عند إيداع التحويل في البنك. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.';
+      : 'لم يصل رد واضح عند إيداع التحويل في البنك. لا تعد المحاولة: أخبر المدير باسم الزبون والمبلغ.';
     // رفض صريح قبل أن يتم الإيداع: نحذف الدفعة التي أنشأناها للتو، فلا يبقى شيء في زوهو
     const rollback = async (why: string): Promise<never> => {
       const del = await deletePayment(env, pid);
       if (del === 'ok') return fail(502, `${why} فحُذفت الدفعة، ولم يُسجَّل شيء.`);
       return unknown(admin
         ? `${why} وتعذّر حذف الدفعة التي أُنشئت في الحوزة (${made?.payment_number || pid}). احذفها في زوهو، ثم احسم التحويل من «الإدارة»، ثم «التحقق».`
-        : `${why} وبقيت دفعة في زوهو. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.`, pid);
+        : `${why} وبقيت دفعة في زوهو. لا تعد المحاولة: أخبر المدير باسم الزبون والمبلغ.`, pid);
     };
     const deposit: Record<string, unknown> = {
       transaction_type: 'deposit',
@@ -378,7 +378,7 @@ export async function listTransfers(env: Env, user: User): Promise<Response> {
 export async function transferDeleteForDetail(env: Env, user: User, pid: string, status: string, hasDeposit: boolean): Promise<{ allowed: boolean; blocker: string | null; effect: string } | null> {
   const row = await env.DB.prepare("SELECT user_id FROM transfers WHERE payment_id = ? AND state = 'done'").bind(pid).first<{ user_id: number | null }>();
   if (!row || (user.role !== 'admin' && row.user_id !== user.id)) return null;
-  const effect = `${hasDeposit ? 'يُحذف إيداع التحويل ثم دفعته' : 'تُحذف دفعة التحويل'} من زوهو، فتعود فواتير العميل غير مدفوعة.`;
+  const effect = `${hasDeposit ? 'يُحذف إيداع التحويل ثم دفعته' : 'تُحذف دفعة التحويل'} من زوهو، فتعود فواتير الزبون غير مدفوعة.`;
   let blocker: string | null = null;
   if (status === STATUS.COLLECTED) {
     blocker = user.role === 'admin' ? 'التحويل محصّل. تراجع عن تحصيله أولاً، ثم احذفه.' : 'التحويل محصّل، فلا يُحذف. أخبر المدير.';
@@ -398,8 +398,8 @@ export async function handleTransferUndo(req: Request, env: Env, user: User): Pr
   if (!ID_RE.test(pid)) throw new HttpError(400, 'معرّف الدفعة غير صالح.');
   const target = `${pid} / transfer`;
   const UNDO_NO_RETRY = user.role === 'admin'
-    ? 'لم يصل رد واضح من زوهو بعد طلب الحذف. لا تعد المحاولة: تحقق من دفعات العميل في زوهو بعد دقيقة.'
-    : 'لم يصل رد واضح، فلا نعرف هل حُذف التحويل. لا تعد المحاولة: أخبر المدير باسم العميل والمبلغ.';
+    ? 'لم يصل رد واضح من زوهو بعد طلب الحذف. لا تعد المحاولة: تحقق من دفعات الزبون في زوهو بعد دقيقة.'
+    : 'لم يصل رد واضح، فلا نعرف هل حُذف التحويل. لا تعد المحاولة: أخبر المدير باسم الزبون والمبلغ.';
   const deny = async (status: number, message: string): Promise<never> => {
     await audit(env, user, 'undo.transfer', 'denied', target, message);
     throw new HttpError(status, message);

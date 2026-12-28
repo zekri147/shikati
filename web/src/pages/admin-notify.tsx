@@ -23,7 +23,7 @@ type LogRow = { id: number; at: string; body: string; devices: number; to_id: nu
 const TYPES: { key: keyof Settings; title: string; desc: string }[] = [
   { key: 'handover', title: 'تسليم أو مصروف ينتظر جواباً', desc: 'فوراً لمن سُلّم إليه شيك أو نقد، وللمدير في مصروف فوق الحد، ثم الجواب لمن سجّله.' },
   { key: 'handover_remind', title: 'تذكير بما لم يُجب عنه', desc: 'كل صباح لمن سُلّمت إليه شيكات أو نقد ولم يؤكد الاستلام، وللمدير في مصروف ينتظر موافقته.' },
-  { key: 'rejected', title: 'شيك مرفوض', desc: 'للمدير، ولمندوب العميل، ولمن سجّله، ولمن كان في عهدته.' },
+  { key: 'rejected', title: 'شيك مرفوض', desc: 'للمدير، ولمندوب الزبون، ولمن سجّله، ولمن كان في عهدته.' },
   { key: 'late', title: 'شيكات تأخر إيداعها', desc: 'كل صباح لمن هي في عهدته.' },
   { key: 'admin_daily', title: 'ملخص تنبيهات اليوم', desc: 'كل صباح للمدير.' },
 ];

@@ -29,7 +29,7 @@ const ACTS: Act[] = [
   { id: 'duty', href: '#cheques/out/duty', label: 'ضرائب أو كناس', sub: 'بشيك', Icon: Landmark },
 ];
 const PAGE = 60;
-const KINDS: [string, string, string][] = [['', 'كل الصادرة', 'كل الأنواع'], ['company', 'شيكات الشركة', 'من الشركة'], ['endorsed', 'شيكات عملاء مظهّرة', 'مظهّرة'], ['transfer', 'تحويلات بنكية', 'تحويلات'], ['duty', 'شيكات ضرائب وكناس', 'ضرائب وكناس']];
+const KINDS: [string, string, string][] = [['', 'كل الصادرة', 'كل الأنواع'], ['company', 'شيكات الشركة', 'من الشركة'], ['endorsed', 'شيكات زبائن مظهّرة', 'مظهّرة'], ['transfer', 'تحويلات بنكية', 'تحويلات'], ['duty', 'شيكات ضرائب وكناس', 'ضرائب وكناس']];
 
 // الشيك الصادر في بطاقة الشيك نفسها: المورد مكان العميل، والبنك أو العميل صاحب الشيك في السطر الثاني
 function asCard(o: OutCheque): Cheque {
@@ -121,7 +121,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
                   <ChequeCard key={o.id} c={asCard(o)} o={{
                     link: o.kind !== 'endorsed' || (!!o.cheque_id && can(me, 'cheques')), href: o.kind === 'endorsed' ? undefined : outHash(o.id), onOpen: o.duty ? () => setDuty(o) : undefined, showStatus: !kind || (!!o.duty && o.duty.state !== 'done'), noAge: true,
                     what: o.kind === 'transfer' ? <>تحويل من {o.bank || 'البنك'}</> : undefined,
-                    meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من عميل') : o.kind === 'company' ? o.bank || null : o.duty ? [o.bank, o.duty.note].filter(Boolean).join('، ') : null,
+                    meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من زبون') : o.kind === 'company' ? o.bank || null : o.duty ? [o.bank, o.duty.note].filter(Boolean).join('، ') : null,
                   }} />
                 ))}
               </CardList>
