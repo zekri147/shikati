@@ -1,4 +1,4 @@
-// قسم «العملاء» (كان «التحصيل» حتى 26/12/2026): أرصدة العملاء المدينين لكل مندوب (7/11/2026، بطلب ZEKRI).
+// قسم «ديون الزبائن»، شاشته قائمتها مباشرة (28/12/2026، وقبلها «العملاء» ثم «الديون»، وكان «التحصيل» حتى 26/12/2026): أرصدة العملاء المدينين لكل مندوب (7/11/2026، بطلب ZEKRI).
 // المندوب يرى عملاءه فقط، والمدير يختار المندوب.
 // قراءة فقط. إقرار الدين الذي كان هنا حُذف يوم 26/12/2026 بطلب ZEKRI.
 // العنوان بعد #: ‎#coll للقائمة، و‎#coll/c/<معرّف العميل> لبطاقة العميل.
@@ -114,7 +114,7 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
     const p = prev.current;
     fromList.current = route.view === 'customer' && p === 'list';
     prev.current = route.view;
-    document.title = 'الديون';
+    document.title = 'ديون الزبائن';
     window.scrollTo(0, route.view === 'list' ? savedScroll(hash) : 0);
   }, [route.view, route.id]);
 
@@ -132,9 +132,9 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
     );
   }
 
-  const title = 'الديون';
-  if (error && !data) return <><ScreenHead title={title} up="customers" /><ErrorBox>{error}</ErrorBox></>;
-  if (!data) return <><ScreenHead title={title} up="customers" /><SkeletonList rows={8} /></>;
+  const title = 'ديون الزبائن';
+  if (error && !data) return <><ScreenHead title={title} up="home" /><ErrorBox>{error}</ErrorBox></>;
+  if (!data) return <><ScreenHead title={title} up="home" /><SkeletonList rows={8} /></>;
 
   const list = data.customers;
   const inCatV = (c: Cust, v: string) => !v || (v === 'old' ? isOld(c) : catOf(c) === v);
@@ -155,7 +155,7 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       {/* ميداني 2.0: العنوان، ثم سطر الحالة بزر التحديث كباقي القوائم (6/12/2026)، ثم لوح أسود فيه مجموع الديون */}
-      <ScreenHead title={title} up="customers" />
+      <ScreenHead title={title} up="home" />
       <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
         <div className="min-w-0 text-sm text-muted" aria-live="polite">
           {list.length ? <><span className="font-semibold text-foreground">{customersWord(list.length)}</span>{old.length ? <> · <Num>{String(old.length)}</Num> تجاوز 90 يوماً</> : null}</> : 'لا رصيد مفتوح'}

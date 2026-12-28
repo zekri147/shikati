@@ -1,24 +1,30 @@
-// قسم «الشيكات»: شاشة واحدة (28/12/2026، بقرار ZEKRI) بدل قائمة الأزرار.
-// الموظف: ما معه ومجموعه، ثم «شيك جديد» و«أودعت» و«سلّمت»، ثم البحث، ثم ما ينتظر جوابه، ثم شيكاته حسب وجهتها.
-// المدير: ما لم يُودَع بعد، والأزرار نفسها، ثم ما يحتاج قراره، ثم من يحمل الشيكات، ثم ما في البنك.
-// البحث (#cheques/all) من الشاشة نفسها: خانته لا تتغير، ويظهر تحتها كل الشيكات بدل الأقسام.
-import { useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowRightLeft, ChevronLeft, Landmark, Search, X, type LucideIcon } from 'lucide-react';
+// قسم «من الزبائن»: شاشة واحدة لما وصل من الزبائن، شيكات وتحويلات (28/12/2026، بقرار ZEKRI. وكانت التحويلات في قسم وحدها).
+// الموظف: ما معه ومجموعه، ثم «وصلني شيك» و«وصلني تحويل» و«أودعت» و«سلّمت»، ثم البحث، ثم ما ينتظر جوابه، ثم شيكاته حسب وجهتها، ثم آخر التحويلات.
+// المدير: ما لم يُودَع بعد، والأزرار نفسها، ثم ما يحتاج قراره، ثم من يحمل الشيكات، ثم ما في البنك، ثم آخر التحويلات.
+// من فُتح له أحد النوعين وحده (شيكات أو تحويلات) لا يرى من الآخر شيئاً، والخادم يحذفه من البيانات.
+// البحث (#cheques/all) من الشاشة نفسها: خانته لا تتغير، ويظهر تحتها كل ما وصل بدل الأقسام.
+import { useState } from 'react';
+import { ArrowDownToLine, ArrowRightLeft, ChevronLeft, Landmark, ReceiptText } from 'lucide-react';
 import { Amount, BigAmount } from '@/components/ltr';
+import { SearchLine } from '@/components/search';
 import { Empty, ErrorBox, RefreshButton, SkeletonList, Slab, SlabBack } from '@/components/shell';
 import { Button } from '@/components/ui/button';
 import { goTo } from '@/lib/hash';
-import { HOME } from '@/lib/places';
-import { chequeWord, fmtAmount, sum } from '@/lib/format';
+import type { Me, SectionId } from '@/lib/api';
+import { can, HOME, placeTitle } from '@/lib/places';
+import { chequeWord, fmtAmount, sum, transferWord } from '@/lib/format';
+import { Acts, type Act } from './acts';
 import { inHandOf, isLate, needsOf, type Reason } from './alerts';
 import { heldByMe, IncomingSection } from './custody';
+import { UnsettledTransfers } from './transfer';
 import { CardList, ChequeCard, detailHash, LATE_DAYS, LateMark } from './ui';
 import type { Cheque, ChequesData } from './types';
 
-const ACTS: { id: string; href: string; label: string; sub: string; Icon: LucideIcon }[] = [
-  { id: 'new', href: '#cheques/new', label: 'شيك جديد', sub: 'من عميل', Icon: ArrowDownToLine },
-  { id: 'deposit', href: '#cheques/deposit', label: 'أودعت', sub: 'في البنك', Icon: Landmark },
-  { id: 'give', href: '#cheques/give', label: 'سلّمت', sub: 'لزميل', Icon: ArrowRightLeft },
+const ACTS: (Act & { needs: SectionId })[] = [
+  { id: 'new', needs: 'cheques', href: '#cheques/new', label: 'وصلني شيك', sub: 'من زبون', Icon: ReceiptText },
+  { id: 'transfer', needs: 'transfers', href: '#cheques/transfer', label: 'وصلني تحويل', sub: 'من زبون', Icon: ArrowDownToLine },
+  { id: 'deposit', needs: 'cheques', href: '#cheques/deposit', label: 'أودعت', sub: 'شيكات في البنك', Icon: Landmark },
+  { id: 'give', needs: 'cheques', href: '#cheques/give', label: 'سلّمت', sub: 'شيكات لزميل', Icon: ArrowRightLeft },
 ];
 
 // الشيك بلا حامل معروف: مفتاحه في العنوان
@@ -26,11 +32,11 @@ export const NO_HOLDER = '-';
 export const holderKey = (c: Cheque) => c.custody?.holder || NO_HOLDER;
 export const byHash = (key: string) => '#cheques/by/' + encodeURIComponent(key);
 
-function Heading({ title, count }: { title: string; count?: number }) {
+function Heading({ title, count, word = chequeWord }: { title: string; count?: number; word?: (n: number) => string }) {
   return (
     <div className="mb-2 flex items-baseline justify-between gap-3">
       <h2 className="m-0 text-base font-bold">{title}</h2>
-      {count ? <span className="whitespace-nowrap text-sm text-muted">{chequeWord(count)}</span> : null}
+      {count ? <span className="whitespace-nowrap text-sm text-muted">{word(count)}</span> : null}
     </div>
   );
 }
@@ -53,15 +59,15 @@ function Group({ title, items, reasons, showStatus }: { title?: string; items: C
 }
 
 // سطر يفتح قائمة: حامل شيكات، أو البنك
-function Row({ href, title, sub, items, late, lateText }: { href: string; title: string; sub?: string; items: Cheque[]; late: number; lateText: [string, string] }) {
+function Row({ href, title, sub, items, late, lateText }: { href: string; title: string; sub: string; items: Cheque[]; late: number; lateText: [string, string] }) {
   const lateLabel = `${late} ${lateText[late === 1 ? 0 : 1]}`;
   return (
     <li>
-      <a href={href} aria-label={`${title}، ${chequeWord(items.length)}، ${fmtAmount(sum(items))}${late ? `، ${lateLabel}` : ''}`}
+      <a href={href} aria-label={`${title}، ${sub}، ${fmtAmount(sum(items))}${late ? `، ${lateLabel}` : ''}`}
         className="flex min-h-[60px] items-center gap-3 bg-surface px-4 py-2 text-foreground no-underline active:bg-surface-alt">
         <span className="flex min-w-0 flex-1 flex-col leading-snug">
           <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{title}</bdi></span>
-          {sub ? <span className="text-sm text-muted">{sub}</span> : null}
+          <span className="text-sm text-muted">{sub}</span>
         </span>
         <span className="flex flex-none flex-col items-end leading-snug">
           <Amount value={sum(items)} className="whitespace-nowrap font-display text-base font-semibold" />
@@ -73,15 +79,16 @@ function Row({ href, title, sub, items, late, lateText }: { href: string; title:
   );
 }
 
-export function ChequesHome({ data, isAdmin, gone, error, busy, at, onRefresh, onChanged, text, onText, searching, children }: {
-  data: ChequesData | null; isAdmin: boolean; gone: Set<string>; error: string; busy: boolean; at: number; onRefresh: () => void; onChanged: () => void;
+export function ChequesHome({ me, data, transfers, isAdmin, gone, error, busy, at, onRefresh, onChanged, text, onText, searching, children }: {
+  me: Me; data: ChequesData | null; transfers: Cheque[]; isAdmin: boolean; gone: Set<string>; error: string; busy: boolean; at: number; onRefresh: () => void; onChanged: () => void;
   // البحث: النص، وأدوات التصفية والنتائج (children) حين يكون مفتوحاً
   text: string; onText: (v: string) => void; searching: boolean; children: React.ReactNode;
 }) {
   const inHand = data ? inHandOf(data).filter((c) => !gone.has(c.id) && c.lock !== 'done') : [];
   const mine = inHand.filter(heldByMe);
   const head = isAdmin ? inHand : mine;
-  const input = useRef<HTMLInputElement>(null);
+  const hasCheques = can(me, 'cheques');
+  const hasTransfers = can(me, 'transfers');
   // اللمس أو الكتابة يفتح البحث، والرجوع يغلقه. لا يفتحه المرور بلوحة المفاتيح
   const openSearch = () => { if (!searching) location.hash = '#cheques/all'; };
   return (
@@ -90,40 +97,47 @@ export function ChequesHome({ data, isAdmin, gone, error, busy, at, onRefresh, o
         <Slab key="head">
           <div className="flex min-h-11 items-center gap-3">
             <SlabBack onClick={() => goTo(HOME)} />
-            <h1 className="m-0 min-w-0 flex-1 text-2xl font-bold leading-tight">الشيكات</h1>
+            <h1 className="m-0 min-w-0 flex-1 text-2xl font-bold leading-tight">{placeTitle('cheques')}</h1>
           </div>
           <div className="mt-3 flex min-h-11 items-center justify-between gap-3">
-            <span className="text-base text-on-dark-muted">{!data ? '' : isAdmin ? (head.length ? `لم يُودَع بعد: ${chequeWord(head.length)}` : 'لا شيكات تنتظر الإيداع')
+            <span className="text-base text-on-dark-muted">{!data || !hasCheques ? '' : isAdmin ? (head.length ? `لم يُودَع بعد: ${chequeWord(head.length)}` : 'لا شيكات تنتظر الإيداع')
               : head.length ? `معك الآن: ${chequeWord(head.length)}` : 'لا شيكات معك الآن'}</span>
             <RefreshButton onRed busy={busy} loadedAt={at} onClick={onRefresh} />
           </div>
-          {data ? <BigAmount value={sum(head)} className="whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl" /> : null}
-          <nav aria-label="سجّل عملية" className="mt-4 grid grid-cols-3 gap-2">
-            {ACTS.map((a) => (
-              <a key={a.id} href={a.href} data-op={a.id} className="cut flex min-h-[96px] flex-col items-center justify-center bg-hero-raised px-1 py-2 text-white no-underline active:bg-press-on-dark">
-                <a.Icon aria-hidden className="mb-1 size-6" strokeWidth={1.8} />
-                <span className="text-lg font-bold leading-snug">{a.label}</span>
-                <span className="text-sm leading-snug text-on-dark-muted">{a.sub}</span>
-              </a>
-            ))}
-          </nav>
+          {data && hasCheques ? <BigAmount value={sum(head)} className="whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl" /> : null}
+          <Acts items={ACTS.filter((a) => can(me, a.needs))} />
         </Slab>
       )}
-      <div key="search" role="search" className={`flex min-h-12 items-center gap-3 border-b-2 focus-within:border-foreground ${searching ? 'border-foreground' : 'mt-4 border-line-strong'}`}>
-        <Search aria-hidden className="size-5 flex-none text-muted" />
-        <input ref={input} type="text" enterKeyHint="search" autoComplete="off" value={text} aria-label="ابحث في كل الشيكات" placeholder="ابحث في كل الشيكات: الاسم أو الرقم"
-          onClick={openSearch} onChange={(e) => { onText(e.target.value); openSearch(); }} onKeyDown={(e) => { if (e.key === 'Enter') input.current?.blur(); }}
-          className="min-h-11 w-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-foreground outline-none placeholder:text-muted" />
-        {searching ? (
-          <button type="button" aria-label="أغلق البحث" onClick={() => { input.current?.blur(); goTo('#cheques'); }} className="flex size-11 flex-none items-center justify-center text-foreground active:bg-surface-alt">
-            <X aria-hidden className="size-5" />
-          </button>
-        ) : null}
-      </div>
+      <SearchLine key="search" className={searching ? 'border-foreground' : 'mt-4 border-line-strong'} label="ابحث في كل ما وصل من الزبائن" placeholder="ابحث باسم الزبون أو الرقم"
+        value={text} onChange={onText} onOpen={openSearch} onClose={searching ? () => goTo('#cheques') : undefined} />
       {!data ? (error ? <ErrorBox key="err">{error}</ErrorBox> : <SkeletonList key="wait" rows={6} />)
         : searching ? <div key="found">{children}</div>
-          : isAdmin ? <Manager key="body" data={data} inHand={inHand} gone={gone} onChanged={onChanged} />
-            : <Mine key="body" data={data} inHand={inHand} mine={mine} gone={gone} onChanged={onChanged} />}
+          : (
+            <div key="body">
+              {!hasCheques ? null : isAdmin ? <Manager data={data} inHand={inHand} gone={gone} onChanged={onChanged} />
+                : <Mine data={data} inHand={inHand} mine={mine} gone={gone} onChanged={onChanged} />}
+              {hasTransfers ? <LatestTransfers items={transfers.filter((c) => !gone.has(c.id))} /> : null}
+            </div>
+          )}
+    </>
+  );
+}
+
+// التحويلات في آخر الشاشة: لا عمل فيها للموظف، والأحدث يكفي. والباقي بلمسة، وفيه تحصيل المدير
+const LATEST = 3;
+function LatestTransfers({ items }: { items: Cheque[] }) {
+  return (
+    <>
+      <UnsettledTransfers party="customer" />
+      <section className="mt-6">
+        <Heading title="آخر التحويلات" count={items.length} word={transferWord} />
+        {items.length ? (
+          <CardList className="!gap-px">
+            {items.slice(0, LATEST).map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, showStatus: true, noAge: true }} />)}
+          </CardList>
+        ) : <Empty>لا تحويلات بنكية من الزبائن بعد.</Empty>}
+        {items.length > LATEST ? <Button asChild className="mt-2 w-full"><a href="#cheques/transfers" data-op="transfers">كل التحويلات</a></Button> : null}
+      </section>
     </>
   );
 }
@@ -152,7 +166,7 @@ function Mine({ data, inHand, mine, gone, onChanged }: { data: ChequesData; inHa
       <Group title="معك، وينتظر المدير تحديد وجهتها" items={noDest} reasons={reasons} />
       <Group title="سلّمتها وتنتظر جواب المستلم" items={outgoing} reasons={new Map(outgoing.map((c) => [c.id, [{ tone: 'info', text: `عند ${c.custody?.to}، ولم يؤكد استلامه بعد.` }]]))} />
       <Group title="أودعتها وتنتظر البنك" items={inBank} />
-      {empty ? <div className="mt-4"><Empty>لا شيكات معك. حين تستلم شيكاً من عميل المس «شيك جديد» في الأعلى.</Empty></div> : null}
+      {empty ? <div className="mt-4"><Empty>لا شيكات معك. حين تستلم شيكاً من زبون المس «وصلني شيك» في الأعلى.</Empty></div> : null}
       {inHand.some((c) => holderKey(c) === NO_HOLDER && !c.custody?.to) ? <p className="mb-0 mt-6 text-sm text-muted">شيك في يدك ولا تراه هنا؟ ابحث عنه في الأعلى، وافتحه، ثم المس «هو في عهدتي».</p> : null}
     </>
   );
@@ -167,6 +181,8 @@ function Manager({ data, inHand, gone, onChanged }: { data: ChequesData; inHand:
   const rank = (k: string, items: Cheque[]) => (items[0].custody?.mine ? 0 : k === NO_HOLDER ? 2 : 1);
   const people = [...holders].sort((a, b) => rank(...a) - rank(...b) || sum(b[1]) - sum(a[1]));
   const bank = data.agb_pending_collection.items.filter((c) => !c.transfer && !gone.has(c.id));
+  const wires = data.agb_pending_collection.items.filter((c) => c.transfer && !gone.has(c.id));
+  const slow = (items: Cheque[]) => items.filter((c) => (c.deposit_days || 0) > LATE_DAYS).length;
   return (
     <>
       <IncomingSection items={incomingOf(data)} onChanged={onChanged} />
@@ -192,15 +208,16 @@ function Manager({ data, inHand, gone, onChanged }: { data: ChequesData; inHand:
           </ul>
         </section>
       ) : null}
-      {bank.length ? (
+      {bank.length || wires.length ? (
         <section className="mt-6">
           <Heading title="في البنك بانتظار التحصيل" />
-          <ul className="m-0 list-none p-0">
-            <Row href="#cheques/bank" title="بنك AGB" sub={chequeWord(bank.length)} items={bank} late={bank.filter((c) => (c.deposit_days || 0) > LATE_DAYS).length} lateText={['تحصيله متأخر', 'تحصيلها متأخر']} />
+          <ul className="m-0 flex list-none flex-col gap-px p-0">
+            {bank.length ? <Row href="#cheques/bank" title="شيكات بنك AGB" sub={chequeWord(bank.length)} items={bank} late={slow(bank)} lateText={['تحصيله متأخر', 'تحصيلها متأخر']} /> : null}
+            {wires.length ? <Row href="#cheques/transfers" title="تحويلات بنكية" sub={transferWord(wires.length)} items={wires} late={slow(wires)} lateText={['تحصيله متأخر', 'تحصيلها متأخر']} /> : null}
           </ul>
         </section>
       ) : null}
-      {!needs.length && !noDest.length && !people.length && !bank.length ? <div className="mt-4"><Empty>لا شيكات في الحوزة ولا في البنك.</Empty></div> : null}
+      {!needs.length && !noDest.length && !people.length && !bank.length && !wires.length ? <div className="mt-4"><Empty>لا شيكات في الحوزة ولا في البنك.</Empty></div> : null}
     </>
   );
 }

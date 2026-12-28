@@ -15,7 +15,7 @@ import { api, errText, isCutOff, isRefused } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
 import { load as loadKey } from '@/lib/storage';
 import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
-import { DEST_LABELS } from './ui';
+import { DEST_LABELS, destChoice } from './ui';
 import { rotateDataUrl, shrink } from './media';
 import { AllocList, KV, PartyPicker, type Party, type Suggest } from './pickers';
 import { GroupField } from './edit';
@@ -151,7 +151,7 @@ export function RegisterPage({ party, method, onDone, onClose }: {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) problems.push('تاريخ الاستلام لا يكون بعد اليوم');
     const show = (t: string) => { setError(t); setTimeout(() => errRef.current?.scrollIntoView({ block: 'center' }), 0); };
     if (problems.length) { show(problems.join('، ') + '.'); return; }
-    if (locked.current) { show('محاولة التسجيل السابقة لم تُعرف نتيجتها. ابحث عنه في «الشيكات» وتحقق قبل أي محاولة.'); return; }
+    if (locked.current) { show('محاولة التسجيل السابقة لم تُعرف نتيجتها. ابحث عنه في «من الزبائن» وتحقق قبل أي محاولة.'); return; }
     setChecking(true);
     try {
       const p = await api<Preview>('/api/m/cheques/register/preview', { method: 'POST', body: {
@@ -184,7 +184,7 @@ export function RegisterPage({ party, method, onDone, onClose }: {
       <DateField label="متى استلمته؟" value={date} max={today} onChange={setDate} hint="لا يُقبل إيداع الشيك قبل هذا التاريخ." />
 
       <SideRow label="الوجهة">
-        <Segmented label="الوجهة" value={destination} onChange={setDestination} options={opts.destinations.map((d) => ({ value: d, label: DEST_LABELS[d] || d }))} />
+        <Segmented label="الوجهة" value={destination} onChange={setDestination} options={opts.destinations.map((d) => ({ value: d, label: destChoice(d) }))} />
       </SideRow>
       {endorsed ? <GroupField label="المورد الذي سُلّم له الشيك"><PartyPicker kind="vendor" value={vendor} onChange={setVendor} /></GroupField> : null}
       <SideRow label="الموقع">

@@ -2,12 +2,12 @@
 // كل قسم أو عملية جديدة تُضاف هنا وحده، فتظهر في الرئيسية وفي شاشة قسمها، وتأخذ شاشتها زر الرجوع إليه.
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
-import { ArrowDownToLine, ArrowLeftRight, Bell, BellRing, Building2, ClipboardList, Fingerprint, HandCoins, HelpCircle, Landmark, List, LogOut, PenLine,
-  ReceiptText, Scale, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, UsersRound, Wallet, type LucideIcon } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Bell, BellRing, ClipboardList, Fingerprint, HandCoins, HelpCircle, LogOut,
+  Scale, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
 export const HOME = '#home';
-export type PlaceId = 'cheques' | 'transfers' | 'customers' | 'vendors' | 'box' | 'admin' | 'me';
+export type PlaceId = 'cheques' | 'vendors' | 'box' | 'customers' | 'admin' | 'me';
 export const placeHash = (id: PlaceId): string => PLACES.find((p) => p.id === id)?.screen || '#s/' + id;
 
 // ما ينتظر المستخدم: يُحسب في counts.ts. العدد على العملية التي يُنهى منها، ومجموعها على القسم
@@ -19,7 +19,8 @@ export type Op = {
   show?: (me: Me) => boolean; danger?: boolean;
 };
 // screen: قسم له شاشة واحدة بدل قائمة العمليات، و‎counts ما ينتظر فيه
-export type Place = { id: PlaceId; title: string; Icon: LucideIcon; show: (me: Me) => boolean; ops: Op[]; screen?: string; counts?: CountKey[] };
+// sub: ما في القسم، تحت اسمه في الرئيسية
+export type Place = { id: PlaceId; title: string; sub?: (me: Me) => string; Icon: LucideIcon; show: (me: Me) => boolean; ops: Op[]; screen?: string; counts?: CountKey[] };
 
 // إذن كل قسم لكل موظف (26/12/2026، بطلب ZEKRI): الخادم يرسل ما فُتح له، ويرفض غيره. قسم جديد يأخذ اسمه في src/sections.ts
 export const can = (me: Me, s: SectionId) => me.user.sections.includes(s);
@@ -27,31 +28,21 @@ const hasColl = (me: Me) => can(me, 'customers') && me.modules.some((m) => m.id 
 const isAdmin = (me: Me) => me.user.role === 'admin';
 
 export const PLACES: Place[] = [
-  // شاشة واحدة (28/12/2026، بقرار ZEKRI): ما معك والعمليات والبحث معاً (features/cheques/home.tsx)
-  { id: 'cheques', title: 'الشيكات', Icon: ReceiptText, show: (me) => can(me, 'cheques'), screen: '#cheques', counts: ['custody', 'alerts'], ops: [] },
-  { id: 'transfers', title: 'التحويلات', Icon: ArrowLeftRight, show: (me) => can(me, 'transfers'), ops: [
-    { id: 'new', title: 'تسجيل تحويل من عميل', sub: 'صوّر إشعار التحويل', Icon: ArrowDownToLine, href: '#cheques/transfer' },
-    { id: 'list', title: 'قائمة التحويلات', sub: 'ما وصل من العملاء وما ينتظر التحصيل', Icon: List, href: '#cheques/transfers', count: 'transfers' },
-  ] },
-  { id: 'customers', title: 'العملاء', Icon: UsersRound, show: hasColl, ops: [
-    { id: 'debts', title: 'الديون', sub: 'الأرصدة والفواتير والاتصال', Icon: HandCoins, href: '#coll' },
-  ] },
-  { id: 'vendors', title: 'الموردون', Icon: Building2, show: (me) => can(me, 'vendors'), ops: [
-    { id: 'cheque', title: 'شيك لمورد', sub: 'شيك الشركة من أحد بنوكها', Icon: PenLine, href: '#cheques/out/new' },
-    { id: 'transfer', title: 'تحويل لمورد', sub: 'من حساب البنك إلى المورد', Icon: ArrowLeftRight, href: '#cheques/out/transfer' },
-    { id: 'duty', title: 'شيك ضرائب أو كناس', sub: 'يُسجَّل مصروفاً من حساب البنك', Icon: Landmark, href: '#cheques/out/duty' },
-    { id: 'paid', title: 'ما دُفع لهم', sub: 'كل الشيكات والتحويلات الصادرة', Icon: List, href: '#cheques/out' },
-  ] },
-  // شاشة واحدة (28/12/2026، بقرار ZEKRI): الرصيد والعمليات والحركات معاً، لا قائمة أزرار
-  { id: 'box', title: 'الصندوق', Icon: Wallet, show: (me) => can(me, 'box'), screen: '#box', counts: ['cash', 'expense'], ops: [] },
-  { id: 'admin', title: 'الإدارة', Icon: ShieldCheck, show: isAdmin, ops: [
+  // الأقسام الثلاثة الأولى بسؤال واحد: ممن المال أو لمن؟ (28/12/2026، بموافقة ZEKRI). وقبلها قُسّم الوارد حسب الوسيلة والصادر حسب الطرف.
+  // كلها شاشة واحدة: العمليات والبحث والقائمة معاً. ما وصل: features/cheques/home.tsx، وما دُفع: outlist.tsx، والديون: features/coll
+  { id: 'cheques', title: 'من الزبائن', sub: (me) => [can(me, 'cheques') && 'شيكات', can(me, 'transfers') && 'تحويلات'].filter(Boolean).join(' و'), Icon: ArrowDownToLine,
+    show: (me) => can(me, 'cheques') || can(me, 'transfers'), screen: '#cheques', counts: ['custody', 'alerts', 'transfers'], ops: [] },
+  { id: 'vendors', title: 'للموردين', sub: () => 'شيكات وتحويلات وضرائب', Icon: ArrowUpFromLine, show: (me) => can(me, 'vendors'), screen: '#cheques/out', ops: [] },
+  { id: 'box', title: 'الصندوق', sub: () => 'النقد', Icon: Wallet, show: (me) => can(me, 'box'), screen: '#box', counts: ['cash', 'expense'], ops: [] },
+  { id: 'customers', title: 'ديون الزبائن', sub: () => 'الأرصدة والفواتير', Icon: HandCoins, show: hasColl, screen: '#coll', ops: [] },
+  { id: 'admin', title: 'الإدارة', sub: () => 'المستخدمون والتحقق', Icon: ShieldCheck, show: isAdmin, ops: [
     { id: 'users', title: 'المستخدمون', sub: 'الحسابات والأدوار والأذونات', Icon: Users, href: '#admin/users' },
     { id: 'verify', title: 'التحقق', sub: 'العمليات المنقطعة وإشعارات البنك', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
     { id: 'reconcile', title: 'المطابقة', sub: 'إيداعات الأسبوع مع زوهو', Icon: Scale, href: '#admin/reconcile' },
     { id: 'notify', title: 'إعدادات الإشعارات', sub: 'المواعيد، وإشعار يدوي للفريق', Icon: BellRing, href: '#admin/notify', show: () => !TRIAL },
     { id: 'audit', title: 'السجل', sub: 'آخر 200 عملية في التطبيق', Icon: ClipboardList, href: '#admin/audit' },
   ] },
-  { id: 'me', title: 'حسابي', Icon: UserRound, show: () => true, ops: [
+  { id: 'me', title: 'حسابي', sub: () => 'البصمة والمساعدة', Icon: UserRound, show: () => true, ops: [
     { id: 'passkey', title: 'الدخول بالبصمة', sub: 'على هذا الهاتف', Icon: Fingerprint, act: 'passkey' },
     { id: 'notify', title: 'إشعارات الهاتف', sub: 'تفعيل وتجربة وإيقاف', Icon: Bell, act: 'notify', show: () => !TRIAL },
     { id: 'theme', title: 'الوضع', sub: '', Icon: SunMoon, act: 'theme' },
@@ -64,12 +55,14 @@ export const placesOf = (me: Me) => PLACES.filter((p) => p.show(me));
 export const opsOf = (p: Place, me: Me) => p.ops.filter((o) => !o.show || o.show(me));
 export const placeTitle = (id: PlaceId) => PLACES.find((p) => p.id === id)!.title;
 export const placeOfHash = (h: string) => { const m = h.match(/^#s\/([a-z]+)$/); return m ? PLACES.find((p) => p.id === m[1] && !p.screen) || null : null; };
+// عنوان قسم صار شاشة واحدة، أو ضُمّ إلى غيره: يفتح مكانه الجديد
+export const movedTo = (h: string) => { const m = h.match(/^#s\/([a-z]+)$/); return m ? (m[1] === 'transfers' ? '#cheques' : PLACES.find((p) => p.id === m[1])?.screen || '') : ''; };
 // هل فُتح للمستخدم قسم هذه الشاشة: يحكم الروابط القديمة والإشعارات. صفحة الدفعة (‎#cheques/c/…) شيك أو تحويل، والخادم يفحص نوعها
 export function openFor(me: Me, h: string): boolean {
   if (/^#admin(\/|$)/.test(h)) return isAdmin(me);
   if (/^#coll(\/|$)/.test(h)) return hasColl(me);
   if (/^#box(\/|$)/.test(h)) return can(me, 'box');
-  if (/^#cheques\/c\//.test(h)) return can(me, 'cheques') || can(me, 'transfers');
+  if (/^#cheques(\/all|\/c\/.*)?$/.test(h)) return can(me, 'cheques') || can(me, 'transfers');
   if (/^#cheques\/transfers?$/.test(h)) return can(me, 'transfers');
   if (/^#cheques\/out(\/|$)/.test(h)) return can(me, 'vendors');
   return /^#cheques(\/|$)/.test(h) && can(me, 'cheques');

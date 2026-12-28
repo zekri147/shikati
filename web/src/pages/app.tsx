@@ -10,7 +10,7 @@ import { clearCaches, readCache, writeCache } from '@/lib/cache';
 import { ChequesModule } from '@/features/cheques/ChequesModule';
 import { CollModule } from '@/features/coll/CollModule';
 import { BoxModule } from '@/features/box/BoxModule';
-import { can, HOME, openFor, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
+import { can, HOME, movedTo, openFor, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
 import { toggleTheme } from '@/lib/theme';
 import { HomeScreen, PlaceScreen } from './places';
 import { toast } from '@/components/toast';
@@ -65,8 +65,10 @@ export function AppPage() {
   const known = hash === HOME || (place ? places.includes(place) : !!me && !!MODULES[wanted] && openFor(me, hash) && hash !== '#cheques/today');
   useLayoutEffect(() => {
     if (!me || !landed.current || known) return;
+    const moved = movedTo(hash);
+    if (moved && openFor(me, moved)) { replaceHash(moved); return; }
     // رابط أو إشعار قديم إلى قسم أُغلق له، أو أُغلق وهو فيه
-    if (place || (MODULES[wanted] && !openFor(me, hash))) toast('هذا القسم غير مفتوح لك. اطلب من المدير فتحه.', 'warn');
+    if (place || moved || (MODULES[wanted] && !openFor(me, hash))) toast('هذا القسم غير مفتوح لك. اطلب من المدير فتحه.', 'warn');
     replaceHash(HOME);
   }, [me, known, hash]);
   const Mod = known && !place && hash !== HOME ? MODULES[wanted] : null;
@@ -110,13 +112,13 @@ function Welcome({ me }: { me: Me }) {
         {/* ما فُتح له وحده */}
         {can(me, 'cheques') ? (
           <>
-            <li>الشيكات التي معك: افتح «الشيكات»، فتراها كلها. وكل شيك تستلمه: المس «شيك جديد».</li>
+            <li>ما يعطيه لك الزبون: افتح «من الزبائن»، فترى الشيكات التي معك. وكل شيك تستلمه: المس «وصلني شيك».</li>
             <li>الشيكات التي سلّمتها للبنك: المس «أودعت»، وحدّدها، ثم اسحب الزر الأحمر. والتي سلّمتها لزميل: «سلّمت».</li>
           </>
         ) : null}
-        {can(me, 'transfers') ? <li>التحويل البنكي من عميل: «التحويلات»، ثم «تسجيل تحويل من عميل».</li> : null}
-        {me.user.role === 'rep' && can(me, 'customers') ? <li>ديون عملائك وفواتيرهم: «العملاء»، ثم «الديون»، ومنها الاتصال وواتساب.</li> : null}
-        {can(me, 'vendors') ? <li>ما ندفعه نحن، بشيك أو تحويل: قسم «الموردون».</li> : null}
+        {can(me, 'transfers') ? <li>التحويل البنكي من زبون: «من الزبائن»، ثم «وصلني تحويل».</li> : null}
+        {me.user.role === 'rep' && can(me, 'customers') ? <li>ديون زبائنك وفواتيرهم: «ديون الزبائن»، ومنها الاتصال وواتساب.</li> : null}
+        {can(me, 'vendors') ? <li>ما ندفعه نحن، بشيك أو تحويل: قسم «للموردين».</li> : null}
         {me.user.role === 'rep' && can(me, 'box') ? <li>النقد الذي تستلمه من عميل: افتح «الصندوق»، فترى رصيدك، ثم المس «قبضت». وما تدفعه منه: «صرفت». وما تسلّمه لزميل: «سلّمت».</li> : null}
         {me.user.role === 'admin' ? <li>المستخدمون والتحقق والتقارير: قسم «الإدارة».</li> : null}
       </ol>
