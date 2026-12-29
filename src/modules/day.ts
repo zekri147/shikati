@@ -23,8 +23,8 @@ const SOURCES: { kind: string; flow: Flow; table: string; party: string; ref: st
   { kind: 'endorse', flow: 'out', table: 'endorsements', party: 'vendor', ref: 'cheque_number', place: 'NULL' },
   { kind: 'outcheque', flow: 'out', table: 'out_cheques', party: 'vendor', ref: 'cheque_number', place: 'bank' },
   { kind: 'vendor_transfer', flow: 'out', table: 'vendor_transfers', party: 'vendor', ref: 'NULL', place: 'bank' },
-  { kind: 'duty_cheque', flow: 'out', table: 'duty_cheques', party: 'kind', ref: 'cheque_number', place: 'bank' },
-  { kind: 'cash_expense', flow: 'out', table: 'cash_expenses', party: "kind || CASE WHEN note != '' THEN '، ' || note ELSE '' END", ref: 'NULL', place: 'NULL' },
+  { kind: 'duty_cheque', flow: 'out', table: 'duty_cheques', party: 'char(8296) || kind || char(8297)', ref: 'cheque_number', place: 'bank' },
+  { kind: 'cash_expense', flow: 'out', table: 'cash_expenses', party: "char(8296) || kind || char(8297) || CASE WHEN note != '' THEN '، ' || note ELSE '' END", ref: 'NULL', place: 'NULL' },
   { kind: 'cash_handover', flow: 'move', table: 'cash_handovers', party: "from_name || ' إلى ' || to_name", ref: 'NULL', place: 'NULL' },
 ];
 

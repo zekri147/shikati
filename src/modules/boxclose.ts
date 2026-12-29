@@ -6,7 +6,7 @@ import { isTrial } from '../trial';
 import { can, sectionsSql } from '../sections';
 import { todayAlgiers } from './constants';
 import { checkOpen, openBoxes, reconcile, recView, undoReconcile } from './boxreconcile';
-import { boxOf, boxSnap, dropBox, holders, isStaffBox, linkedBox, listBoxes, titleOf, toMove, type Box, type Txn } from './box';
+import { boxOf, boxSnap, dropBox, isStaffBox, linkedBox, listBoxes, toMove, type Box, type Txn } from './box';
 
 // إقفال الصندوق آخر اليوم (بموافقة ZEKRI على الخطة يوم 29/12/2026): الموظف يعدّ ما في يده، فيُقارن برصيده في زوهو.
 // العدّ يُحفظ في قاعدة التطبيق، والمطابق منه يُطابَق بعده في زوهو (boxreconcile.ts). الفرق الذي يقبله المدير يُحسب في كل إقفال بعده (carry)،
@@ -102,8 +102,8 @@ export async function closeStates(env: Env, refresh = false) {
 
 // فروق تنتظر قرار المدير
 export async function gapRows(env: Env) {
-  const [{ results }, who] = await Promise.all([env.DB.prepare("SELECT * FROM cash_counts WHERE state = 'diff' ORDER BY id").all<Row>(), holders(env)]);
-  return results.map((r) => ({ ...rowView(r), box: r.box, title: `صندوق ${who.get(r.box) || r.display_name || ''}`.trim() }));
+  const [{ results }, boxes] = await Promise.all([env.DB.prepare("SELECT * FROM cash_counts WHERE state = 'diff' ORDER BY id").all<Row>(), listBoxes(env)]);
+  return results.map((r) => ({ ...rowView(r), box: r.box, title: boxes.data.find((b) => b.id === r.box)?.name || `صندوق ${r.display_name || ''}`.trim() }));
 }
 
 // العدد في الرئيسية: للمدير الفروق، وللموظف إعادة عدّ طلبها المدير
@@ -151,17 +151,15 @@ export async function handleClose(req: Request, env: Env, user: User): Promise<R
   if (diff && (reason.length < 3 || typeof b.seen !== 'number' || !zero(b.seen - diff))) {
     await env.DB.prepare("INSERT INTO cash_counts (request_id, state, box, user_id, display_name, day, counted, book, given, carry, diff) VALUES (?, 'try', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind('try-' + crypto.randomUUID(), box.id, user.id, user.display_name, today, counted, balance, given, carry, diff).run();
-    const [names, waiting, incoming] = await Promise.all([
-      holders(env),
+    const [waiting, incoming] = await Promise.all([
       env.DB.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM cash_expenses WHERE box = ? AND state = 'waiting'").bind(box.id).first<number>('s'),
       env.DB.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM cash_handovers WHERE to_box = ? AND state = 'waiting'").bind(box.id).first<number>('s'),
     ]);
-    const boxes = new Map((await listBoxes(env)).data.map((x) => [x.name, titleOf(x, names)]));
     const since = last && last.day < today ? last.day : '';
     const recent = txns.filter((t) => (since ? t.date > since : t.date === today));
     return json({
       ok: false, state: 'gap', diff, counted, expected: round2(base + carry), given, carry, waiting: round2(waiting || 0), incoming: round2(incoming || 0), today, changed: !!reason,
-      moves: recent.slice(0, MAX_MOVES).map((t) => toMove(t, boxes)), more: recent.length > MAX_MOVES,
+      moves: recent.slice(0, MAX_MOVES).map((t) => toMove(t)), more: recent.length > MAX_MOVES,
       // السبب المكتوب من قبل يُعرض إن بقي الفرق نفسه، وأول عدّ له سببه
       reason: !last ? 'أول عدّ للصندوق' : last.reason && last.state !== 'accepted' && zero(last.diff - diff) ? last.reason : '',
     });

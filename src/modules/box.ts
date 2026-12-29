@@ -17,9 +17,6 @@ import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, r
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
 const BOX_CODE = /^53[01]-/;
 const WORKSHOP = '7418406000012813002';
-const NAMES: Record<string, string> = {
-  '7418406000008443015': 'خزنة الجزائر', '7418406000000811491': 'خزنة العلمة', [WORKSHOP]: 'صندوق الورشة',
-};
 
 const LIST_KEY = 'box_accounts';
 const TTL = 120;
@@ -35,7 +32,7 @@ const slim = (t: Txn): Txn => ({
 });
 
 export interface Box { id: string; code: string; name: string; balance: number }
-export interface Move { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number; lock: boolean }
+export interface Move { id: string; date: string; in: boolean; amount: number; kind: string; type: string; what: string; note: string; balance: number; lock: boolean }
 export interface Txn {
   transaction_id: string; date: string; amount: number; transaction_type: string; transaction_type_formatted?: string; debit_or_credit: string;
   payee?: string; offset_account_name?: string; offset_account_code?: string; reference_number?: string; description?: string; running_balance?: number;
@@ -84,48 +81,15 @@ export async function boxOf(env: Env, user: User): Promise<Box> {
   return box;
 }
 
-// أسماء أنواع المصاريف بالعربية، برمز الحساب. ما ليس هنا يظهر باسمه في زوهو
-const KINDS: Record<string, string> = {
-  '604-01': 'عمالة خارجية', '607': 'مشتريات متفرقة', '607-01': 'لوازم المكتب', '607-02': 'لوازم المخزن', '607-03': 'معدات صغيرة', '607-04': 'لوازم سكن العمال',
-  '607-05': 'ماء وغاز وخدمات', '607-06': 'وجبات', '607-07': 'وقود', '607-08': 'كهرباء', '613': 'إيجار', '613-01': 'إيجار معرض الجزائر', '613-02': 'إيجار معرض العلمة',
-  '613-03': 'إيجار مخزن العلمة', '613-04': 'كراء الرافعة', '613-05': 'إيجار سكن العمال', '615': 'صيانة وتصليح', '615-01': 'صيانة المحل',
-  '622': 'أتعاب وعمولات', '622-01': 'أتعاب قانونية وموثّق', '622-02': 'عمولة أرباح', '622-03': 'عمولة وساطة',
-  '623': 'تسويق', '623-01': 'إشهار', '623-02': 'تغليف وتصميم', '623-03': 'هدايا وعلاقات الزبائن', '623-04': 'إشهار', '623-05': 'عيّنات مجانية',
-  '624': 'نقل وتوصيل', '624-01': 'شركات التوصيل', '624-02': 'نقل البضاعة', '625': 'سفر وموقف سيارات', '625-01': 'سفر ومهمات', '625-02': 'موقف سيارات',
-  '626': 'اتصالات واشتراكات', '626-01': 'إنترنت وهاتف', '626-02': 'خدمات رقمية', '627': 'مصاريف بنكية', '627-03': 'مصاريف مالية', '627-04': 'مصاريف بنكية',
-  '62V': 'مصاريف السيارات', '631': 'أجور', '631-11': 'منحة الوجبات', '64': 'ضرائب ورسوم', '64-01': 'ضرائب', '64-02': 'رسم التكوين', '658': 'مصاريف أخرى', '658-99': 'غير مصنّف',
-};
-const CAR_KIND: Record<string, string> = { A: 'تأمين سيارة', C: 'وقود سيارة', E: 'صيانة سيارة', V: 'قسيمة سيارة' };
-const tail = (name: string) => (name.split(/\s+[–-]\s+/).slice(1).join(' ').replace(/\s*\(.*\)$/, '') || name).trim();
-
-// اسم الحساب المقابل كما يفهمه الموظف: نوع المصروف، أو صندوق، أو حساب شريك
-function accountText(code: string, name: string, boxes: Map<string, string>): string {
-  if (boxes.has(name)) return boxes.get(name)!;
-  if (KINDS[code]) return KINDS[code];
-  // الرمز 615-02 لحسابين في زوهو، فيُفرَّق بينهما بالاسم
-  if (code === '615-02') return /after-sales/i.test(name) ? 'خدمة ما بعد البيع' : 'صيانة المعدات';
-  const car = code.match(/^62V-\d\d([ACEV])/);
-  if (car) return `${CAR_KIND[car[1]]} (${name.split(/\s+[–-]\s+/)[0]})`;
-  if (/^631-/.test(code)) return `${/^bonus/i.test(name) ? 'منحة' : 'أجرة'} (${tail(name)})`;
-  if (/^45[56]-/.test(code)) return `حساب الشريك (${tail(name)})`;
-  return name;
-}
-
-export function toMove(t: Txn, boxes: Map<string, string>): Move {
-  const isIn = t.debit_or_credit === 'debit';
-  const off = accountText(t.offset_account_code || '', t.offset_account_name || '', boxes);
+// أنواع الحركات وأسماء الحسابات والصناديق كما هي في زوهو، دون ترجمة (بطلب ZEKRI يوم 29/12/2026).
+// kind: النوع للشيفرة، وtype: اسمه المعروض. الطرف في الدفعات زبون أو مورد، وفي غيرها الحساب المقابل
+const PARTY = /payment|creditnote|vendor_credit|sales_without/;
+export function toMove(t: Txn): Move {
+  const off = (t.offset_account_name || '').trim();
   const payee = (t.payee || '').trim();
-  const partner = /^45[56]-/.test(t.offset_account_code || '');
-  const TYPES: Record<string, [string, string]> = {
-    customer_payment: ['قبض من زبون', payee], vendor_payment: ['دفع لمورد', payee], expense: [partner ? 'سحب شريك' : 'مصروف', off],
-    transfer_fund: [isIn ? 'تحويل من' : 'تحويل إلى', off], deposit: ['إيداع', off || payee], vendorpayment_refund: ['استرداد من مورد', payee],
-    vendor_credit_refund: ['استرداد من مورد', payee], payment_refund: ['إرجاع لزبون', payee], creditnote_refund: ['إرجاع لزبون', payee],
-    expense_refund: ['استرداد مصروف', off], owner_drawings: ['سحب شريك', off], owner_contribution: ['مساهمة شريك', off], journal: ['قيد محاسبي', off],
-    opening_balance: ['رصيد افتتاحي', ''], sales_without_invoices: ['بيع دون فاتورة', payee || off],
-  };
-  const [type, what] = TYPES[t.transaction_type] || ['حركة أخرى', payee || off || t.transaction_type_formatted || ''];
   return {
-    id: t.transaction_id, date: t.date, in: isIn, amount: Number(t.amount) || 0, type, what,
+    id: t.transaction_id, date: t.date, in: t.debit_or_credit === 'debit', amount: Number(t.amount) || 0, kind: t.transaction_type,
+    type: t.transaction_type_formatted || t.transaction_type, what: PARTY.test(t.transaction_type) ? payee || off : off || payee,
     note: [t.reference_number, t.description].map((x) => (x || '').trim()).filter(Boolean).join(' · ').slice(0, 200), balance: Number(t.running_balance) || 0, lock: !!t.reconcile_status,
   };
 }
@@ -135,7 +99,6 @@ export async function holders(env: Env): Promise<Map<string, string>> {
   const { results } = await env.DB.prepare('SELECT box_account, display_name FROM users WHERE box_account IS NOT NULL').all<{ box_account: string; display_name: string }>();
   return new Map(results.map((r) => [r.box_account, r.display_name]));
 }
-export const titleOf = (b: Box, who: Map<string, string>) => NAMES[b.id] || (who.has(b.id) ? `صندوق ${who.get(b.id)}` : b.name);
 
 // ما لم ينتهِ: يظهر فوق الصناديق في شاشة المدير
 const isOpen = (x: { state: string }) => ['waiting', 'pending', 'unknown'].includes(x.state);
@@ -146,7 +109,7 @@ async function handleList(env: Env, user: User, refresh: boolean): Promise<Respo
   const [s, who, handovers, expenses, gaps] = await Promise.all([listBoxes(env, refresh), holders(env), handoverRows(env, user), expenseRows(env, user), gapRows(env)]);
   return json({
     at: s.at, today: todayAlgiers(), handovers: handovers.filter(isOpen), expenses: expenses.filter(isOpen), gaps,
-    boxes: s.data.map((b) => ({ id: b.id, title: titleOf(b, who), zoho: b.name, balance: b.balance, close: closes.find((c) => c.box === b.id)?.close || null, group: b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
+    boxes: s.data.map((b) => ({ id: b.id, title: b.name, balance: b.balance, close: closes.find((c) => c.box === b.id)?.close || null, group: b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
       // السالب أولاً، ثم الأكبر رصيداً
       .sort((a, b) => Number(b.balance < 0) - Number(a.balance < 0) || b.balance - a.balance),
   });
@@ -179,15 +142,13 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   if (!box || (user.role !== 'admin' && !isStaffBox(box))) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
 
   const snap = await boxSnap(env, box, page, refresh);
-  const who = await holders(env);
-  const names = new Map(list.data.map((b) => [b.name, titleOf(b, who)]));
   const { balance, txns, more } = snap.data;
   // عمليات التطبيق في هذا الصندوق، حيّةً من القاعدة: تطابقها الواجهة بحركات زوهو برقم الحركة، فتصير قائمة واحدة
   const [held, receipts, handovers, expenses, close] = page > 1 ? [] : await Promise.all([heldOf(env, id), receiptRows(env, user, id), handoverRows(env, user, id), expenseRows(env, user, id), closeOf(env, id, snap.data)]);
   return json({
     held, receipts, handovers, expenses, close,
-    linked: true, at: snap.at, today: todayAlgiers(), id, title: user.role === 'admin' ? titleOf(box, who) : 'صندوقي',
-    balance, more, moves: txns.map((t) => toMove(t, names)),
+    linked: true, at: snap.at, today: todayAlgiers(), id, title: user.role === 'admin' ? box.name : 'صندوقي',
+    balance, more, moves: txns.map((t) => toMove(t)),
   });
 }
 

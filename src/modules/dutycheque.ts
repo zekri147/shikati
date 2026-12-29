@@ -21,12 +21,12 @@ const NOTE_MAX = 150;
 const PHOTO_MAX = 1_900_000;     // سطر القاعدة لا يتجاوز 2 ميغابايت
 const REPEAT_DAYS = 45;          // كناس كل ثلاثي بالمبلغ نفسه، فالتنبيه أقصر من ثلاثي
 
-// الحسابات كما في شجرة حسابات زوهو. name: قائمة المصاريف في زوهو تعيد اسم الحساب دون معرّفه. re: من اسم المستفيد على الشيك، اقتراحاً يغيّره المستخدم
+// الحسابات بأسمائها في زوهو كما هي (بطلب ZEKRI يوم 29/12/2026): قائمة المصاريف في زوهو تعيد الاسم دون المعرّف، فإن تغيّر هناك فغيّره هنا. re: من اسم المستفيد على الشيك، اقتراحاً يغيّره المستخدم
 const KINDS = [
-  { id: 'tax', title: 'ضرائب وطوابع وغرامات', account: '7418406000000260838', name: 'Government Taxes', re: /imp[oôó]t|recette|receveur|tr[ée]sor|fisc|D\.?G\.?I\b|C\.?P\.?I\b|ضرائب|الضراي|خزينة/i },
-  { id: 'training', title: 'ضريبة التكوين', account: '7418406000001633207', name: 'Training Tax (Tax Formation)', re: /formation|تكوين/i },
-  { id: 'cnas', title: 'كناس (العمال)', account: '7418406000001633247', name: 'CNAS – Smail', re: /C\.?\s?N\.?\s?A\.?\s?S\b(?!\w)|كناس/i },
-  { id: 'casnos', title: 'كاسنوس (تقرت)', account: '7418406000003447043', name: 'CASNOS – Touggourt', re: /CASNOS|كاسنوس/i },
+  { id: 'tax', title: 'Government Taxes', account: '7418406000000260838', re: /imp[oôó]t|recette|receveur|tr[ée]sor|fisc|D\.?G\.?I\b|C\.?P\.?I\b|ضرائب|الضراي|خزينة/i },
+  { id: 'training', title: 'Training Tax (Tax Formation)', account: '7418406000001633207', re: /formation|تكوين/i },
+  { id: 'cnas', title: 'CNAS – Smail', account: '7418406000001633247', re: /C\.?\s?N\.?\s?A\.?\s?S\b(?!\w)|كناس/i },
+  { id: 'casnos', title: 'CASNOS – Touggourt', account: '7418406000003447043', re: /CASNOS|كاسنوس/i },
 ];
 export const dutyKinds = () => KINDS.map((k) => ({ id: k.id, title: k.title }));
 export const dutyFromPayee = (payee: string | null) => (payee && KINDS.slice().reverse().find((k) => k.re.test(payee))?.id) || null;
@@ -75,7 +75,7 @@ async function readPlan(env: Env, b: Body) {
   if (vendor) throw new HttpError(409, `شيك ${chq} من ${bank.label} مسجّل من قبل للمورد ${vendor.vendor}.`);
   // المبلغ نفسه للجهة نفسها قبل مدة قصيرة: قد يكون الشيك نفسه سُجّل دون رقمه
   const gap = (x: ZExpense) => Math.abs(Date.parse(str(x.date)) - Date.parse(date)) / 86_400_000;
-  const twin = expenses.find((x) => str(x.account_name) === kind.name && Math.abs((Number(x.total ?? x.amount) || 0) - amount) < 0.005 && gap(x) <= REPEAT_DAYS)
+  const twin = expenses.find((x) => str(x.account_name) === kind.title && Math.abs((Number(x.total ?? x.amount) || 0) - amount) < 0.005 && gap(x) <= REPEAT_DAYS)
     || await env.DB.prepare("SELECT date FROM duty_cheques WHERE state = 'done' AND account_id = ? AND ABS(amount - ?) < 0.005 AND ABS(julianday(date) - julianday(?)) <= ? LIMIT 1")
       .bind(kind.account, amount, date, REPEAT_DAYS).first<{ date: string }>();
   return { kind, amount, chq, bankKey, bank, date, note, repeated: twin ? str(twin.date) : null };

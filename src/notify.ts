@@ -139,10 +139,11 @@ export async function notifyExpense(env: Env, actor: User, kind: 'ask' | 'approv
     const ids = to.filter((x) => x !== actor.id);
     if (!ids.length || isTrial(env) || !(await getNotifySettings(env)).handover) return;
     const m = money(r.amount);
+    const name = `\u2068${r.kind}\u2069`;
     const text: Record<typeof kind, [string, string]> = {
-      ask: ['مصروف ينتظر موافقتك', `${r.display_name}: ${r.kind}، ${m}. راجع الوصف والوصل، ثم وافق أو ارفض.`],
-      approve: ['وُوفق على مصروفك', `وافق ${actor.display_name} على ${r.kind}، ${m}، فخرج المبلغ من صندوقك.`],
-      refuse: ['رُفض مصروفك', `رفض ${actor.display_name} ${r.kind}، ${m}${r.message ? `: ${r.message}` : ''}. لم يُسجَّل شيء.`],
+      ask: ['مصروف ينتظر موافقتك', `${r.display_name}: ${name}، ${m}. راجع الوصف والوصل، ثم وافق أو ارفض.`],
+      approve: ['وُوفق على مصروفك', `وافق ${actor.display_name} على ${name}، ${m}، فخرج المبلغ من صندوقك.`],
+      refuse: ['رُفض مصروفك', `رفض ${actor.display_name} ${name}، ${m}${r.message ? `: ${r.message}` : ''}. لم يُسجَّل شيء.`],
     };
     await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: EXPENSE_URL, tag: kind === 'ask' ? 'expense-in' : 'expense-out', chime: true });
   } catch (e) {

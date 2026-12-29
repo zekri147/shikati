@@ -246,6 +246,7 @@ const fundsOf = (id) => Object.entries(txns).filter(([, t]) => t.transaction_typ
 const expenses = {};
 const spentOf = (id) => Object.values(expenses).filter((x) => x.paid_through_account_id === id).reverse();
 const boxBalance = (b) => Math.round((b[4] - spentOf(b[0]).reduce((t, x) => t + x.amount, 0) + cashIn(b[0]).reduce((t, p) => t + p.amount, 0) + fundsOf(b[0]).reduce((t, [, f]) => t + (f.to_account_id === b[0] ? f.amount : -f.amount), 0)) * 100) / 100;
+const typeName = (t) => t.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 function boxMoves(id) {
   const box = BOXES.find((b) => b[0] === id);
   const n = { '7418406000000000361': 260, '7418406000000260478': 6, '7418406000000260460': 3 }[id] || 0;
@@ -253,14 +254,14 @@ function boxMoves(id) {
   const spent = spentOf(id).map((x) => {
     const running_balance = Math.round(left * 100) / 100;
     left += x.amount;
-    return { transaction_id: x.expense_id, date: x.date, amount: x.amount, transaction_type: 'expense', debit_or_credit: 'credit', payee: '', offset_account_name: 'Transport of Goods', offset_account_code: '624-02', reference_number: '', description: x.description, running_balance };
+    return { transaction_id: x.expense_id, date: x.date, amount: x.amount, transaction_type: 'expense', transaction_type_formatted: 'Expense', debit_or_credit: 'credit', payee: '', offset_account_name: 'Transport of Goods', offset_account_code: '624-02', reference_number: '', description: x.description, running_balance };
   });
   const funds = fundsOf(id).map(([tid, f]) => {
     const running_balance = Math.round(left * 100) / 100;
     const isIn = f.to_account_id === id;
     left -= isIn ? f.amount : -f.amount;
     const other = BOXES.find((b) => b[0] === (isIn ? f.from_account_id : f.to_account_id));
-    return { transaction_id: tid, date: f.date, amount: f.amount, transaction_type: 'transfer_fund', debit_or_credit: isIn ? 'debit' : 'credit', payee: '', offset_account_name: other?.[1], offset_account_code: other?.[2], reference_number: '', description: f.description, running_balance };
+    return { transaction_id: tid, date: f.date, amount: f.amount, transaction_type: 'transfer_fund', transaction_type_formatted: 'Transfer Fund', debit_or_credit: isIn ? 'debit' : 'credit', payee: '', offset_account_name: other?.[1], offset_account_code: other?.[2], reference_number: '', description: f.description, running_balance };
   });
   const cash = cashIn(id).map((p) => {
     const running_balance = Math.round(left * 100) / 100;
@@ -271,7 +272,7 @@ function boxMoves(id) {
     const [transaction_type, debit_or_credit, amount, payee, offset_account_code, offset_account_name, reference_number = '', description = ''] = BOX_PATTERN[(id.endsWith('478') ? i + 5 : i) % BOX_PATTERN.length];
     const running_balance = Math.round(left * 100) / 100;
     left -= debit_or_credit === 'debit' ? amount : -amount;
-    return { transaction_id: `9${id.slice(-6)}${String(i).padStart(4, '0')}`, date: day(-Math.floor(i / 4)), amount, transaction_type, transaction_type_formatted: 'Other', debit_or_credit, payee, offset_account_code, offset_account_name, reference_number, description, running_balance };
+    return { transaction_id: `9${id.slice(-6)}${String(i).padStart(4, '0')}`, date: day(-Math.floor(i / 4)), amount, transaction_type, transaction_type_formatted: typeName(transaction_type), debit_or_credit, payee, offset_account_code, offset_account_name, reference_number, description, running_balance };
   }));
 }
 

@@ -4,7 +4,7 @@ import { zohoGet } from '../zoho';
 import { audit } from '../audit';
 import { notifyExpense } from '../notify';
 import { todayAlgiers } from './constants';
-import { boxOf, dropBox, holders, titleOf } from './box';
+import { boxOf, dropBox } from './box';
 import { heldOf, heldSql, writingOf } from './boxheld';
 import { admins, freshBoxes } from './cashhandover';
 import { parseImage } from './ocr';
@@ -29,41 +29,46 @@ const ALGER = '7418406000000093289';
 // صندوقا أمين وإسماعيل في الجزائر، والباقي في العلمة، كما تُسجَّل مصاريفهم في زوهو
 const ALGER_BOXES = new Set(['7418406000000000361', '7418406000000260478']);
 
-// الأنواع بالعربية وحساب كل منها في زوهو، الأكثر استعمالاً أولاً.
-// ليس هنا عمداً: سحب الشركاء والأجور والإيجار والأصول والضرائب، تبقى في زوهو
-interface Kind { id: string; title: string; account?: string; cars?: 'fuel' | 'repair'; hint?: string }
-const KINDS: Kind[] = [
-  { id: 'goods', title: 'نقل السلع', account: '7418406000001347255' },
-  { id: 'fuel', title: 'وقود', cars: 'fuel', hint: 'اختر السيارة' },
-  { id: 'delivery', title: 'شركات التوصيل', account: '7418406000000260750' },
-  { id: 'clark', title: 'كراء الكلارك', account: '7418406000000570274' },
-  { id: 'repair', title: 'صيانة سيارة أو رافعة', cars: 'repair', hint: 'اختر السيارة' },
-  { id: 'housing', title: 'لوازم سكن العمال', account: '7418406000013574302' },
-  { id: 'phone', title: 'إنترنت وهاتف', account: '7418406000000260862' },
-  { id: 'meals', title: 'وجبات', account: '7418406000001155054' },
-  { id: 'office', title: 'لوازم المكتب', account: '7418406000000260734' },
-  { id: 'warehouse', title: 'لوازم المخزن', account: '7418406000000260742' },
-  { id: 'water', title: 'ماء وغاز وخدمات', account: '7418406000000260726' },
-  { id: 'power', title: 'كهرباء', account: '7418406000001134477' },
-  { id: 'premises', title: 'صيانة المحل', account: '7418406000013547252' },
-  { id: 'devices', title: 'تصليح هاتف أو حاسوب', account: '7418406000014365012' },
-  { id: 'travel', title: 'سفر ومهمات', account: '7418406000000811905' },
-  { id: 'parking', title: 'موقف سيارات', account: '7418406000000996119' },
-  { id: 'gifts', title: 'هدايا الزبائن', account: '7418406000000260870' },
-  { id: 'service', title: 'خدمة ما بعد البيع', account: '7418406000009849062' },
-  { id: 'packaging', title: 'تغليف وتصميم', account: '7418406000000260854' },
-  { id: 'tools', title: 'أدوات صغيرة', account: '7418406000013566296', hint: 'حتى 30,000 دج للقطعة' },
+// الأنواع بأسماء حساباتها في زوهو كما هي، دون ترجمة (بطلب ZEKRI يوم 29/12/2026)، الأكثر استعمالاً أولاً.
+// إن تغيّر اسم حساب في زوهو فغيّره هنا. ليس هنا عمداً: سحب الشركاء والأجور والإيجار والأصول والضرائب، تبقى في زوهو
+interface Account { id: string; title: string; account: string }
+const KINDS: (Omit<Account, 'account'> & { account?: string; hint?: string })[] = [
+  { id: 'goods', title: 'Transport of Goods', account: '7418406000001347255' },
+  { id: 'vehicle', title: 'Vehicle Expenses', hint: 'Fuel / Maintenance' },
+  { id: 'delivery', title: 'Delivery Companies Fees', account: '7418406000000260750' },
+  { id: 'clark', title: 'Forklift Rental (Clark)', account: '7418406000000570274' },
+  { id: 'housing', title: 'Staff Housing Supplies', account: '7418406000013574302' },
+  { id: 'phone', title: 'Internet & Phone', account: '7418406000000260862' },
+  { id: 'meals', title: 'Meal Expenses', account: '7418406000001155054' },
+  { id: 'office', title: 'Office Supplies', account: '7418406000000260734' },
+  { id: 'warehouse', title: 'Warehouse Supplies', account: '7418406000000260742' },
+  { id: 'water', title: 'Utilities', account: '7418406000000260726' },
+  { id: 'power', title: 'Electricity', account: '7418406000001134477' },
+  { id: 'premises', title: 'Premises Maintenance', account: '7418406000013547252' },
+  { id: 'devices', title: 'Equipment Maintenance', account: '7418406000014365012' },
+  { id: 'travel', title: 'Travel & Missions (Voyage)', account: '7418406000000811905' },
+  { id: 'parking', title: 'Parking', account: '7418406000000996119' },
+  { id: 'gifts', title: 'Gifts & Customer Relations', account: '7418406000000260870' },
+  { id: 'service', title: 'After-Sales Service', account: '7418406000009849062' },
+  { id: 'packaging', title: 'Packaging & Design', account: '7418406000000260854' },
+  { id: 'tools', title: 'Small Equipment (up to 30,000 DA)', account: '7418406000013566296' },
 ];
-const CARS: { id: string; title: string; fuel?: string; repair?: string }[] = [
-  { id: 'scudo', title: 'سكودو', fuel: '7418406000000260782', repair: '7418406000000260790' },
-  { id: 'coolray', title: 'كولراي', fuel: '7418406000002900470', repair: '7418406000002900478' },
-  { id: 'coxi', title: 'كوكسي', fuel: '7418406000000260798', repair: '7418406000000260806' },
-  { id: 'geely', title: 'جيلي', fuel: '7418406000013585022', repair: '7418406000013570600' },
-  { id: 'vms', title: 'سيارة VMS', fuel: '7418406000007213590', repair: '7418406000007213594' },
-  { id: 'hyster', title: 'رافعتنا (هيستر)', fuel: '7418406000001879130', repair: '7418406000001879138' },
-  { id: 'none', title: 'ليس لسيارة', fuel: '7418406000000235558' },
+// حسابات «Vehicle Expenses»: لكل سيارة حسابان. ومعها الوقود الذي ليس لسيارة معيّنة، وإن كان في زوهو خارج هذه المجموعة
+const VEHICLES: Account[] = [
+  { id: 'scudo-fuel', title: 'Scudo – Fuel', account: '7418406000000260782' },
+  { id: 'scudo-repair', title: 'Scudo – Maintenance', account: '7418406000000260790' },
+  { id: 'coolray-fuel', title: 'Coolray – Fuel', account: '7418406000002900470' },
+  { id: 'coolray-repair', title: 'Coolray – Maintenance', account: '7418406000002900478' },
+  { id: 'coxi-fuel', title: 'Coxi – Fuel', account: '7418406000000260798' },
+  { id: 'coxi-repair', title: 'Coxi – Maintenance', account: '7418406000000260806' },
+  { id: 'geely-fuel', title: 'Geely – Fuel (Vehicle-Zakaria)', account: '7418406000013585022' },
+  { id: 'geely-repair', title: 'Geely – Maintenance', account: '7418406000013570600' },
+  { id: 'vms-fuel', title: 'VMS – Fuel', account: '7418406000007213590' },
+  { id: 'vms-repair', title: 'VMS – Maintenance', account: '7418406000007213594' },
+  { id: 'hyster-fuel', title: 'Hyster – Fuel', account: '7418406000001879130' },
+  { id: 'hyster-repair', title: 'Hyster – Maintenance', account: '7418406000001879138' },
+  { id: 'none-fuel', title: 'Fuel – No Specific Vehicle', account: '7418406000000235558' },
 ];
-const CAR_WORD = { fuel: 'وقود', repair: 'صيانة' };
 
 const str = (v: unknown) => String(v ?? '').trim();
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -88,7 +93,7 @@ export async function expenseOptions(env: Env, user: User): Promise<Response> {
   const held = await heldOf(env, box.id);
   return json({
     available: round2(box.balance - held), held, limit: LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN,
-    kinds: KINDS.map((k) => ({ id: k.id, title: k.title, hint: k.hint || null, cars: k.cars ? CARS.filter((c) => c[k.cars!]).map((c) => ({ id: c.id, title: c.title })) : null })),
+    kinds: KINDS.map((k) => ({ id: k.id, title: k.title, hint: k.hint || null, cars: k.account ? null : VEHICLES.map((v) => ({ id: v.id, title: v.title })) })),
   });
 }
 
@@ -111,21 +116,20 @@ async function readPlan(env: Env, user: User, b: Body) {
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
   const kind = KINDS.find((k) => k.id === str(b.kind));
   if (!kind) throw new HttpError(400, 'اختر نوع المصروف.');
-  const car = kind.cars ? CARS.find((c) => c.id === str(b.car) && c[kind.cars!]) : null;
-  if (kind.cars && !car) throw new HttpError(400, 'اختر السيارة.');
-  const account = kind.cars ? car![kind.cars]! : kind.account!;
-  const label = kind.cars ? (car!.id === 'none' ? CAR_WORD[kind.cars] : `${CAR_WORD[kind.cars]} ${car!.title}`) : kind.title;
+  const vehicle = kind.account ? undefined : VEHICLES.find((v) => v.id === str(b.car));
+  const account = kind.account || vehicle?.account;
+  if (!account) throw new HttpError(400, 'اختر السيارة.');
+  const label = vehicle?.title || kind.title;
   const note = str(b.note).replace(/\s+/g, ' ').slice(0, NOTE_MAX);
   if (note.length < NOTE_MIN) throw new HttpError(400, 'اكتب وصف المصروف: ماذا دفعت ولمن.');
   const own = await boxOf(env, user);
-  const [boxes, names] = await Promise.all([freshBoxes(env, own.id), holders(env)]);
-  const box = boxes.find((x) => x.id === own.id);
+  const box = (await freshBoxes(env, own.id)).find((x) => x.id === own.id);
   if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
   const held = await heldOf(env, box.id);
   const available = round2(box.balance - held);
   if (available < amount) throw short(held);
   const date = todayAlgiers();
-  return { amount, account, label, note, box, boxName: titleOf(box, names), held, available, date, approval: amount > LIMIT, repeated: await sameToday(env, box.id, amount, date) };
+  return { amount, account, label, note, box, boxName: box.name, held, available, date, approval: amount > LIMIT, repeated: await sameToday(env, box.id, amount, date) };
 }
 const short = (held: number) => new HttpError(409, held > 0
   ? 'المبلغ أكبر من المتاح في صندوقك: جزء من رصيده في تسليم أو مصروف لم ينتهِ بعد.' : 'المبلغ أكبر من رصيد صندوقك. لا يُسجَّل مصروف بنقد ليس فيه.');

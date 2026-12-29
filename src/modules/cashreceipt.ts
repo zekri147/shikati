@@ -5,7 +5,7 @@ import { isReconciled, LOCKED } from './reconciled';
 import { audit } from '../audit';
 import { LOCATIONS, todayAlgiers } from './constants';
 import { allocate, searchContacts, type Allocation } from './register';
-import { boxOf, dropBox, holders, listBoxes, titleOf } from './box';
+import { boxOf, dropBox, listBoxes } from './box';
 import { heldOf } from './boxheld';
 
 // القبض النقدي من عميل (بموافقة ZEKRI يوم 26/12/2026): دفعة عميل بطريقة «نقد» في صندوق الموظف المربوط به وحده،
@@ -198,8 +198,8 @@ export async function receiptRows(env: Env, user: User, box?: string) {
   const stmt = env.DB.prepare(
     "SELECT request_id, state, user_id, display_name, box, customer, amount, date, started_at, payment_id FROM cash_receipts WHERE state IN ('done', 'unknown') " +
     `AND started_at >= datetime('now', '-30 days')${by && ' AND ' + by} ORDER BY started_at DESC LIMIT 200`);
-  const [{ results }, boxes, who] = await Promise.all([(by ? stmt.bind(box || user.id) : stmt).all<Row>(), listBoxes(env), holders(env)]);
-  const titles = new Map(boxes.data.map((b) => [b.id, titleOf(b, who)]));
+  const [{ results }, boxes] = await Promise.all([(by ? stmt.bind(box || user.id) : stmt).all<Row>(), listBoxes(env)]);
+  const titles = new Map(boxes.data.map((b) => [b.id, b.name]));
   return results.map((r) => ({
     id: r.request_id, payment_id: r.payment_id, state: r.state, customer: r.customer || 'زبون', amount: r.amount, date: r.date, started_at: r.started_at,
     by: r.display_name, box: titles.get(r.box) || 'صندوق', blocker: undoBlocker(user, r),
