@@ -76,17 +76,13 @@ export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   return id ? <Ledger key={id} me={me} id={id} /> : <AllBoxes me={me} />;
 }
 
-// ما لا موظف له يأتي باسمه الإنجليزي في زوهو: يُعرض بالعربية، وما لا نعرفه يبقى كما هو
-const BOX_AR: [RegExp, string][] = [[/^coffer\s+el\s*eulma$/i, 'خزنة العلمة'], [/^coffer\s+alger$/i, 'خزنة الجزائر'], [/^cash box\s*[–-]\s*workshop$/i, 'صندوق الورشة'], [/^cash box\s*[–-]\s*(.+)$/i, 'صندوق $1']];
-export const boxTitle = (t: string) => { const m = BOX_AR.find(([r]) => r.test(t.trim())); return m ? t.trim().replace(m[0], m[1]) : t; };
-
 // رأس الشاشة: الرجوع والاسم ووقت التحديث، ثم الرصيد
 function Head({ title, up, label, value, at, busy, onRefresh, children }: {
   title: string; up: 'home' | 'box'; label: string; value?: number; at: number; busy: boolean; onRefresh: () => void; children?: React.ReactNode;
 }) {
   return (
     <>
-      <ScreenHead title={<bdi>{boxTitle(title)}</bdi>} up={up} />
+      <ScreenHead title={<bdi>{title}</bdi>} up={up} />
       {value === undefined ? null : (
         <>
           <div className="mt-6 flex min-h-11 items-center justify-between gap-3">
@@ -131,7 +127,7 @@ function AllBoxes({ me }: { me: Me }) {
                       <a href={'#box/c/' + b.id} data-box={b.id} aria-label={`${b.title}، ${fmtAmount(b.balance)}${b.balance < 0 ? '، بالسالب' : ''}`}
                         className={PLAIN_ROW}>
                         <span className="flex min-w-0 flex-1 flex-col leading-snug">
-                          <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{g === 'staff' ? b.title.replace(/^صندوق /, '') : boxTitle(b.title)}</bdi></span>
+                          <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{b.title}</bdi></span>
                           {b.balance < 0 ? <span className="flex items-center gap-1 text-sm font-semibold text-danger"><TriangleAlert aria-hidden className="size-4" />بالسالب</span> : null}
                           <CloseLine c={b.close} today={data.today} />
                         </span>

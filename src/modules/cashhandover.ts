@@ -7,7 +7,7 @@ import { notifyCash } from '../notify';
 import { can, sectionsSql } from '../sections';
 import { todayAlgiers } from './constants';
 import { heldOf, heldSql, writingOf } from './boxheld';
-import { boxOf, dropBox, holders, isStaffBox, linkedBox, listBoxes, titleOf, type Box } from './box';
+import { boxOf, dropBox, isStaffBox, linkedBox, listBoxes, type Box } from './box';
 
 // تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): الموظف يسلّم من صندوقه، والمستلم يؤكد أو يرفض.
 // لا شيء في زوهو قبل التأكيد، ثم تحويل واحد بين الصندوقين (transfer_fund) بتاريخ يوم الاستلام.
@@ -51,12 +51,12 @@ export async function freshBoxes(env: Env, ...ids: string[]): Promise<Box[]> {
 // ——— الصناديق التي يختار منها ———
 
 export async function handoverBoxes(env: Env, user: User): Promise<Response> {
-  const [who, names, linked] = await Promise.all([confirmers(env), holders(env), linkedBox(env, user)]);
+  const [who, linked] = await Promise.all([confirmers(env), linkedBox(env, user)]);
   if (user.role === 'admin') {
     const boxes = (await listBoxes(env)).data;
     return json({
       from: null,
-      boxes: boxes.map((b) => ({ id: b.id, title: titleOf(b, names), safe: isSafe(b), mine: b.id === linked, balance: b.balance }))
+      boxes: boxes.map((b) => ({ id: b.id, title: b.name, safe: isSafe(b), mine: b.id === linked, balance: b.balance }))
         .sort((a, b) => Number(b.safe) - Number(a.safe)),
     });
   }
@@ -65,7 +65,7 @@ export async function handoverBoxes(env: Env, user: User): Promise<Response> {
   return json({
     from: { id: mine.id, balance: mine.balance, held, available: round2(mine.balance - held) },
     // أرصدة الزملاء لا تُرسل
-    boxes: data.filter((b) => isStaffBox(b) && b.id !== mine.id).map((b) => ({ id: b.id, title: titleOf(b, names), confirmer: who.get(b.id)?.name || null }))
+    boxes: data.filter((b) => isStaffBox(b) && b.id !== mine.id).map((b) => ({ id: b.id, title: b.name, confirmer: who.get(b.id)?.name || null }))
       .sort((a, b) => Number(!!b.confirmer) - Number(!!a.confirmer)),
   });
 }
@@ -81,7 +81,7 @@ async function readPlan(env: Env, user: User, b: Body) {
   const admin = user.role === 'admin';
   // الموظف: من صندوقه المربوط به دائماً، لا من الطلب
   const own = admin ? null : await boxOf(env, user);
-  const [who, names, linked] = await Promise.all([confirmers(env), holders(env), linkedBox(env, user)]);
+  const [who, linked] = await Promise.all([confirmers(env), linkedBox(env, user)]);
   const boxes = await freshBoxes(env, own?.id || str(b.from));
   const from = boxes.find((x) => x.id === (own?.id || str(b.from)));
   const to = boxes.find((x) => x.id === str(b.to));
@@ -92,7 +92,7 @@ async function readPlan(env: Env, user: User, b: Body) {
   const direct = admin && (isSafe(from) || isSafe(to));
   if (admin && !direct && !(from.id === linked && isStaffBox(to))) throw new HttpError(400, 'اختر خزنة في أحد الطرفين. التسليم بين موظفين يبدأ من هاتف من يسلّم، ويؤكده المستلم.');
   const held = await heldOf(env, from.id);
-  return { amount, note, from, to, fromName: titleOf(from, names), toName: titleOf(to, names), direct, held, available: round2(from.balance - held), confirmer: who.get(to.id) || null };
+  return { amount, note, from, to, fromName: from.name, toName: to.name, direct, held, available: round2(from.balance - held), confirmer: who.get(to.id) || null };
 }
 
 const shortText = (p: { available: number; held: number }) =>

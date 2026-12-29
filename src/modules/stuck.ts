@@ -81,12 +81,12 @@ const KINDS: Record<Kind, KindDef> = {
   cash_expense: {
     table: 'cash_expenses', key: 'request_id', label: 'مصروف نقدي', canDone: true,
     check: 'ابحث في حركات الصندوق في زوهو عن مصروف بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن وُجد فأضف صورة الوصل هناك. وإن لم يُنشأ، يسجّله الموظف من جديد.',
-    select: "request_id AS key, display_name, box_name || '، ' || kind AS party, NULL AS ref, amount, message, state, started_at, expense_id AS payment_id",
+    select: "request_id AS key, display_name, box_name || '، ' || char(8296) || kind || char(8297) AS party, NULL AS ref, amount, message, state, started_at, expense_id AS payment_id",
   },
   duty_cheque: {
     table: 'duty_cheques', key: 'request_id', label: 'شيك ضرائب أو كناس', canDone: true,
     check: 'ابحث في مصاريف البنك في زوهو عن رقم الشيك في المرجع: هل أُنشئ المصروف؟ إن وُجد فأضف صورة الشيك هناك.',
-    select: "request_id AS key, display_name, kind AS party, cheque_number AS ref, amount, message, state, started_at, expense_id AS payment_id",
+    select: "request_id AS key, display_name, char(8296) || kind || char(8297) AS party, cheque_number AS ref, amount, message, state, started_at, expense_id AS payment_id",
   },
   // يحسمها التطبيق وحده بعد دقائق بقراءة زوهو. تبقى هنا إن تعذّرت القراءة
   box_reconcile: {

@@ -121,6 +121,19 @@ const shut = (counted, o = {}) => amine('/api/m/box/close', { request_id: random
 const state = async () => (await amine('/api/m/box/moves')).d.close;
 const writes = async () => (await (await fetch(Z + '/__log')).json()).filter((l) => /^(FUND|POST|PUT|DELETE) /.test(l)).length;
 const w0 = await writes();
+// ——— أسماء زوهو كما هي (29/12/2026) ———
+const ARABIC = /[\u0600-\u06ff]/;
+r = (await amine('/api/m/box/expense/options')).d;
+const cars = r.kinds.find((k) => k.cars)?.cars || [];
+ok('أنواع المصروف بأسماء زوهو', r.kinds.length === 19 && cars.length === 13 && ![...r.kinds, ...cars].some((k) => ARABIC.test(k.title + (k.hint || ''))), r.kinds);
+ok('السيارة لازمة لحسابات السيارات', (await amine('/api/m/box/expense/preview', { kind: 'vehicle', amount: 100, note: 'وقود' })).s === 400);
+r = await amine('/api/m/box/expense/preview', { kind: 'vehicle', car: 'geely-fuel', amount: 100, note: 'وقود' });
+ok('واسم حساب السيارة كما في زوهو', r.d?.label === 'Geely – Fuel (Vehicle-Zakaria)', r);
+r = (await boss('/api/m/box/list')).d;
+ok('الصناديق بأسماء زوهو', r.boxes.length === 9 && !r.boxes.some((b) => ARABIC.test(b.title)), r.boxes);
+r = (await boss('/api/m/box/moves?account=7418406000000000361')).d;
+ok('الحركات بنوعها وحسابها في زوهو', r.title === 'Cash Box – Amine' && r.moves.some((m) => m.type === 'Expense' && m.what === 'Transport of Goods') && !r.moves.some((m) => ARABIC.test(m.type)), r.moves.slice(0, 3));
+
 ok('صندوق لم يُعدّ بعد', (await state()).state === 'never');
 await tick('17');
 ok('السادسة مساءً: تذكير لمن تحرّك صندوقه', (await pushedTo('amine')) === 1, await pushedTo('amine'));

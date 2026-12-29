@@ -1,0 +1,78 @@
+-- الأسماء كما هي في زوهو، دون ترجمة (بطلب ZEKRI يوم 29/12/2026). الحساب والصندوق محفوظان بمعرّفيهما، والاسم للعرض وحده.
+-- العمليات المسجّلة من قبل حُفظت بالاسم العربي، فتأخذ هنا اسمها في زوهو. لا يمسّ المبالغ ولا الحالات ولا السجل.
+UPDATE cash_expenses SET kind = CASE account_id
+  WHEN '7418406000001347255' THEN 'Transport of Goods'
+  WHEN '7418406000000260750' THEN 'Delivery Companies Fees'
+  WHEN '7418406000000570274' THEN 'Forklift Rental (Clark)'
+  WHEN '7418406000013574302' THEN 'Staff Housing Supplies'
+  WHEN '7418406000000260862' THEN 'Internet & Phone'
+  WHEN '7418406000001155054' THEN 'Meal Expenses'
+  WHEN '7418406000000260734' THEN 'Office Supplies'
+  WHEN '7418406000000260742' THEN 'Warehouse Supplies'
+  WHEN '7418406000000260726' THEN 'Utilities'
+  WHEN '7418406000001134477' THEN 'Electricity'
+  WHEN '7418406000013547252' THEN 'Premises Maintenance'
+  WHEN '7418406000014365012' THEN 'Equipment Maintenance'
+  WHEN '7418406000000811905' THEN 'Travel & Missions (Voyage)'
+  WHEN '7418406000000996119' THEN 'Parking'
+  WHEN '7418406000000260870' THEN 'Gifts & Customer Relations'
+  WHEN '7418406000009849062' THEN 'After-Sales Service'
+  WHEN '7418406000000260854' THEN 'Packaging & Design'
+  WHEN '7418406000013566296' THEN 'Small Equipment (up to 30,000 DA)'
+  WHEN '7418406000000260782' THEN 'Scudo – Fuel'
+  WHEN '7418406000000260790' THEN 'Scudo – Maintenance'
+  WHEN '7418406000002900470' THEN 'Coolray – Fuel'
+  WHEN '7418406000002900478' THEN 'Coolray – Maintenance'
+  WHEN '7418406000000260798' THEN 'Coxi – Fuel'
+  WHEN '7418406000000260806' THEN 'Coxi – Maintenance'
+  WHEN '7418406000013585022' THEN 'Geely – Fuel (Vehicle-Zakaria)'
+  WHEN '7418406000013570600' THEN 'Geely – Maintenance'
+  WHEN '7418406000007213590' THEN 'VMS – Fuel'
+  WHEN '7418406000007213594' THEN 'VMS – Maintenance'
+  WHEN '7418406000001879130' THEN 'Hyster – Fuel'
+  WHEN '7418406000001879138' THEN 'Hyster – Maintenance'
+  WHEN '7418406000000235558' THEN 'Fuel – No Specific Vehicle'
+  ELSE kind END;
+
+UPDATE duty_cheques SET kind = CASE account_id
+  WHEN '7418406000000260838' THEN 'Government Taxes'
+  WHEN '7418406000001633207' THEN 'Training Tax (Tax Formation)'
+  WHEN '7418406000001633247' THEN 'CNAS – Smail'
+  WHEN '7418406000003447043' THEN 'CASNOS – Touggourt'
+  ELSE kind END;
+
+UPDATE cash_expenses SET box_name = CASE box
+  WHEN '7418406000000000361' THEN 'Cash Box – Amine'
+  WHEN '7418406000006154296' THEN 'Cash Box – Brahim'
+  WHEN '7418406000000260478' THEN 'Cash Box – Smail'
+  WHEN '7418406000012813002' THEN 'Cash Box – Workshop'
+  WHEN '7418406000002900904' THEN 'Cash Box – Yacine'
+  WHEN '7418406000000260460' THEN 'Cash Box – Zakaria'
+  WHEN '7418406000004604696' THEN 'Cash Box – Zekri Ben Omer'
+  WHEN '7418406000008443015' THEN 'COFFER ALGER'
+  WHEN '7418406000000811491' THEN 'COFFER EL EULMA'
+  ELSE box_name END;
+
+UPDATE cash_handovers SET from_name = CASE from_box
+  WHEN '7418406000000000361' THEN 'Cash Box – Amine'
+  WHEN '7418406000006154296' THEN 'Cash Box – Brahim'
+  WHEN '7418406000000260478' THEN 'Cash Box – Smail'
+  WHEN '7418406000012813002' THEN 'Cash Box – Workshop'
+  WHEN '7418406000002900904' THEN 'Cash Box – Yacine'
+  WHEN '7418406000000260460' THEN 'Cash Box – Zakaria'
+  WHEN '7418406000004604696' THEN 'Cash Box – Zekri Ben Omer'
+  WHEN '7418406000008443015' THEN 'COFFER ALGER'
+  WHEN '7418406000000811491' THEN 'COFFER EL EULMA'
+  ELSE from_name END;
+
+UPDATE cash_handovers SET to_name = CASE to_box
+  WHEN '7418406000000000361' THEN 'Cash Box – Amine'
+  WHEN '7418406000006154296' THEN 'Cash Box – Brahim'
+  WHEN '7418406000000260478' THEN 'Cash Box – Smail'
+  WHEN '7418406000012813002' THEN 'Cash Box – Workshop'
+  WHEN '7418406000002900904' THEN 'Cash Box – Yacine'
+  WHEN '7418406000000260460' THEN 'Cash Box – Zakaria'
+  WHEN '7418406000004604696' THEN 'Cash Box – Zekri Ben Omer'
+  WHEN '7418406000008443015' THEN 'COFFER ALGER'
+  WHEN '7418406000000811491' THEN 'COFFER EL EULMA'
+  ELSE to_name END;

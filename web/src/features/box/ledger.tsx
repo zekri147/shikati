@@ -14,7 +14,7 @@ import { ExpenseCard, type Expense } from './expense';
 import { HandoverCard, type Handover } from './handover';
 import { ReceiptCard, type Receipt } from './receipt';
 
-export type Move = { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number; lock?: boolean };
+export type Move = { id: string; date: string; in: boolean; amount: number; kind: string; type: string; what: string; note: string; balance: number; lock?: boolean };
 export type Ops = { receipts: Receipt[]; handovers: Handover[]; expenses: Expense[] };
 type Op = { kind: 'receipt'; x: Receipt } | { kind: 'handover'; x: Handover } | { kind: 'expense'; x: Expense };
 // in: دخل أو خرج، أو null لما لم يغيّر الرصيد. time: وقت التسجيل من التطبيق، وزوهو لا يعطي إلا اليوم
@@ -24,9 +24,10 @@ export type Entry = { key: string; date: string; in: boolean | null; title: stri
 const dayOf = (at: string) => new Date(at.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA', { timeZone: 'Africa/Algiers' });
 const clock = (at: string) => fmtDateTime(at).split(' ')[1] || '';
 const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
-const boxName = (t: string) => t.replace(/^صندوق (?!الورشة)/, '');
+// اسم من زوهو داخل جملة عربية: معزول الاتجاه، وإلا انقلب القوس في آخره
+const iso = (t: string) => `\u2068${t}\u2069`;
 
-const TYPE_OF = { receipt: ['قبض من زبون'], expense: ['مصروف', 'سحب شريك'], handover: ['تحويل من', 'تحويل إلى'] };
+const KIND_OF = { receipt: 'customer_payment', expense: 'expense', handover: 'transfer_fund' };
 const whenOf = (op: Op) => (op.kind === 'receipt' ? op.x.started_at : op.x.at);
 const dateOf = (op: Op) => op.x.date || dayOf(whenOf(op));
 const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
@@ -34,18 +35,18 @@ const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
 // بكلام الموظف عن صندوقه، وباسم العملية للمدير
 function opText(op: Op, admin: boolean): { title: string; sub: string; in: boolean } {
   if (op.kind === 'receipt') return { title: `${admin ? 'قبض' : 'قبضت'} من ${op.x.customer}`, sub: '', in: true };
-  if (op.kind === 'expense') return { title: `${admin ? 'مصروف' : 'صرفت'}: ${op.x.kind}`, sub: op.x.note, in: false };
+  if (op.kind === 'expense') return { title: `${admin ? 'مصروف' : 'صرفت'}: ${iso(op.x.kind)}`, sub: op.x.note, in: false };
   const h = op.x;
-  if (h.dir === 'in') return { title: `${admin ? 'استلام' : 'استلمت'} من ${boxName(h.from)}`, sub: h.note || '', in: true };
-  return { title: h.dir === 'out' ? `${admin ? 'تسليم' : 'سلّمت'} إلى ${boxName(h.to)}` : `من ${boxName(h.from)} إلى ${boxName(h.to)}`, sub: h.note || '', in: false };
+  if (h.dir === 'in') return { title: `${admin ? 'استلام' : 'استلمت'} من ${iso(h.from)}`, sub: h.note || '', in: true };
+  return { title: h.dir === 'out' ? `${admin ? 'تسليم' : 'سلّمت'} إلى ${iso(h.to)}` : `من ${iso(h.from)} إلى ${iso(h.to)}`, sub: h.note || '', in: false };
 }
 function moveText(m: Move, admin: boolean): string {
   if (!m.what) return m.type;
-  if (m.type === 'قبض من زبون') return `${admin ? 'قبض' : 'قبضت'} من ${m.what}`;
-  if (m.type === 'مصروف') return `${admin ? 'مصروف' : 'صرفت'}: ${m.what}`;
-  if (m.type === 'تحويل من') return `${admin ? 'استلام' : 'استلمت'} من ${boxName(m.what)}`;
-  if (m.type === 'تحويل إلى') return `${admin ? 'تسليم' : 'سلّمت'} إلى ${boxName(m.what)}`;
-  return `${m.type}: ${m.what}`;
+  const what = iso(m.what);
+  if (m.kind === 'customer_payment') return `${admin ? 'قبض' : 'قبضت'} من ${what}`;
+  if (m.kind === 'expense') return `${admin ? 'مصروف' : 'صرفت'}: ${what}`;
+  if (m.kind === 'transfer_fund') return m.in ? `${admin ? 'استلام' : 'استلمت'} من ${what}` : `${admin ? 'تسليم' : 'سلّمت'} إلى ${what}`;
+  return `${m.type}: ${what}`;
 }
 
 const BADGES: Record<string, string> = { refused: 'مرفوض', failed: 'لم يُسجَّل', unknown: 'بانتظار التحقق', pending: 'قيد التسجيل' };
@@ -66,7 +67,7 @@ export function buildLedger(moves: Move[], ops: Ops, admin: boolean, more: boole
   const used = new Set<Op>();
   const list = moves.map((m): Entry => {
     // ما حسمه المدير بعد انقطاع لا رقم له: يُعرف بنوعه ومبلغه ويومه، فلا يظهر مرتين
-    const op = byTxn.get(m.id) || done.find((o) => !txnOf(o) && !used.has(o) && TYPE_OF[o.kind].includes(m.type) && opText(o, admin).in === m.in && near(o.x.amount, m.amount) && dateOf(o) === m.date);
+    const op = byTxn.get(m.id) || done.find((o) => !txnOf(o) && !used.has(o) && KIND_OF[o.kind] === m.kind && opText(o, admin).in === m.in && near(o.x.amount, m.amount) && dateOf(o) === m.date);
     if (op) { used.add(op); return fromOp(op, admin, m); }
     return { key: m.id, date: m.date, in: m.in, title: moveText(m, admin), sub: m.note, time: '', amount: m.amount, move: m };
   });
@@ -85,12 +86,12 @@ export function openEntries(o: Omit<Ops, 'receipts'> & { receipts?: Receipt[] },
   const asks = (x: Op) => (x.kind === 'handover' && x.x.accept) || (x.kind === 'expense' && x.x.approve);
   const badge = (x: Op) => (x.x.state !== 'waiting' ? BADGES[x.x.state] : x.kind === 'expense' ? 'ينتظر موافقة المدير' : `ينتظر تأكيد ${x.kind === 'handover' ? x.x.confirmer : 'المدير'}`);
   return {
-    asking: list.filter(asks).map((x) => ({ ...fromOp(x, admin), in: null, title: x.kind === 'expense' ? `${x.x.by || x.x.box}: ${x.x.kind}` : x.kind === 'handover' ? askTitle(x.x, admin) : '' })),
+    asking: list.filter(asks).map((x) => ({ ...fromOp(x, admin), in: null, title: x.kind === 'expense' ? `${x.x.by || x.x.box}: ${iso(x.x.kind)}` : x.kind === 'handover' ? askTitle(x.x, admin) : '' })),
     open: list.filter((x) => !asks(x)).map((x) => ({ ...fromOp(x, admin), in: null, badge: badge(x), warn: true })),
   };
 }
 // المدير يؤكد عن صندوق لا موظف له، فيُذكر له الطرفان
-const askTitle = (h: Handover, admin: boolean) => (h.dir === 'in' && !admin ? `${h.by || boxName(h.from)} سلّمك نقداً` : `نقد من ${boxName(h.from)} إلى ${boxName(h.to)}`);
+const askTitle = (h: Handover, admin: boolean) => (h.dir === 'in' && !admin ? `${h.by || iso(h.from)} سلّمك نقداً` : `نقد من ${iso(h.from)} إلى ${iso(h.to)}`);
 
 export function Asking({ e, onPick }: { e: Entry; onPick: (e: Entry, refuse?: boolean) => void }) {
   const expense = e.op?.kind === 'expense';
@@ -116,7 +117,7 @@ export function Asking({ e, onPick }: { e: Entry; onPick: (e: Entry, refuse?: bo
 // دون onPick: سطر للقراءة لا يُلمس (شاشة العدّ)
 export function EntryRow({ e, onPick }: { e: Entry; onPick?: (e: Entry) => void }) {
   // دخل أو خرج، أو تسليم لزميل، أو لم يغيّر الرصيد بعد
-  const Icon = e.in === null ? Clock : e.op?.kind === 'handover' || /^تحويل/.test(e.move?.type || '') ? ArrowRightLeft : e.in ? ArrowDownToLine : ArrowUpFromLine;
+  const Icon = e.in === null ? Clock : e.op?.kind === 'handover' || e.move?.kind === 'transfer_fund' ? ArrowRightLeft : e.in ? ArrowDownToLine : ArrowUpFromLine;
   const inner = (
     <>
         <span className="grid size-11 flex-none place-items-center bg-tile"><Icon aria-hidden className="size-5" strokeWidth={1.8} /></span>
@@ -151,7 +152,7 @@ function MoveCard({ m, isAdmin, onClose }: { m: Move; isAdmin: boolean; onClose:
     <Modal open={open} onClose={finish} title={m.type}>
       <dl className="m-0 mt-2 flex flex-col">
         <KV label="المبلغ"><Amount value={m.amount} className="font-display text-lg" /></KV>
-        {m.what ? <KV label={m.type === 'مصروف' ? 'النوع' : m.in ? 'من' : 'إلى'}><bdi>{m.what}</bdi></KV> : null}
+        {m.what ? <KV label={m.kind === 'expense' ? 'النوع' : m.in ? 'من' : 'إلى'}><bdi>{m.what}</bdi></KV> : null}
         <KV label="التاريخ"><Num>{fmtDate(m.date)}</Num></KV>
         {m.note ? <KV label="الوصف"><bdi>{m.note}</bdi></KV> : null}
         <KV label="الرصيد بعدها"><Amount value={m.balance} /></KV>

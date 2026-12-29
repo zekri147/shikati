@@ -72,7 +72,7 @@ export function DutyForm({ shell, opts, onDone }: { shell: Shell; opts: Options;
         <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
         <BigInput label="رقم الشيك" inputMode="numeric" maxLength={7} placeholder="0000000" value={number} onChange={(e) => setNumber(e.target.value)} className="text-xl tracking-[0.12em]" />
       </div>
-      <PickField label="النوع" value={kind} options={kinds} placeholder="اختر: ضرائب أو كناس أو كاسنوس" onChange={setKind} />
+      <PickField label="النوع" value={kind} options={kinds} placeholder="اختر الحساب كما في زوهو" onChange={setKind} />
       <SideRow label="البنك">
         <Segmented label="البنك المسحوب عليه" value={bank} onChange={setBank} options={banks.map((b) => ({ value: b.key, label: b.label }))} />
       </SideRow>
@@ -125,7 +125,7 @@ function DutyConfirm({ requestId, body, amount, chq, date, note, image, bankLabe
       {image ? <img src={image} alt="صورة الشيك" className="mt-2 block max-h-[180px] w-full bg-surface-alt object-contain" /> : null}
       <dl className="m-0 mt-2 flex flex-col">
         <KV label="المبلغ"><Amount value={amount} className="font-display text-lg" /></KV>
-        <KV label="النوع">{p.label}</KV>
+        <KV label="النوع"><bdi>{p.label}</bdi></KV>
         <KV label="رقم الشيك"><Num>{chq}</Num></KV>
         <KV label="البنك">{bankLabel}</KV>
         <KV label="تاريخ الشيك"><Num>{fmtDate(date)}</Num></KV>
@@ -168,7 +168,7 @@ export function DutyCard({ c, onClose }: { c: OutCheque; onClose: (changed: bool
     <Modal open={open} onClose={() => finish(!!failed)} busy={!!busy} title={asking ? 'حذف الشيك' : 'شيك ضرائب أو كناس'}>
       <dl className="m-0 mt-2 flex flex-col">
         <KV label="المبلغ"><Amount value={c.amount} className="font-display text-lg" /></KV>
-        <KV label="النوع">{c.vendor}</KV>
+        <KV label="النوع"><bdi>{c.vendor}</bdi></KV>
         <KV label="رقم الشيك"><Num>{c.cheque_number}</Num></KV>
         <KV label="البنك">{c.bank}</KV>
         <KV label="تاريخ الشيك"><Num>{fmtDate(c.date)}</Num></KV>
