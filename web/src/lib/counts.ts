@@ -22,6 +22,8 @@ export function useCounts(me: Me): { n: Counts; data: ChequesData | null } {
   const [cash, setCash] = useState(() => (can(me, 'box') ? readCache<number>(cKey)?.data || 0 : 0));
   const eKey = 'expense:' + me.user.username;
   const [expense, setExpense] = useState(() => (isAdmin ? readCache<number>(eKey)?.data || 0 : 0));
+  const gKey = 'gap:' + me.user.username;
+  const [gap, setGap] = useState(() => (can(me, 'box') ? readCache<number>(gKey)?.data || 0 : 0));
   useEffect(() => {
     let off = false;
     const get = (force: boolean) => {
@@ -32,6 +34,8 @@ export function useCounts(me: Me): { n: Counts; data: ChequesData | null } {
         api<ChequesData>('/api/m/cheques').then((d) => { writeCache(key, d); if (!off) setData(d); }).catch(() => {});
       }
       if (can(me, 'box')) api<{ n: number }>('/api/m/box/handovers/count').then(({ n }) => { writeCache(cKey, n); if (!off) setCash(n); }).catch(() => {});
+      // فرق ينتظر قرار المدير، أو إعادة عدّ طلبها من الموظف
+      if (can(me, 'box')) api<{ n: number }>('/api/m/box/close/count').then(({ n }) => { writeCache(gKey, n); if (!off) setGap(n); }).catch(() => {});
       // المصروف فوق الحد ينتظر المدير وحده
       if (isAdmin) api<{ n: number }>('/api/m/box/expenses/count').then(({ n }) => { writeCache(eKey, n); if (!off) setExpense(n); }).catch(() => {});
       if (isAdmin) {
@@ -53,8 +57,8 @@ export function useCounts(me: Me): { n: Counts; data: ChequesData | null } {
     alerts: data ? countNeeds(data, isAdmin) : 0,
     // التحويل ينتظر المدير وحده: هو من يحصّله
     transfers: data && isAdmin ? data.agb_pending_collection.items.filter((c) => c.transfer && !c.clock).length : 0,
-    cash, expense, verify,
-  }), [data, cash, expense, verify, me]);
+    cash, expense, gap, verify,
+  }), [data, cash, expense, gap, verify, me]);
   return { n, data };
 }
 

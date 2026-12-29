@@ -8,8 +8,9 @@ import { BANK_QUIET_DAYS, checkZoho, lastBankMail, markCron } from './health';
 import { getSnapshot, isOld, normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
-import { confirmers } from './modules/cashhandover';
 import { cleanPhotos } from './modules/cashexpense';
+import { closeStates } from './modules/boxclose';
+import { admins as adminIds, confirmers } from './modules/cashhandover';
 import { isTrial } from './trial';
 import { can, sectionsSql } from './sections';
 
@@ -22,6 +23,7 @@ import { can, sectionsSql } from './sections';
 //   · شيك صار «مرفوضاً»: للمدير، ولمندوب العميل (cf_owner)، ولمن سجّله، ولمن كان في عهدته.
 //   · صباحاً (8:00 افتراضياً): لكل من في عهدته شيكات تأخر إيداعها (أكثر من 7 أيام افتراضياً)، وللمدير ملخص التنبيهات.
 //   · مرة في اليوم: مندوب كل عميل من أرصدة زوهو، لتصفية «عملائي»، حتى دون مشتركين في الإشعارات.
+//   · السادسة مساءً: من تحرّك صندوقه ولم يُقفله. والفرق عند الإقفال للمدير فوراً، وقراره للموظف (29/12/2026).
 // كل إشعار مجدول له مفتاح في notify_sent، فلا يتكرر إن تكررت المهمة. قراءة فقط من زوهو.
 
 // المواعيد وتشغيل كل نوع وأيام التأخر من إعدادات المدير (src/notifysettings.ts، صفحة الإدارة)
@@ -166,6 +168,48 @@ export async function notifyCollected(env: Env, actorId: number | null, r: { pid
     });
   } catch (e) {
     console.error('notify collected', e instanceof Error ? e.message : e);
+  }
+}
+
+// ——— إقفال الصندوق (29/12/2026) ———
+
+export const gapText = (diff: number) => `${diff < 0 ? 'ناقص' : 'زائد'} ${money(Math.abs(diff))}`;
+
+// فوراً للمدير: أقفل موظف صندوقه وفيه فرق
+export async function notifyBoxGap(env: Env, actor: User, diff: number, reason: string): Promise<void> {
+  try {
+    if (isTrial(env) || !(await getNotifySettings(env)).box_close) return;
+    await notifySafe(env, await adminIds(env), {
+      title: `فرق في صندوق ${actor.display_name}`, body: `${gapText(diff)}. السبب: ${reason}`, url: CASH_URL, tag: 'box-gap-' + actor.id, chime: true,
+    });
+  } catch (e) {
+    console.error('notify gap', e instanceof Error ? e.message : e);
+  }
+}
+// وللموظف قرار المدير فيه
+export async function notifyBoxDecision(env: Env, actor: User, state: 'accepted' | 'recount', diff: number, to: number): Promise<void> {
+  try {
+    if (isTrial(env) || !(await getNotifySettings(env)).box_close) return;
+    await notifySafe(env, [to], state === 'accepted'
+      ? { title: 'قُبل فرق صندوقك', body: `قبل ${actor.display_name} الفرق: ${gapText(diff)}.`, url: CASH_URL, tag: 'box-close', chime: true }
+      : { title: 'أعد عدّ صندوقك', body: `طلب ${actor.display_name} أن تعدّ النقد من جديد. آخر عدّ: ${gapText(diff)}.`, url: CASH_URL, tag: 'box-close', chime: true });
+  } catch (e) {
+    console.error('notify decision', e instanceof Error ? e.message : e);
+  }
+}
+
+// السادسة مساءً: صندوق تحرّك اليوم ولم يُقفل، أو تغيّر بعد إقفاله، أو طلب المدير عدّه من جديد
+const CLOSE_HOUR = 18;
+async function notifyBoxClose(env: Env, today: string): Promise<void> {
+  for (const c of await closeStates(env)) {
+    const again = c.close.state === 'changed' || c.close.state === 'recount';
+    if (!again && !(c.moved && ['open', 'never'].includes(c.close.state))) continue;
+    if (!(await claim(env, `boxclose:${today}:${c.id}`))) continue;
+    await notifyUsers(env, [c.id], {
+      title: again ? 'أعد عدّ صندوقك' : 'أقفل صندوقك',
+      body: again ? (c.close.state === 'recount' ? 'طلب المدير أن تعدّ النقد من جديد.' : 'سُجّلت حركة بعد إقفالك. عُدّ النقد الذي في يدك من جديد.') : 'عُدّ النقد الذي في يدك، واكتبه في «الصندوق» قبل أن تنهي يومك.',
+      url: CASH_URL, tag: 'box-close',
+    });
   }
 }
 
@@ -329,7 +373,7 @@ const ADMIN_LINES: [string, string][] = [
   ['box', 'صندوق غير مطابق'],
 ];
 
-async function notifyAdmin(env: Env, users: UserRow[], today: string, lateDays: number): Promise<void> {
+async function notifyAdmin(env: Env, users: UserRow[], today: string, lateDays: number, boxes: boolean): Promise<void> {
   const admins = users.filter((u) => u.role === 'admin');
   if (!admins.length) return;
   const view = await getView(env, false);
@@ -347,10 +391,18 @@ async function notifyAdmin(env: Env, users: UserRow[], today: string, lateDays: 
   const bank = (await env.DB.prepare("SELECT COUNT(*) AS n FROM bank_notices WHERE state = 'review'").first<{ n: number }>())?.n || 0;
   if (bank) lines.unshift(`إشعارات البنك للمراجعة: ${bank}`);
   if (stuck) lines.unshift(`عمليات بانتظار التحقق: ${stuck}`);
+  const only = !lines.length;
+  // من لم يُقفل صندوقه أمس، وما ينتظر قراره من الفروق. إن تعذّرت القراءة يصل الباقي دونه
+  if (boxes) {
+    const open = (await closeStates(env).catch(() => [])).filter((c) => c.late).map((c) => c.name);
+    const gaps = (await env.DB.prepare("SELECT COUNT(*) AS n FROM cash_counts WHERE state = 'diff'").first<number>('n')) || 0;
+    if (open.length) lines.push(`صناديق لم تُقفل: ${open.join('، ')}`);
+    if (gaps) lines.push(`فروق صناديق تنتظر قرارك: ${gaps}`);
+  }
   if (!lines.length) return;
   for (const a of admins) {
     if (!(await claim(env, `admin:${today}:${a.id}`))) continue;
-    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: inCheques ? '/#cheques' : '/#admin/verify', tag: 'admin-daily' });
+    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: only ? CASH_URL : inCheques ? '/#cheques' : '/#admin/verify', tag: 'admin-daily' });
   }
 }
 
@@ -413,12 +465,13 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
   // «بعد الساعة» لا «في الساعة»: إن فاتت مهمة، تُرسل في التي بعدها، والمفتاح يمنع التكرار
   if (hour >= cfg.morning_hour) {
     if (cfg.late) await step('late', () => notifyLate(env, users, today, cfg.late_days));
-    if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today, cfg.late_days));
+    if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today, cfg.late_days, cfg.box_close));
     if (cfg.debts_weekly) await step('debts', () => notifyDebts(env, users, today));
     if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(env, users, today));
     if (cfg.handover_remind) await step('cash', () => notifyCashPending(env, users, today));
     if (cfg.handover_remind) await step('expense', () => notifyExpensePending(env, users, today));
   }
+  if (cfg.box_close && hour >= CLOSE_HOUR) await step('close', () => notifyBoxClose(env, today));
   // تنظيف المفاتيح القديمة
   await step('cleanup', async () => { await env.DB.prepare("DELETE FROM notify_sent WHERE at < datetime('now', '-120 days') AND key NOT LIKE 'seed:%' AND key NOT LIKE 'rejected:%'").run(); });
 }

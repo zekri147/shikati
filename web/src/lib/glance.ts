@@ -69,6 +69,7 @@ export function useGlance(me: Me, n: Counts, data: ChequesData | null): Partial<
     const why = [
       n.cash ? (n.cash === 1 ? 'نقد ينتظر تأكيدك' : `${n.cash === 2 ? 'تسليمان' : countNoun(n.cash, 'تسليمات', 'تسليماً')} ${one(n.cash, '', 'ينتظران', 'تنتظر', 'ينتظر')} تأكيدك`) : '',
       n.expense ? (n.expense === 1 ? 'مصروف ينتظر موافقتك' : `${n.expense === 2 ? 'مصروفان' : countNoun(n.expense, 'مصاريف', 'مصروفاً')} ${one(n.expense, '', 'ينتظران', 'تنتظر', 'ينتظر')} موافقتك`) : '',
+      n.gap ? (!admin ? 'طُلبت منك إعادة العدّ' : n.gap === 1 ? 'فرق ينتظر قرارك' : `${n.gap === 2 ? 'فرقان' : countNoun(n.gap, 'فروق', 'فرقاً')} ${one(n.gap, '', 'ينتظران', 'تنتظر', 'ينتظر')} قرارك`) : '',
     ].filter(Boolean);
     out.box = box.linked ? { text: admin ? 'في كل الصناديق' : 'في صندوقك', amount: box.balance || 0, why } : { text: 'لم يُربط صندوقك بعد', why };
   }

@@ -1,5 +1,6 @@
 // فحص سريع لأهم ما يعد به التطبيق، بالخادم الوهمي وقاعدة مؤقتة (npm run check). لا يصل إلى زوهو ولا إلى قاعدة العمل.
 // ما يفحصه: لا دخول دون إذن، ولا عملية مرتين، ولا إعادة بعد انقطاع، ولا عملية معلّقة حين يُرفض الطلب،
+// وإقفال الصندوق (الفرق وقراره وتذكير المساء، دون أي كتابة في زوهو)،
 // وشاشات المدير («نشاط اليوم» و«السجل» و«الربط») وإشعار الانقطاع.
 import { spawn, execFileSync } from 'node:child_process';
 import { pbkdf2Sync, randomBytes, randomUUID, createECDH } from 'node:crypto';
@@ -107,6 +108,52 @@ const pushed = async () => (await (await fetch(Z + '/__push')).json()).length;
 await tick('13');
 r = (await boss('/api/admin/health')).d;
 ok('الربط سليم والمهمة عملت', r.zoho.ok && !!r.cron.at, r);
+// ——— إقفال الصندوق ———
+const BOX = '7418406000000000361', ZAK = '7418406000000260460';
+const users = (await boss('/api/admin/users')).d.users;
+const uy = users.find((u) => u.username === 'yacine').id;
+for (const [id, account] of [[uid, BOX], [uy, ZAK]]) { await boss(`/api/admin/users/${id}/box`, { account }); await boss(`/api/admin/users/${id}/section`, { section: 'box', on: true }); }
+await amine('/api/push/subscribe', { endpoint: Z + '/push/amine', keys: { p256dh: ecdh.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') }, label: 'فحص' });
+const pushedTo = async (who) => (await (await fetch(Z + '/__push')).json()).filter((x) => JSON.stringify(x).includes(who)).length;
+const shut = (counted, o = {}) => amine('/api/m/box/close', { request_id: randomUUID(), counted, ...o });
+const state = async () => (await amine('/api/m/box/moves')).d.close;
+const writes = async () => (await (await fetch(Z + '/__log')).json()).filter((l) => /^(FUND|POST|PUT|DELETE) /.test(l)).length;
+const w0 = await writes();
+ok('صندوق لم يُعدّ بعد', (await state()).state === 'never');
+await tick('17');
+ok('السادسة مساءً: تذكير لمن تحرّك صندوقه', (await pushedTo('amine')) === 1, await pushedTo('amine'));
+const same = { request_id: randomUUID() };
+const shuts = await Promise.all([shut(192500, same), shut(192500, same), shut(192500, same)]);
+ok('مطابق، ولو ضغط ثلاثاً', shuts.every((x) => x.s === 200 && x.d.state === 'match') && (await state()).state === 'match', shuts);
+ok('المدير لا يُقفل صندوق موظف', (await boss('/api/m/box/close', { request_id: randomUUID(), counted: 1 })).s === 403);
+ok('عدد غير صالح: مرفوض', (await shut(-5)).s === 400 && (await shut('192500')).s === 400);
+const w1 = await writes();
+await amine('/api/m/box/handover', { request_id: randomUUID(), to: ZAK, amount: 5000 });
+ok('سلّم بعد الإقفال: يُطلب عدّ جديد', (await state()).state === 'changed');
+ok('وما سلّمه خرج من يده قبل التأكيد', (await shut(187500)).d.state === 'match');
+const ho = (await yacine('/api/m/box/handovers')).d.handovers.find((h) => h.accept);
+await yacine('/api/m/box/handovers/act', { id: ho.id, action: 'accept' });
+ok('وتأكيد المستلم لا يغيّر الإقفال', (await state()).state === 'match', await state());
+const b0 = await pushedTo('boss');
+r = (await shut(186500)).d;
+ok('فرق: يُعرض ولا يُحفظ', r.state === 'gap' && r.diff === -1000 && r.expected === 187500 && r.moves.length > 0 && (await state()).state === 'match', r);
+ok('والسبب دون الفرق نفسه لا يكفي', (await shut(186500, { reason: 'فكة ناقصة', seen: -500 })).d.state === 'gap');
+r = (await shut(186500, { reason: 'فكة ناقصة', seen: -1000 })).d;
+ok('مع السبب يُقفل، ويصل المدير إشعار', r.state === 'diff' && (await pushedTo('boss')) === b0 + 1, r);
+const gap = (await boss('/api/m/box/list')).d.gaps[0];
+ok('الموظف لا يقبل فرق نفسه', (await amine('/api/m/box/close/decide', { id: gap.id, action: 'accept' })).s === 403);
+ok('المدير يقبله مرة واحدة', (await boss('/api/m/box/close/decide', { id: gap.id, action: 'accept' })).s === 200 && (await boss('/api/m/box/close/decide', { id: gap.id, action: 'recount' })).s === 409);
+r = (await shut(186500)).d;
+ok('والمقبول يُحسب في الإقفال القادم', r.state === 'match' && (await state()).last.carry === -1000, r);
+ok('ويزول حين يطابق زوهو نفسه', (await shut(187500)).d.state === 'match' && (await state()).last.carry === 0);
+await shut(180000); r = (await shut(187500)).d;
+ok('من غيّر عدّه بعد أن رأى الفرق: يعرف المدير', (await state()).last.first === 180000, r);
+await shut(186000, { reason: 'لا أعرف', seen: -1500 });
+await boss('/api/m/box/close/decide', { id: (await boss('/api/m/box/list')).d.gaps[0].id, action: 'recount' });
+ok('طلب إعادة العدّ يصل الموظف', (await state()).state === 'recount' && (await amine('/api/m/box/close/count')).d.n === 1);
+ok('ولا كتابة في زوهو إلا التسليم نفسه', w1 === w0 && (await writes()) === w1 + 1, [w0, w1, await writes()]);
+
+// ——— انقطاع زوهو ———
 await cut('all');
 d1('execute', 'shikati', '--command', "DELETE FROM cache WHERE key NOT LIKE 'health:%'");
 const p0 = await pushed();

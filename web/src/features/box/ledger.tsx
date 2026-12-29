@@ -111,20 +111,21 @@ export function Asking({ e, onPick }: { e: Entry; onPick: (e: Entry, refuse?: bo
   );
 }
 
-export function EntryRow({ e, onPick }: { e: Entry; onPick: (e: Entry) => void }) {
-  return (
-    <li>
-      <button type="button" data-entry={e.op?.kind || 'zoho'} onClick={() => onPick(e)} className="flex min-h-[60px] w-full items-center gap-3 bg-surface px-4 py-2 text-start text-foreground active:bg-surface-alt">
+// دون onPick: سطر للقراءة لا يُلمس (شاشة العدّ)
+export function EntryRow({ e, onPick }: { e: Entry; onPick?: (e: Entry) => void }) {
+  const inner = (
+    <>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
           <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{e.title}</bdi></span>
           {e.time || e.sub ? <span className="flex min-w-0 items-baseline gap-2 text-sm text-muted">{e.time ? <Num>{e.time}</Num> : null}{e.sub ? <bdi className="min-w-0 truncate">{e.sub}</bdi> : null}</span> : null}
           {e.badge ? <span><Badge tone={e.warn ? 'warn' : undefined}>{e.badge}</Badge></span> : null}
         </span>
         <bdi dir="ltr" className={`ltr num whitespace-nowrap font-display text-base font-semibold ${e.in ? 'text-success' : e.in === null ? 'text-muted' : ''}`}>{(e.in === null ? '' : e.in ? '+ ' : '− ') + fmtAmount(e.amount).replace(/ DA$/, '')}</bdi>
-        <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
-      </button>
-    </li>
+        {onPick ? <ChevronLeft aria-hidden className="size-5 flex-none text-soft" /> : null}
+    </>
   );
+  const row = 'flex min-h-[60px] w-full items-center gap-3 bg-surface px-4 py-2 text-start text-foreground';
+  return <li>{onPick ? <button type="button" data-entry={e.op?.kind || 'zoho'} onClick={() => onPick(e)} className={row + ' active:bg-surface-alt'}>{inner}</button> : <div className={row}>{inner}</div>}</li>;
 }
 
 export function EntryCard({ e, refuse, isAdmin, onClose }: { e: Entry; refuse?: boolean; isAdmin: boolean; onClose: (changed: boolean) => void }) {

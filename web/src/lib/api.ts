@@ -11,7 +11,7 @@ export class ApiError extends Error {
 // مهلة الانتظار: القراءة ثم الكتابة. الخادم نفسه ينتظر زوهو 30 ثانية في الطلب، والعملية قد تكون عدة طلبات
 const READ_MS = 45_000;
 const WRITE_MS = 120_000;
-const NO_WRITE = /\/(preview|read|orient)$|^\/api\/(login|logout|passkey|push|client-error)/;
+const NO_WRITE = /\/(preview|read|orient)$|^\/api\/(login|logout|passkey|push|client-error)|^\/api\/m\/box\/close(\/|$)/;
 const CUT = 'لم يصل جواب من التطبيق. لا نعرف إن سُجّلت العملية: لا تعدها، بل حدّث الشاشة وتحقق أولاً.';
 
 type Opts = { method?: string; body?: unknown; noRedirect?: boolean };
@@ -22,7 +22,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
     (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
     init.body = JSON.stringify(opts.body);
   }
-  // المعاينة وقراءة الصورة والدخول ترسل بيانات ولا تسجّل شيئاً: انقطاعها يُعاد كالقراءة
+  // المعاينة وقراءة الصورة والدخول ترسل بيانات ولا تسجّل شيئاً، وإقفال الصندوق لا يتكرر بمعرّفه: انقطاعها يُعاد كالقراءة
   const writes = init.method !== 'GET' && !NO_WRITE.test(path);
   const timer = new AbortController();
   const t = setTimeout(() => timer.abort(), init.method === 'GET' ? READ_MS : WRITE_MS);

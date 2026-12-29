@@ -11,7 +11,7 @@ export type PlaceId = 'cheques' | 'vendors' | 'box' | 'customers' | 'admin' | 'm
 export const placeHash = (id: PlaceId): string => PLACES.find((p) => p.id === id)?.screen || '#s/' + id;
 
 // ما ينتظر المستخدم: يُحسب في counts.ts. العدد على العملية التي يُنهى منها، ومجموعها على القسم
-export type CountKey = 'custody' | 'alerts' | 'transfers' | 'cash' | 'expense' | 'verify';
+export type CountKey = 'custody' | 'alerts' | 'transfers' | 'cash' | 'expense' | 'gap' | 'verify';
 // account: ليست شاشة، بل فعل في «حسابي» (النافذة أو الوضع أو الخروج) تنفّذه places.tsx
 export type AccountAct = 'passkey' | 'notify' | 'theme' | 'logout';
 export type Op = {
@@ -33,7 +33,7 @@ export const PLACES: Place[] = [
   { id: 'cheques', title: 'من الزبائن', sub: (me) => [can(me, 'cheques') && 'شيكات', can(me, 'transfers') && 'تحويلات'].filter(Boolean).join(' و'), Icon: ArrowDownToLine,
     show: (me) => can(me, 'cheques') || can(me, 'transfers'), screen: '#cheques', counts: ['custody', 'alerts', 'transfers'], ops: [] },
   { id: 'vendors', title: 'للموردين', sub: () => 'شيكات وتحويلات وضرائب', Icon: ArrowUpFromLine, show: (me) => can(me, 'vendors'), screen: '#cheques/out', ops: [] },
-  { id: 'box', title: 'الصندوق', sub: () => 'النقد', Icon: Wallet, show: (me) => can(me, 'box'), screen: '#box', counts: ['cash', 'expense'], ops: [] },
+  { id: 'box', title: 'الصندوق', sub: () => 'النقد', Icon: Wallet, show: (me) => can(me, 'box'), screen: '#box', counts: ['cash', 'expense', 'gap'], ops: [] },
   { id: 'customers', title: 'ديون الزبائن', sub: () => 'الأرصدة والفواتير', Icon: HandCoins, show: hasColl, screen: '#coll', ops: [] },
   { id: 'admin', title: 'الإدارة', sub: () => 'نشاط الموظفين والتحقق', Icon: ShieldCheck, show: isAdmin, ops: [
     { id: 'day', title: 'نشاط اليوم', sub: 'ما وصل، وما سجّله كل موظف', Icon: ChartColumn, href: '#admin/day' },
