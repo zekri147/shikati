@@ -22,7 +22,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
     (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
     init.body = JSON.stringify(opts.body);
   }
-  // المعاينة وقراءة الصورة والدخول ترسل بيانات ولا تسجّل شيئاً، وإقفال الصندوق لا يتكرر بمعرّفه: انقطاعها يُعاد كالقراءة
+  // المعاينة وقراءة الصورة والدخول ترسل بيانات ولا تسجّل شيئاً، وإقفال الصندوق ومطابقته لا يتكرران مهما أُعيد طلبهما (قفل في الخادم): انقطاعها يُعاد كالقراءة
   const writes = init.method !== 'GET' && !NO_WRITE.test(path);
   const timer = new AbortController();
   const t = setTimeout(() => timer.abort(), init.method === 'GET' ? READ_MS : WRITE_MS);

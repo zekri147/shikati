@@ -12,7 +12,7 @@ import { ExpenseCard, type Expense } from './expense';
 import { HandoverCard, type Handover } from './handover';
 import { ReceiptCard, type Receipt } from './receipt';
 
-export type Move = { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number };
+export type Move = { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number; lock?: boolean };
 export type Ops = { receipts: Receipt[]; handovers: Handover[]; expenses: Expense[] };
 type Op = { kind: 'receipt'; x: Receipt } | { kind: 'handover'; x: Handover } | { kind: 'expense'; x: Expense };
 // in: دخل أو خرج، أو null لما لم يغيّر الرصيد. time: وقت التسجيل من التطبيق، وزوهو لا يعطي إلا اليوم
@@ -128,10 +128,14 @@ export function EntryRow({ e, onPick }: { e: Entry; onPick?: (e: Entry) => void 
   return <li>{onPick ? <button type="button" data-entry={e.op?.kind || 'zoho'} onClick={() => onPick(e)} className={row + ' active:bg-surface-alt'}>{inner}</button> : <div className={row}>{inner}</div>}</li>;
 }
 
+// حركة دخلت في مطابقة زوهو: لا تُحذف قبل التراجع عنها
+const lockText = (admin: boolean) => `دخلت في مطابقة الصندوق في زوهو، فلا تُحذف قبل التراجع عنها. ${admin ? 'تجدها في هذا الصندوق، في «المطابقة في زوهو».' : 'اطلب ذلك من المدير.'}`;
+
 export function EntryCard({ e, refuse, isAdmin, onClose }: { e: Entry; refuse?: boolean; isAdmin: boolean; onClose: (changed: boolean) => void }) {
-  if (e.op?.kind === 'receipt') return <ReceiptCard key={e.key} r={e.op.x} onClose={onClose} />;
-  if (e.op?.kind === 'handover') return <HandoverCard key={e.key} h={e.op.x} start={refuse ? 'refuse' : ''} onClose={onClose} />;
-  if (e.op?.kind === 'expense') return <ExpenseCard key={e.key} x={e.op.x} isAdmin={isAdmin} onClose={onClose} />;
+  const lock = e.move?.lock ? lockText(isAdmin) : null;
+  if (e.op?.kind === 'receipt') return <ReceiptCard key={e.key} r={{ ...e.op.x, blocker: e.op.x.blocker || lock }} onClose={onClose} />;
+  if (e.op?.kind === 'handover') return <HandoverCard key={e.key} h={lock ? { ...e.op.x, remove: false, blocker: lock } : e.op.x} start={refuse ? 'refuse' : ''} onClose={onClose} />;
+  if (e.op?.kind === 'expense') return <ExpenseCard key={e.key} x={lock ? { ...e.op.x, remove: false, blocker: lock } : e.op.x} isAdmin={isAdmin} onClose={onClose} />;
   return e.move ? <MoveCard m={e.move} isAdmin={isAdmin} onClose={() => onClose(false)} /> : null;
 }
 
@@ -148,7 +152,7 @@ function MoveCard({ m, isAdmin, onClose }: { m: Move; isAdmin: boolean; onClose:
         {m.note ? <KV label="الوصف"><bdi>{m.note}</bdi></KV> : null}
         <KV label="الرصيد بعدها"><Amount value={m.balance} /></KV>
       </dl>
-      <p className="mb-0 mt-3 text-sm text-muted">{isAdmin ? 'ليست من عمليات التطبيق في آخر 30 يوماً. تُعدَّل أو تُحذف في زوهو.' : 'مسجّلة في زوهو، فلا تُحذف من هنا. إن كان فيها خطأ فأخبر المدير.'}</p>
+      <p className="mb-0 mt-3 text-sm text-muted">{m.lock ? 'دخلت في مطابقة الصندوق في زوهو، فلا تُعدَّل قبل التراجع عنها.' : isAdmin ? 'ليست من عمليات التطبيق في آخر 30 يوماً. تُعدَّل أو تُحذف في زوهو.' : 'مسجّلة في زوهو، فلا تُحذف من هنا. إن كان فيها خطأ فأخبر المدير.'}</p>
       <ModalActions><Button onClick={finish} autoFocus>إغلاق</Button></ModalActions>
     </Modal>
   );

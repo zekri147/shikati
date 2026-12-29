@@ -7,12 +7,12 @@ import type { AppModule } from './types';
 import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, handoverRows, listHandovers } from './cashhandover';
 import { countExpenses, expenseOptions, expensePhoto, expenseRows, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses } from './cashexpense';
 import { heldOf } from './boxheld';
-import { closeOf, closeStates, countCloses, gapRows, handleClose, handleCloseDecide } from './boxclose';
+import { closeOf, closeStates, countCloses, gapRows, handleClose, handleCloseDecide, handleCloseZoho } from './boxclose';
 import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, receiptRows, searchReceiptCustomers } from './cashreceipt';
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
 // الموظف يرى صندوقه وحده، وهو ما ربطه به المدير (users.box_account). الخزنتان وصندوق الورشة للمدير وحده.
-// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts. وإقفال اليوم في boxclose.ts، ولا يكتب في زوهو.
+// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts. وإقفال اليوم في boxclose.ts، ومطابقته في زوهو في boxreconcile.ts.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
 const BOX_CODE = /^53[01]-/;
@@ -31,13 +31,16 @@ const slim = (t: Txn): Txn => ({
   transaction_id: t.transaction_id, date: t.date, amount: t.amount, transaction_type: t.transaction_type, transaction_type_formatted: t.transaction_type_formatted,
   debit_or_credit: t.debit_or_credit, payee: t.payee, offset_account_name: t.offset_account_name, offset_account_code: t.offset_account_code,
   reference_number: t.reference_number, description: t.description, running_balance: t.running_balance,
+  reconcile_status: t.reconcile_status,
 });
 
 export interface Box { id: string; code: string; name: string; balance: number }
-export interface Move { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number }
+export interface Move { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number; lock: boolean }
 export interface Txn {
   transaction_id: string; date: string; amount: number; transaction_type: string; transaction_type_formatted?: string; debit_or_credit: string;
   payee?: string; offset_account_name?: string; offset_account_code?: string; reference_number?: string; description?: string; running_balance?: number;
+  // فارغ، أو in_progress في مسودة، أو reconciled
+  reconcile_status?: string;
 }
 
 // صندوق يصلح لموظف: لا خزنة ولا الورشة
@@ -123,7 +126,7 @@ export function toMove(t: Txn, boxes: Map<string, string>): Move {
   const [type, what] = TYPES[t.transaction_type] || ['حركة أخرى', payee || off || t.transaction_type_formatted || ''];
   return {
     id: t.transaction_id, date: t.date, in: isIn, amount: Number(t.amount) || 0, type, what,
-    note: [t.reference_number, t.description].map((x) => (x || '').trim()).filter(Boolean).join(' · ').slice(0, 200), balance: Number(t.running_balance) || 0,
+    note: [t.reference_number, t.description].map((x) => (x || '').trim()).filter(Boolean).join(' · ').slice(0, 200), balance: Number(t.running_balance) || 0, lock: !!t.reconcile_status,
   };
 }
 
@@ -233,6 +236,8 @@ export const boxModule: AppModule = {
     // إقفال اليوم: عدّ الموظف، وقرار المدير في الفرق (boxclose.ts)
     if (req.method === 'POST' && subpath === '/close') return handleClose(req, env, user);
     if (req.method === 'POST' && subpath === '/close/decide') return handleCloseDecide(req, env, user);
+    // مطابقته في زوهو، والتراجع عنها (boxreconcile.ts)
+    if (req.method === 'POST' && subpath === '/close/zoho') return handleCloseZoho(req, env, user);
     if (req.method === 'GET' && subpath === '/close/count') return countCloses(env, user);
     throw new HttpError(404, 'غير موجود.');
   },

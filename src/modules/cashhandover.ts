@@ -1,6 +1,7 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { zohoRequest } from '../zoho';
+import { isReconciled, LOCKED } from './reconciled';
 import { audit } from '../audit';
 import { notifyCash } from '../notify';
 import { can, sectionsSql } from '../sections';
@@ -301,6 +302,10 @@ export async function handleHandoverUndo(req: Request, env: Env, user: User): Pr
     return deny(409, 'تغيّر هذا التحويل في زوهو بعد تسجيله، فلا يُحذف من التطبيق. راجعه هناك.');
   }
   if ((t.imported_transactions || []).length || ['matched', 'reconciled'].includes(str(t.status))) return deny(409, 'التحويل مطابَق في زوهو، فلا يُحذف من التطبيق.');
+
+  let locked;
+  try { locked = (await Promise.all([row.from_box, row.to_box].map((x) => isReconciled(env, x, row.txn_id!, row.date!)))).some(Boolean); } catch { return deny(502, 'تعذّرت قراءة حركات الصندوق من زوهو. لم يُحذف شيء.'); }
+  if (locked) return deny(409, LOCKED);
 
   // 2. صندوق المستلم يبقى موجباً بعد الحذف، مع ما سلّمه منه ولم ينتهِ
   let boxes: Box[];

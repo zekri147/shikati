@@ -15,7 +15,7 @@ import { readCache, writeCache } from '@/lib/cache';
 import { fmtAmount, isoAddDays, longDate, round2, todayIso } from '@/lib/format';
 import { goTo, replaceHash, savedScroll } from '@/lib/hash';
 import { HOME } from '@/lib/places';
-import { CloseForm, CloseLine, CloseRow, CloseStrip, CountCard, GapAsk, mustClose, type Close, type Count } from './close';
+import { CloseForm, CloseLine, CloseRow, CloseStrip, CountCard, GapAsk, mustClose, ZohoCard, ZohoRow, type Close, type Count } from './close';
 import { ExpenseForm } from './expense';
 import { HandoverForm } from './handover';
 import { Asking, buildLedger, EntryCard, EntryRow, openEntries, type Entry, type Move, type Ops } from './ledger';
@@ -186,6 +186,8 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   const [dir, setDir] = useState<'' | 'in' | 'out'>('');
   const [picked, setPicked] = useState<{ e: Entry; refuse?: boolean } | null>(null);
   const [count, setCount] = useState<Count | null>(null);
+  const [zoho, setZoho] = useState(false);
+  const synced = useCallback(() => load(true), [load]);
   // الأقدم: أولاً ما وصل وعمره أكثر من 30 يوماً، ثم صفحة بعد صفحة من الخادم. التحديث يعيد القائمة إلى أولها
   const [all, setAll] = useState(false);
   const [older, setOlder] = useState<{ base: number; page: number; moves: Move[]; more: boolean } | null>(null);
@@ -246,9 +248,9 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   if (!d) return <>{head}{error ? <ErrorBox>{error}</ErrorBox> : <SkeletonList rows={7} />}</>;
   const pick = (e: Entry, refuse?: boolean) => setPicked({ e, refuse });
   const c = d.close || null;
-  // الإقفال تحت حركات اليوم: آخر ما يفعله الموظف في يومه. وما طلبه المدير أو بقي من أيام سابقة فوق القائمة
-  const strip = !isAdmin && c ? <CloseStrip c={c} today={today} plain={asking.length > 0} /> : null;
-  const early = !!strip && (groups[0]?.date !== today || c!.state === 'recount' || c!.state === 'changed' || (mustClose(c) && !!c!.since && c!.since < today));
+  // زر الإقفال تحت حركات اليوم: آخر ما يفعله الموظف في يومه. والنتيجة، وما طلبه المدير، وما بقي من أيام سابقة، فوق القائمة
+  const strip = !isAdmin && c ? <CloseStrip c={c} today={today} plain={asking.length > 0} onSynced={synced} /> : null;
+  const early = !!strip && (!mustClose(c) || groups[0]?.date !== today || c!.state === 'recount' || c!.state === 'changed' || (mustClose(c) && !!c!.since && c!.since < today));
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
@@ -258,6 +260,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
         options={[{ value: '', label: 'الكل' }, { value: 'in', label: 'ما دخل' }, { value: 'out', label: 'ما خرج' }]} /> : null}
       {early ? strip : null}
       {isAdmin && c ? <CloseRow c={c} today={today} onPick={(l) => setCount({ ...l, title: d.title })} /> : null}
+      {isAdmin && c ? <ZohoRow c={c} today={today} onPick={() => setZoho(true)} /> : null}
       {groups.map((g) => (
         <Fragment key={g.date}>
           <section className="mt-4">
@@ -270,7 +273,8 @@ function Ledger({ me, id }: { me: Me; id: string }) {
       {shown.length ? null : <div className="mt-4"><Empty>{dir ? 'لا حركات من هذا النوع في هذه المدة.' : all ? 'لا حركات في هذا الصندوق.' : `لا حركات في آخر ${DAYS} يوماً.`}</Empty></div>}
       {canOlder ? <Button className="mt-4 w-full py-3" disabled={olderBusy} onClick={showOlder}>{olderBusy ? 'جارٍ التحميل…' : 'عرض الأقدم'}</Button> : null}
       {picked ? <EntryCard e={picked.e} refuse={picked.refuse} isAdmin={isAdmin} onClose={(changed) => { setPicked(null); if (changed) load(true); }} /> : null}
-      {count ? <CountCard key={count.id} g={count} onClose={(changed) => { setCount(null); if (changed) load(true); }} /> : null}
+      {zoho && c?.zoho ? <ZohoCard z={c.zoho} box={d.id} onClose={(changed) => { setZoho(false); if (changed) load(true); }} /> : null}
+      {count ? <CountCard key={count.id} g={count} current={c?.state === count.state} zoho={c?.zoho?.state === 'done'} onClose={(changed) => { setCount(null); if (changed) load(true); }} /> : null}
     </>
   );
 }

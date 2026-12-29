@@ -1,5 +1,6 @@
 import type { Env } from '../env';
 import { zohoFetchRaw, zohoRequest, zohoUpload } from '../zoho';
+import { isReconciled, LOCKED } from './reconciled';
 import { HttpError } from '../http';
 import { decodeBase64 } from './register';
 
@@ -80,6 +81,7 @@ export async function removeExpense(env: Env, x: { expense_id: string; paid_thro
     return refused(409, 'تغيّر هذا المصروف في زوهو بعد تسجيله، فلا يُحذف من التطبيق. أخبر المدير.');
   }
   if ((z.imported_transactions || []).length || ['matched', 'reconciled', 'invoiced'].includes(str(z.status))) return refused(409, 'هذا المصروف مطابَق في زوهو أو مربوط بفاتورة، فلا يُحذف من التطبيق.');
+  try { if (await isReconciled(env, x.paid_through, x.expense_id, x.date)) return refused(409, LOCKED); } catch { return refused(502, 'تعذّرت قراءة حركات الحساب من زوهو. لم يُحذف شيء.'); }
   let d;
   try { d = await zohoRequest(env, 'DELETE', `/expenses/${x.expense_id}`, { timeoutMs: 30_000 }); } catch { return { is: 'unknown' }; }
   if (!d.data) return { is: 'unknown' };

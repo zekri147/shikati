@@ -60,6 +60,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 
 const PORT = Number(process.env.MOCK_PORT || 8788);
+// GET /__rec/<refuse|refuse-put|cut-post|cut-put|cut-delete|scope|off>: ما يحدث في كتابة المطابقة القادمة (scope يبقى حتى off). وGET /__recs/<صندوق>: مطابقاته
 // GET /__cut/<all|write|off>: زوهو يرد 401 والوسيط لا يعمل، لكل الطلبات أو للكتابة وحدها
 let cut = 'off';
 const pushes = [];
@@ -274,6 +275,27 @@ function boxMoves(id) {
   }));
 }
 
+// مطابقات الصناديق: الأحدث أولاً. لكل صندوق مطابقة قديمة أُنشئت في زوهو، تترك آخر 3 حركات مفتوحة. وياسين مطابقته قديمة جداً، والبقية بلا مطابقة
+const recs = {};
+const synth = (tid) => tid.startsWith('9');
+const childOf = (tid) => (synth(tid) ? [`${tid}1`] : (payments[tid]?.invoices || []).map((_, i) => `${tid}${i + 1}`));
+// معرّفات الحركة كما تقبلها المطابقة: الدفعة المربوطة بأسطرها
+const recIds = (t) => (t.transaction_type === 'customer_payment' && childOf(t.transaction_id).length ? childOf(t.transaction_id) : [t.transaction_id]);
+let recSeq = 0;
+function recsOf(id) {
+  if (!recs[id]) {
+    const all = boxMoves(id).filter((t) => synth(t.transaction_id));
+    const keep = { '7418406000000000361': 3, '7418406000000260460': 1 }[id];
+    recs[id] = keep === undefined ? [] : [{ reconciliation_id: `74184000099000${id.slice(-3)}`, start_date: day(-40), end_date: all[keep].date < day(-1) ? all[keep].date : day(-1), closing: all[keep].running_balance,
+      status: 'reconciled', ids: new Set(all.slice(keep).flatMap(recIds)) }];
+    if (id === '7418406000002900904') recs[id] = [{ reconciliation_id: '7418400009900904', start_date: day(-200), end_date: day(-150), closing: 0, status: 'reconciled', ids: new Set() }];
+  }
+  return recs[id];
+}
+const recState = (id, t) => { const r = recsOf(id).find((x) => recIds(t).some((i) => x.ids.has(i))); return r ? r.status : ''; };
+// التجربة: ما يحدث في كتابة المطابقة القادمة (GET /__rec/<how>)
+let recNext = '';
+
 const log = [];
 const txns = {};
 // إيداعات سابقة، ودفعة مورد قديمة للشيك المظهّر ..29 (لتجربة التراجع عما أُنشئ قبل التطبيق)
@@ -370,6 +392,8 @@ http.createServer((req, res) => {
       return send(j.key === RELAY_KEY ? { access_token: TOKEN, expires_in: 3600 } : { error: 'forbidden' });
     }
     if (path === '/__log') return send(log);
+    if ((m = path.match(/^\/__rec\/([a-z-]+)$/))) { recNext = m[1] === 'off' ? '' : m[1]; return send({ rec: recNext }); }
+    if ((m = path.match(/^\/__recs\/(\d+)$/))) return send(recsOf(m[1]).map((x) => ({ ...x, ids: [...x.ids].length })));
     if ((m = path.match(/^\/__cut\/(all|write|off)$/))) { cut = m[1]; return send({ cut }); }
     if (path.startsWith('/books/') && (cut === 'all' || (cut === 'write' && req.method !== 'GET'))) return send({ code: 57, message: 'You are not authorized' }, 401);
     // خدمة إشعارات وهمية (Web Push): تحفظ ما يصلها مشفّراً، و/push/gone ترد 410 كاشتراك منتهٍ
@@ -446,8 +470,45 @@ http.createServer((req, res) => {
       const id = url.searchParams.get('account_id');
       const per = Number(url.searchParams.get('per_page')), page = Number(url.searchParams.get('page') || 1);
       log.push(`BOXMOVES ${id} ${page}`);
-      const all = boxMoves(id);
+      const all = boxMoves(id).map((t) => ({ ...t, reconcile_status: recState(id, t) }));
       return send({ code: 0, banktransactions: all.slice((page - 1) * per, page * per), page_context: { page, per_page: per, has_more_page: all.length > page * per } });
+    }
+    // المطابقة: مسودة ثم إقفال، والحذف لآخرها وحدها
+    if ((m = path.match(/^\/books\/v3\/bankaccounts\/(\d+)\/reconciliations(?:\/(\d+))?$/))) {
+      const [, id, rid] = m;
+      const list = recsOf(id);
+      const how = req.method === 'GET' ? '' : recNext;
+      if (req.method === 'GET') {
+        return send({ code: 0, reconciliations: list.map((x, i) => ({ reconciliation_id: x.reconciliation_id, start_date: x.start_date, end_date: x.end_date, opening_balances: -(list[i + 1]?.closing || 0), closing_balances: x.closing, status: x.status, is_last_reconcile: i === 0 })) });
+      }
+      log.push(`REC ${req.method} ${id} ${rid || ''} ${body}`);
+      if (how === 'refuse') { recNext = ''; return send({ code: 9, message: 'Reconciliation rejected (mock)' }, 400); }
+      if (how === 'scope') return send({ code: 57, message: 'You are not authorized to perform this operation' }, 401);
+      if (req.method === 'DELETE') {
+        if (list[0]?.reconciliation_id !== rid) return send({ code: 9, message: 'Only the last reconciliation can be undone.' }, 400);
+        list.shift();
+        if (how === 'cut-delete') { recNext = ''; req.socket.destroy(); return; }
+        return send({ code: 0, message: 'Your last reconciliation has been undone.' });
+      }
+      const j = JSON.parse(body);
+      if (req.method === 'POST') {
+        const all = boxMoves(id);
+        const lines = all.flatMap((t) => { const kids = recIds(t); return kids[0] === t.transaction_id ? [{ ...t }] : kids.map((k, i) => ({ ...t, transaction_id: k, parent_transaction_id: t.transaction_id, amount: synth(t.transaction_id) ? t.amount : payments[t.transaction_id].invoices[i].amount_applied })); });
+        const picked = j.transactions_to_be_reconciled.map((k) => lines.find((l) => l.transaction_id === k));
+        if (picked.some((x) => !x)) return send({ code: 1043, message: 'Invalid Data' }, 400);
+        if (list[0] && j.start_date <= list[0].end_date) return send({ code: 9, message: 'Start date overlaps (mock)' }, 400);
+        const rec = { reconciliation_id: `7418400009901${String(++recSeq).padStart(3, '0')}`, start_date: j.start_date, end_date: j.end_date, closing: j.closing_balance, status: 'in_progress', ids: new Set(j.transactions_to_be_reconciled) };
+        const opening = list[0]?.closing || 0;
+        list.unshift(rec);
+        if (how === 'cut-post') { recNext = ''; req.socket.destroy(); return; }
+        return send({ code: 0, reconciliation: { reconciliation_id: rec.reconciliation_id, opening_balance: opening, opening_balance_debit_or_credit: 'debit', closing_balance: rec.closing, status: rec.status, transactions: picked } }, 201);
+      }
+      const rec = list.find((x) => x.reconciliation_id === rid);
+      if (!rec) return send({ code: 1002, message: 'not found' }, 404);
+      if (how === 'refuse-put') { recNext = ''; return send({ code: 9, message: 'Finalize rejected (mock)' }, 400); }
+      if (j.save_option === 'reconcile') rec.status = 'reconciled';
+      if (how === 'cut-put') { recNext = ''; req.socket.destroy(); return; }
+      return send({ code: 0, reconciliation: { reconciliation_id: rid, status: rec.status } });
     }
     // المصروف النقدي ووصله
     if (path === '/books/v3/expenses' && req.method === 'POST') {
@@ -620,8 +681,9 @@ http.createServer((req, res) => {
 
     if ((m = path.match(/^\/books\/v3\/customerpayments\/(\d+)$/))) {
       const p = payments[m[1]];
+      if (!p && synth(m[1]) && req.method === 'GET') { const t = BOXES.flatMap((b) => boxMoves(b[0])).find((x) => x.transaction_id === m[1]); return send({ code: 0, payment: { payment_id: m[1], amount: t?.amount, invoices: [{ invoice_payment_id: `${m[1]}1`, amount_applied: t?.amount }] } }); }
       if (!p) return send({ code: 1002, message: 'not found' }, 404);
-      if (req.method === 'GET') return send({ code: 0, payment: p });
+      if (req.method === 'GET') return send({ code: 0, payment: { ...p, invoices: (p.invoices || []).map((i, k) => ({ ...i, invoice_payment_id: `${m[1]}${k + 1}` })) } });
       if (req.method === 'DELETE') {
         log.push(`DELETE PAYMENT ${m[1]}`);
         if (p.deposit_details.length) return send({ code: 9, message: 'The payment has been deposited. Delete the deposit first.' }, 400);

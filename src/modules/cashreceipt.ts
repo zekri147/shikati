@@ -1,6 +1,7 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { zohoGet, zohoRequest } from '../zoho';
+import { isReconciled, LOCKED } from './reconciled';
 import { audit } from '../audit';
 import { LOCATIONS, todayAlgiers } from './constants';
 import { allocate, searchContacts, type Allocation } from './register';
@@ -241,6 +242,10 @@ export async function handleReceiptUndo(req: Request, env: Env, user: User): Pro
   }
   if ((p.payment_refunds || []).length) return deny(409, 'أُرجع من هذا القبض مبلغ للزبون في زوهو، فلا يُحذف من التطبيق.');
   if ((p.imported_transactions || []).length) return deny(409, 'هذا القبض مطابَق مع كشف في زوهو، فلا يُحذف من التطبيق.');
+
+  let locked;
+  try { locked = await isReconciled(env, row.box, pid, row.date); } catch { return deny(502, 'تعذّرت قراءة حركات الصندوق من زوهو. لم يُحذف شيء.'); }
+  if (locked) return deny(409, LOCKED);
 
   // 2. الرصيد الآن، لا المخزّن: ما صُرف من الصندوق لا يُحذف قبضه
   await dropBox(env, row.box);
