@@ -26,6 +26,7 @@ interface ZohoContact {
   contact_name: string;
   contact_type?: string;
   outstanding_receivable_amount?: number;
+  unused_credits_receivable_amount?: number;
   mobile?: string;
   phone?: string;
   cf_owner?: string;
@@ -48,6 +49,7 @@ export interface CollCustomer {
   owner: string;          // رمز المندوب، أو فارغ إن لم يُحدَّد في زوهو
   balance: number;        // رصيد العميل كاملاً في زوهو
   opening: number;        // الرصيد الافتتاحي: الرصيد ناقص مجموع الفواتير غير المسدّدة
+  credit: number;         // ما له ولم يُربط بفاتورة: دفعة أو إشعار دائن
   late: number | null;    // أيام تأخر أقدم فاتورة غير مسدّدة، و0 إن لم يحن موعدها، وnull إن لم تكن له فواتير
   phone: string;          // أرقام دولية فقط، مثل 213661460848
   location: string;
@@ -99,6 +101,7 @@ export function buildSnapshot(contacts: ZohoContact[], invoices: ZohoInvoice[], 
       owner: REP_RE.test(owner) ? owner : '',
       balance,
       opening: opening >= 1 ? opening : 0,
+      credit: round2(Number(c.unused_credits_receivable_amount) || 0),
       late: invs.length ? daysLate(invs[0].due, today) : null,
       phone: intlPhone(c.mobile) || intlPhone(c.phone),
       location: invs.length ? invs[invs.length - 1].loc : '',
@@ -151,7 +154,7 @@ export async function getSnapshot(env: Env, refresh: boolean): Promise<Snapshot>
   return snap;
 }
 
-const isOld = (c: CollCustomer) => c.late === null || c.late > 90;
+export const isOld = (c: CollCustomer) => c.late === null || c.late > 90;
 // مندوب كل عميل (رمزه) دون طلب جديد إلى زوهو: من آخر أرصدة جُلبت.
 // لتصفية «عملائي» في الشيكات (8/11/2026). العميل الذي ليس عليه دين قد لا يكون فيها.
 type Owners = { at: number; owners: [string, string][] };
@@ -217,6 +220,14 @@ export async function handleCollect(req: Request, env: Env, user: User): Promise
   });
 }
 
+// سطر الرئيسية: مجموع الديون وكم زبوناً تجاوز 90 يوماً، كما في رأس الشاشة
+async function handleStatus(env: Env, user: User): Promise<Response> {
+  const snap = await getSnapshot(env, false);
+  const own = normRep(user.rep_code);
+  const list = user.role === 'admin' ? snap.customers : snap.customers.filter((c) => c.owner === own);
+  return json({ count: list.length, total: round2(list.reduce((t, c) => t + c.balance, 0)), old: list.filter(isOld).length });
+}
+
 export const collectModule: AppModule = {
   id: 'coll',
   title: 'التحصيل',
@@ -225,6 +236,7 @@ export const collectModule: AppModule = {
   allow: (user) => user.role === 'admin' || (can(user, 'customers') && !!normRep(user.rep_code)),
   async handle(req, env, user, subpath) {
     if (req.method === 'GET' && (subpath === '' || subpath === '/')) return handleCollect(req, env, user);
+    if (req.method === 'GET' && subpath === '/status') return handleStatus(env, user);
     throw new HttpError(404, 'غير موجود.');
   },
 };

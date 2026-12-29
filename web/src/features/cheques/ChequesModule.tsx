@@ -21,6 +21,7 @@ import { cameFrom, goTo, replaceHash, savedScroll } from '@/lib/hash';
 import { placeHash, placeTitle, type PlaceId } from '@/lib/places';
 import { navigate } from '@/lib/back';
 import { readCache, writeCache } from '@/lib/cache';
+import { setLate } from './late';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { chequeWord, fmtAmount, fmtDate, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
@@ -105,6 +106,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   const cacheKey = 'cheques:' + me.user.username;
   const [cached] = useState(() => readCache<ChequesData>(cacheKey));
   const [data, setData] = useState<ChequesData | null>(cached ? cached.data : null);
+  setLate(data);
   const [fresh, setFresh] = useState(false);
   const [error, setError] = useState('');
   const [loadedAt, setLoadedAt] = useState(cached ? cached.at : 0);

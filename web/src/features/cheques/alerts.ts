@@ -2,7 +2,7 @@
 // المتأخر علامة على الشيك نفسه، لا سبب يُكتب (28/12/2026).
 import { load as loadKey } from '@/lib/storage';
 import { heldByMe } from './custody';
-import { LATE_DAYS } from './ui';
+import { LATE_DAYS } from './late';
 import type { AlertKind, Cheque, ChequesData } from './types';
 
 // القيمة المحفوظة على الجهاز، وإلا ما يناسب الدور

@@ -12,8 +12,8 @@ import { isShared, markShared, sharedStyle } from '@/lib/motion';
 import { daysCount, daysText, fmtDate, isoAddDays, shortDate, sum, todayIso } from '@/lib/format';
 import type { Cheque, Line } from './types';
 import { custodyShort } from './custody';
+import { COLLECT_LATE_DAYS, LATE_DAYS } from './late';
 
-export const LATE_DAYS = 7;
 // بعد 14 يوماً يصير التأخير عاجلاً: شارة حمراء. قبلها نص بلون التحذير برمز الساعة
 export const URGENT_DAYS = 14;
 // أسماء الوجهات في الواجهة. القيمة في زوهو تبقى ELONAC، والاسم «بنك AGB» (طلب ZEKRI يوم 3/11/2026)
@@ -75,11 +75,11 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
   const selectable = !!o.selectable && !c.lock;
 
   let age: React.ReactNode = null;
-  // أيام التأخر التي ترسم الشريط على طرف البطاقة: تحذير بعد 7 أيام، وأحمر بعد 14
+  // أيام التأخر التي ترسم الشريط على طرف البطاقة: تحذير بعد أيام التأخر (7 افتراضياً)، وأحمر بعد 14
   let lateDays = 0;
   if (c.status === 'مودع في البنك' && c.deposit_days !== undefined) {
     // التحصيل المتأخر لبنك AGB وحده: الرستمية لا تتحوّل إلى «محصّل» في زوهو. والتحويل البنكي في أي بنك يُحصَّل
-    const slow = (c.destination === 'ELONAC' || !!c.transfer) && c.deposit_days > LATE_DAYS;
+    const slow = (c.destination === 'ELONAC' || !!c.transfer) && c.deposit_days > COLLECT_LATE_DAYS;
     if (slow) lateDays = c.deposit_days;
     age = slow ? <LateMark days={c.deposit_days} text={'تحصيل متأخر ' + daysCount(c.deposit_days)} />
       : <span className="whitespace-nowrap text-sm text-muted">في البنك {daysText(c.deposit_days)}</span>;

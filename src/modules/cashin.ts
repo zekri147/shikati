@@ -15,6 +15,7 @@ import { fieldDate } from './depositdate';
 import { isoDate } from './fields';
 import { CACHE_KEY, DEST, NO_RETRY_PREFIX, STATUS, todayAlgiers } from './constants';
 import { transferBankLabel } from './transfer';
+import { notifyCollected } from '../notify';
 
 const STALE_PENDING_SEC = 300;
 const PAYMENT_ID_RE = /^\d{10,25}$/;
@@ -200,5 +201,6 @@ export async function collectPayment(env: Env, actor: Actor, pid: string, date: 
   if (up.data.code !== 0) return fail(502, `زوهو رفض التحصيل: ${str(up.data.message || up.data.code).slice(0, 200)}. لم يتغيّر شيء.`);
 
   await finish('done', bank ? `تم التحصيل من إشعار البنك ${bank.ref}` : 'تم التحصيل');
+  await notifyCollected(env, actor.id, { pid, customer: info.customer || '', amount: info.amount || 0, transfer });
   return out('done', 200, `حُصّل ${transfer ? 'تحويل' : 'شيك'} ${info.customer}، وصارت حالته «${STATUS.COLLECTED}».`);
 }

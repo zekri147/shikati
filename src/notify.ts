@@ -4,7 +4,7 @@ import { getView } from './modules/cheques';
 import { getNotifySettings, type NotifySettings } from './notifysettings';
 import { STATUS, todayAlgiers } from './modules/constants';
 import { lockStates } from './modules/deposit';
-import { normRep, refreshOwners } from './modules/collect';
+import { getSnapshot, isOld, normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
 import { confirmers } from './modules/cashhandover';
@@ -147,6 +147,27 @@ export async function notifyExpense(env: Env, actor: User, kind: 'ask' | 'approv
   }
 }
 
+// ——— فوراً: حُصّل الشيك (29/12/2026) ———
+// لمن أودع الشيك أو سجّل التحويل، من تحصيل المدير أو إشعار بريد البنك. المدير يصله إشعار التحصيل الآلي من bankmail.ts
+
+export async function notifyCollected(env: Env, actorId: number | null, r: { pid: string; customer: string; amount: number; transfer: boolean }): Promise<void> {
+  try {
+    if (isTrial(env) || !(await getNotifySettings(env)).collected) return;
+    const by = await env.DB.prepare(`SELECT user_id FROM ${r.transfer ? 'transfers' : 'deposits'} WHERE payment_id = ? AND state = 'done'`).bind(r.pid).first<{ user_id: number | null }>();
+    const u = by?.user_id && by.user_id !== actorId ? (await activeUsers(env)).find((x) => x.id === by.user_id) : undefined;
+    if (!u || u.role === 'admin' || !can(u, r.transfer ? 'transfers' : 'cheques')) return;
+    // مرة واحدة لكل شيك، حتى إن تراجع المدير عن التحصيل ثم أعاده
+    if (!(await claim(env, 'collected:' + r.pid))) return;
+    await notifySafe(env, [u.id], {
+      title: r.transfer ? 'حُصّل تحويل سجّلته' : 'حُصّل شيك أودعته',
+      body: `${r.transfer ? 'تحويل' : 'شيك'} ${r.customer} بمبلغ ${money(r.amount)} دخل البنك.`,
+      url: chequeUrl(r.pid), tag: 'collected-' + r.pid,
+    });
+  } catch (e) {
+    console.error('notify collected', e instanceof Error ? e.message : e);
+  }
+}
+
 // كل صباح للمدير: مصاريف لم يُجب عنها
 async function notifyExpensePending(env: Env, users: UserRow[], today: string): Promise<void> {
   const s = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM cash_expenses WHERE state = 'waiting' AND created_at <= datetime('now', '-1 hour')").first<{ n: number; amount: number }>();
@@ -275,6 +296,27 @@ async function notifyLate(env: Env, users: UserRow[], today: string, lateDays: n
   }
 }
 
+// ——— كل أحد صباحاً: ديون تجاوزت 90 يوماً، لكل مندوب زبائنه (29/12/2026) ———
+// العدد والمجموع كما في رأس شاشة «ديون الزبائن»، فيجد المندوب ما ذكره الإشعار
+
+async function notifyDebts(env: Env, users: UserRow[], today: string): Promise<void> {
+  if (new Date(today + 'T12:00:00Z').getUTCDay() !== 0) return;
+  const reps = users.filter((u) => normRep(u.rep_code) && can(u, 'customers'));
+  if (!reps.length) return;
+  const { customers } = await getSnapshot(env, false);
+  for (const u of reps) {
+    const old = customers.filter((c) => c.owner === normRep(u.rep_code) && isOld(c)).sort((a, b) => b.balance - a.balance);
+    if (!old.length || !(await claim(env, `debts:${today}:${u.id}`))) continue;
+    const who = count(old.length, 'زبون واحد تجاوز دينه', 'زبونان تجاوز دينهما', 'زبائن تجاوز دينهم', 'زبوناً تجاوز دينهم');
+    await notifyUsers(env, [u.id], {
+      title: 'ديون قديمة هذا الأسبوع',
+      body: old.length === 1 ? `${old[0].name}: ${money(old[0].balance)}، تجاوز 90 يوماً.`
+        : `${who} 90 يوماً، والمجموع ${money(old.reduce((t, c) => t + c.balance, 0))}. الأكبر: ${old[0].name}، ${money(old[0].balance)}.`,
+      url: '/#coll', tag: 'debts',
+    });
+  }
+}
+
 // ——— 8:00: ملخص تنبيهات المدير ———
 
 const ADMIN_LINES: [string, string][] = [
@@ -282,18 +324,19 @@ const ADMIN_LINES: [string, string][] = [
   ['rejected', 'شيكات مرفوضة'],
   ['endorse_incomplete', 'تظهير لم يكتمل'],
   ['collect_late', 'مودعة في البنك ولم تُحصَّل'],
-  ['late', 'في الحوزة منذ أكثر من 7 أيام'],
+  ['late', 'في الحوزة وتأخر إيداعها'],
   ['wrong_account', 'في حساب خطأ في زوهو'],
   ['box', 'صندوق غير مطابق'],
 ];
 
-async function notifyAdmin(env: Env, users: UserRow[], today: string): Promise<void> {
+async function notifyAdmin(env: Env, users: UserRow[], today: string, lateDays: number): Promise<void> {
   const admins = users.filter((u) => u.role === 'admin');
   if (!admins.length) return;
   const view = await getView(env, false);
   const ids = new Map<string, Set<string>>();
   const add = (k: string, id: string) => { if (!ids.has(k)) ids.set(k, new Set()); ids.get(k)!.add(id); };
   for (const a of view.alerts) add(a.kind, a.id);
+  for (const c of view.all) if (c.status === STATUS.IN_HAND && c.days > lateDays) add('late', c.id);
   for (const [id, state] of Object.entries(await lockStates(env))) if (state === 'unknown') add('unknown_lock', id);
   const lines = ADMIN_LINES
     .map(([k, label]) => [label, ids.get(k)?.size || 0] as const)
@@ -331,7 +374,8 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
   // «بعد الساعة» لا «في الساعة»: إن فاتت مهمة، تُرسل في التي بعدها، والمفتاح يمنع التكرار
   if (hour >= cfg.morning_hour) {
     if (cfg.late) await step('late', () => notifyLate(env, users, today, cfg.late_days));
-    if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today));
+    if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today, cfg.late_days));
+    if (cfg.debts_weekly) await step('debts', () => notifyDebts(env, users, today));
     if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(env, users, today));
     if (cfg.handover_remind) await step('cash', () => notifyCashPending(env, users, today));
     if (cfg.handover_remind) await step('expense', () => notifyExpensePending(env, users, today));

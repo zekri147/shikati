@@ -17,7 +17,8 @@ import { Acts, type Act } from './acts';
 import { inHandOf, isLate, needsOf, type Reason } from './alerts';
 import { heldByMe, IncomingSection } from './custody';
 import { UnsettledTransfers } from './transfer';
-import { CardList, ChequeCard, detailHash, LATE_DAYS, LateMark } from './ui';
+import { CardList, ChequeCard, detailHash, LateMark } from './ui';
+import { COLLECT_LATE_DAYS, LATE_DAYS } from './late';
 import type { Cheque, ChequesData } from './types';
 
 const ACTS: (Act & { needs: SectionId })[] = [
@@ -32,24 +33,26 @@ export const NO_HOLDER = '-';
 export const holderKey = (c: Cheque) => c.custody?.holder || NO_HOLDER;
 export const byHash = (key: string) => '#cheques/by/' + encodeURIComponent(key);
 
-function Heading({ title, count, word = chequeWord }: { title: string; count?: number; word?: (n: number) => string }) {
+// total: مجموع القائمة بجانب عددها، فيعرف من يذهب إلى البنك كم سيودع. لشيك واحد يكفي مبلغه تحته
+function Heading({ title, count, total, word = chequeWord }: { title: string; count?: number; total?: number; word?: (n: number) => string }) {
   return (
     <div className="mb-2 flex items-baseline justify-between gap-3">
       <h2 className="m-0 text-base font-bold">{title}</h2>
-      {count ? <span className="whitespace-nowrap text-sm text-muted">{word(count)}</span> : null}
+      {count ? <span className="flex flex-wrap items-baseline justify-end gap-x-2 text-sm text-muted"><span className="whitespace-nowrap">{word(count)}</span>
+        {total && count > 1 ? <Amount value={total} className="whitespace-nowrap font-display text-base font-semibold text-foreground" /> : null}</span> : null}
     </div>
   );
 }
 
 // قائمة شيكات تحت عنوانها. الطويلة تُقصّ، والباقي بلمسة
 const SHORT = 6;
-function Group({ title, items, reasons, showStatus }: { title?: string; items: Cheque[]; reasons?: Map<string, Reason[]>; showStatus?: boolean }) {
+function Group({ title, items, reasons, showStatus, total }: { title?: string; items: Cheque[]; reasons?: Map<string, Reason[]>; showStatus?: boolean; total?: boolean }) {
   const [all, setAll] = useState(false);
   if (!items.length) return null;
   const shown = all || items.length <= SHORT + 1 ? items : items.slice(0, SHORT);
   return (
     <section className={title ? 'mt-6' : 'mt-2'}>
-      {title ? <Heading title={title} count={items.length} /> : null}
+      {title ? <Heading title={title} count={items.length} total={total ? sum(items) : undefined} /> : null}
       <CardList className="!gap-px">
         {shown.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, simple: true, showStatus: showStatus && c.status !== 'في الحوزة', noAge: showStatus, reasons: reasons?.get(c.id) }} />)}
       </CardList>
@@ -161,11 +164,11 @@ function Mine({ data, inHand, mine, gone, onChanged }: { data: ChequesData; inHa
     <>
       <IncomingSection items={incoming} onChanged={onChanged} />
       <Group title="تابعها" items={rest} reasons={reasons} showStatus />
-      <Group title="معك، إلى بنك AGB" items={to('ELONAC')} reasons={reasons} />
-      <Group title="معك، للرستمية" items={to('ROSTOMIA')} reasons={reasons} />
-      <Group title="معك، وينتظر المدير تحديد وجهتها" items={noDest} reasons={reasons} />
-      <Group title="سلّمتها وتنتظر جواب المستلم" items={outgoing} reasons={new Map(outgoing.map((c) => [c.id, [{ tone: 'info', text: `عند ${c.custody?.to}، ولم يؤكد استلامه بعد.` }]]))} />
-      <Group title="أودعتها وتنتظر البنك" items={inBank} />
+      <Group total title="معك، إلى بنك AGB" items={to('ELONAC')} reasons={reasons} />
+      <Group total title="معك، للرستمية" items={to('ROSTOMIA')} reasons={reasons} />
+      <Group total title="معك، وينتظر المدير تحديد وجهتها" items={noDest} reasons={reasons} />
+      <Group total title="سلّمتها وتنتظر جواب المستلم" items={outgoing} reasons={new Map(outgoing.map((c) => [c.id, [{ tone: 'info', text: `عند ${c.custody?.to}، ولم يؤكد استلامه بعد.` }]]))} />
+      <Group total title="أودعتها وتنتظر البنك" items={inBank} />
       {empty ? <div className="mt-4"><Empty>لا شيكات معك. حين تستلم شيكاً من زبون المس «وصلني شيك» في الأعلى.</Empty></div> : null}
       {inHand.some((c) => holderKey(c) === NO_HOLDER && !c.custody?.to) ? <p className="mb-0 mt-6 text-sm text-muted">شيك في يدك ولا تراه هنا؟ ابحث عنه في الأعلى، وافتحه، ثم المس «هو في عهدتي».</p> : null}
     </>
@@ -182,7 +185,7 @@ function Manager({ data, inHand, gone, onChanged }: { data: ChequesData; inHand:
   const people = [...holders].sort((a, b) => rank(...a) - rank(...b) || sum(b[1]) - sum(a[1]));
   const bank = data.agb_pending_collection.items.filter((c) => !c.transfer && !gone.has(c.id));
   const wires = data.agb_pending_collection.items.filter((c) => c.transfer && !gone.has(c.id));
-  const slow = (items: Cheque[]) => items.filter((c) => (c.deposit_days || 0) > LATE_DAYS).length;
+  const slow = (items: Cheque[]) => items.filter((c) => (c.deposit_days || 0) > COLLECT_LATE_DAYS).length;
   return (
     <>
       <IncomingSection items={incomingOf(data)} onChanged={onChanged} />

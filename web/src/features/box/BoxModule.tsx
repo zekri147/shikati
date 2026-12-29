@@ -218,7 +218,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   const head = (
     <Head title={isAdmin ? d?.title || 'الصندوق' : 'الصندوق'} up={isAdmin ? 'box' : 'home'} label={isAdmin ? 'فيه الآن' : 'في صندوقك الآن'} value={d?.balance} at={at} busy={busy} onRefresh={() => load(true)}>
       {d?.held ? <p className="mb-0 mt-1 text-sm text-on-dark-muted">منها <Amount value={d.held} className="font-semibold text-white" /> لم تنتهِ بعد، والمتاح <Amount value={round2(d.balance - d.held)} className="font-semibold text-white" /></p> : null}
-      {d && isAdmin ? (
+      {d ? (
         <dl className="m-0 mt-3 grid grid-cols-2 gap-3 text-sm">
           <div><dt className="text-on-dark-muted">دخل اليوم</dt><dd className="m-0"><Amount value={sumOf(true)} className="text-base font-semibold" /></dd></div>
           <div><dt className="text-on-dark-muted">خرج اليوم</dt><dd className="m-0"><Amount value={sumOf(false)} className="text-base font-semibold" /></dd></div>

@@ -14,7 +14,7 @@ import { api, errText } from '@/lib/api';
 import { countNoun, fmtDateTime } from '@/lib/format';
 
 type Settings = {
-  handover: boolean; rejected: boolean; late: boolean; admin_daily: boolean; handover_remind: boolean;
+  handover: boolean; rejected: boolean; late: boolean; admin_daily: boolean; handover_remind: boolean; collected: boolean; debts_weekly: boolean;
   morning_hour: number; late_days: number;
 };
 type Person = { id: number; display_name: string; role: string; devices: number };
@@ -25,6 +25,8 @@ const TYPES: { key: keyof Settings; title: string; desc: string }[] = [
   { key: 'handover_remind', title: 'تذكير بما لم يُجب عنه', desc: 'كل صباح لمن سُلّمت إليه شيكات أو نقد ولم يؤكد الاستلام، وللمدير في مصروف ينتظر موافقته.' },
   { key: 'rejected', title: 'شيك مرفوض', desc: 'للمدير، ولمندوب الزبون، ولمن سجّله، ولمن كان في عهدته.' },
   { key: 'late', title: 'شيكات تأخر إيداعها', desc: 'كل صباح لمن هي في عهدته.' },
+  { key: 'collected', title: 'حُصّل الشيك', desc: 'فوراً لمن أودعه، أو لمن سجّل التحويل.' },
+  { key: 'debts_weekly', title: 'ديون تجاوزت 90 يوماً', desc: 'كل أحد صباحاً لكل مندوب، عن زبائنه.' },
   { key: 'admin_daily', title: 'ملخص تنبيهات اليوم', desc: 'كل صباح للمدير.' },
 ];
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
@@ -127,7 +129,7 @@ export function NotifyTab() {
           </Select>
         </Field>
       </Block>
-      <Note>تنطبق على كل المستخدمين، وتبدأ من الفحص التالي (كل ساعة من 7:00 إلى 20:00). أيام التأخر هنا للإشعار وحده، وعلامة «متأخر» في «من الزبائن» تبقى على 7 أيام.</Note>
+      <Note>تنطبق على كل المستخدمين، وتبدأ من الفحص التالي (كل ساعة من 7:00 إلى 20:00). أيام التأخر للإشعار ولعلامة «متأخر» على الشيك في «من الزبائن» معاً.</Note>
       <Button variant="primary" size="lg" disabled={saving} blocked={!dirty} onClick={save}>{saving ? 'جارٍ الحفظ…' : 'احفظ الإعدادات'}</Button>
 
       <Block title="إشعار يدوي">

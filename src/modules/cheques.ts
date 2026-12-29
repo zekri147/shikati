@@ -1,4 +1,5 @@
 import type { Env, User } from '../env';
+import { getNotifySettings } from '../notifysettings';
 import type { AppModule } from './types';
 import { HttpError, json } from '../http';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
@@ -30,7 +31,6 @@ const LOCATIONS: Record<string, string> = { ALGER: 'الجزائر', 'EL EULMA':
 
 const CACHE_TTL = 60;
 const MAX_PAGES = 50;
-export const LATE_DAYS = 7;
 
 interface ZohoPayment {
   payment_id: string;
@@ -257,7 +257,6 @@ export function buildView(payments: ZohoPayment[], today: string, transfers: Zoh
     if (c.status === STATUS.REJECTED) alerts.push({ kind: 'rejected', id: c.id });
     const active = c.status === STATUS.IN_HAND || c.status === STATUS.DEPOSITED || c.status === '';
     if (!active) continue;
-    if (c.status === STATUS.IN_HAND && c.days > LATE_DAYS) alerts.push({ kind: 'late', id: c.id });
     const wrong = wrongAccountText(p.account_id, c.account, c.destination);
     if (wrong) alerts.push({ kind: 'wrong_account', id: c.id, text: wrong });
     // مسجّل لمورد في حساب الشيكات المظهّرة، ولم تُنشأ دفعة المورد بعد
@@ -447,7 +446,7 @@ export const chequesModule: AppModule = {
       const mineIds = new Set(byMe.map((r) => r.payment_id));
       for (const c of [...view.agb_pending_collection.items, ...view.all]) if (mineIds.has(c.id)) c.by_me = true;
       const alerts = user.role === 'admin' ? view.alerts : view.alerts.filter((a) => !ADMIN_ONLY.includes(a.kind));
-      return json({ ...view, alerts, role: user.role, can_deposit: can(user, 'cheques') && canDeposit(env, user), can_register: canRegister(env, user), can_out: canEndorse(user) });
+      return json({ ...view, alerts, late_days: (await getNotifySettings(env)).late_days, role: user.role, can_deposit: can(user, 'cheques') && canDeposit(env, user), can_register: canRegister(env, user), can_out: canEndorse(user) });
     }
     if (req.method === 'POST' && subpath === '/deposit') return handleDeposit(req, env, user);
     // التحصيل اليدوي لشيك ELONAC المودع في AGB وللتحويل البنكي المودع، للمدير وحده
