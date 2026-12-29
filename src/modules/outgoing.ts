@@ -1,7 +1,7 @@
 import type { Env, User } from '../env';
 import { HttpError, json } from '../http';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
-import { ACCOUNT_ENDORSED } from './constants';
+import { ACCOUNT_ENDORSED, todayAlgiers } from './constants';
 import { canEndorse } from './endorse';
 import { dutyList } from './dutycheque';
 import { OUT_BANKS } from './outcheque';
@@ -161,6 +161,15 @@ export async function appEndorsements(env: Env): Promise<Map<string, string>> {
   const { results } = await env.DB.prepare("SELECT payment_id, vendor FROM endorsements WHERE state = 'done' AND vendor IS NOT NULL")
     .all<{ payment_id: string; vendor: string }>();
   return new Map((results || []).map((r) => [r.payment_id, r.vendor]));
+}
+
+// ما دُفع هذا الشهر، لسطر «للموردين» في الرئيسية: الرقم نفسه في رأس شاشته (outlist.tsx)
+export async function handleOutMonth(env: Env, user: User): Promise<Response> {
+  if (!canEndorse(user)) throw new HttpError(403, 'قائمة الشيكات الصادرة للمدير ولمن أذن له بدفعات الموردين.');
+  const [outs, duties] = await Promise.all([vendorCheques(env), dutyList(env, user)]);
+  const month = todayAlgiers().slice(0, 7);
+  const items = [...outs, ...duties].filter((o) => o.date.slice(0, 7) === month);
+  return json({ count: items.length, total: Math.round(items.reduce((t, o) => t + o.amount, 0) * 100) / 100 });
 }
 
 // قائمة الشيكات الصادرة: للمدير ولمن أذن له بدفعات الموردين.

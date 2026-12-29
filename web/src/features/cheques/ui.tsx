@@ -5,11 +5,12 @@ import { ChevronLeft, Clock } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Amount, Num } from '@/components/ltr';
+import { Money, PLAIN_LI, PLAIN_ROW, Tile } from '@/components/plain';
 import { Note } from '@/components/shell';
 import { useBackClose } from '@/lib/back';
 import { cn } from '@/lib/utils';
 import { isShared, markShared, sharedStyle } from '@/lib/motion';
-import { daysCount, daysText, fmtDate, isoAddDays, shortDate, sum, todayIso } from '@/lib/format';
+import { daysCount, daysText, fmtDate, initials, isoAddDays, shortDate, sum, todayIso } from '@/lib/format';
 import type { Cheque, Line } from './types';
 import { custodyShort } from './custody';
 import { COLLECT_LATE_DAYS, LATE_DAYS } from './late';
@@ -165,6 +166,47 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
           <ChevronLeft aria-hidden className="size-4.5" />
         </a>
       ) : null}
+    </li>
+  );
+}
+
+// سطر الشيك في الشكل الجديد (components/plain.tsx): الزبون والمبلغ، ثم الرقم، وتحت المبلغ عمره أو حالته. التأخر كلمة حمراء.
+// status: لقوائم فيها شيكات انتهى أمرها، فالحالة أهم من العمر
+export function ChequeRow({ c, status, reasons, where }: { c: Cheque; status?: boolean; reasons?: CardOpts['reasons']; where?: boolean }) {
+  const ref = useRef<HTMLLIElement>(null);
+  const open = () => { markShared(c.id, ref.current); location.hash = detailHash(c.id); };
+  const shared = isShared(c.id);
+  const inHand = c.status === 'في الحوزة';
+  const inBank = c.status === 'مودع في البنك' && c.deposit_days !== undefined;
+  // كما في ChequeCard: الرستمية لا تتحوّل إلى «محصّل» في زوهو، فلا يتأخر تحصيلها
+  const slow = inBank && (c.destination === 'ELONAC' || !!c.transfer) && c.deposit_days! > COLLECT_LATE_DAYS;
+  const late = inHand && c.days > LATE_DAYS;
+  const state = slow ? 'تحصيل متأخر ' + daysCount(c.deposit_days!) : late ? 'متأخر ' + daysCount(c.days)
+    : inBank ? 'في البنك ' + daysText(c.deposit_days!) : inHand || !status ? daysText(c.days) : c.status || !c.transfer ? statusText(c.status) || 'بلا حالة' : shortDate(c.date);
+  const more = [
+    inHand && c.destination === 'ROSTOMIA' ? 'للرستمية' : '',
+    c.vendor && c.status === 'مظهّر لمورد' ? 'للمورد ' + c.vendor : '',
+    where ? c.location : '', where && !(inHand || inBank) && c.status ? shortDate(c.date) : '',
+  ].filter(Boolean);
+  return (
+    <li ref={ref} role="link" tabIndex={0} aria-label={`تفاصيل ${c.transfer ? 'تحويل' : 'شيك'} ${c.customer}`} className={cn('item cursor-pointer', PLAIN_LI)}
+      onClick={open} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); open(); } }}>
+      <div className={cn(PLAIN_ROW, reasons?.length && 'items-start')}>
+        <Tile>{initials(c.customer)}</Tile>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-3">
+            <span data-vt="cust" style={sharedStyle(shared, 'cust')} className="min-w-0 text-base font-semibold leading-snug [overflow-wrap:anywhere]">{c.customer}</span>
+            <span data-vt="amt" style={sharedStyle(shared, 'amt')} className="flex-none"><Money value={c.amount} className="text-base leading-snug" /></span>
+          </div>
+          <div className="mt-1 flex items-start justify-between gap-3 text-sm text-muted">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{c.transfer ? `تحويل إلى ${c.transfer}` : c.cheque_number ? <>شيك <Num>{c.cheque_number}</Num></> : 'رقم غير مسجّل'}
+              {more.map((x) => <span key={x}>، <bdi>{x}</bdi></span>)}</span>
+            <span className={cn('flex-none text-end', (slow || late || c.status === 'مرفوض') && 'font-semibold text-danger')}>{state}</span>
+          </div>
+          {c.lock && c.lock !== 'done' ? <Badge className="mt-1" tone={c.lock === 'unknown' ? 'warn' : 'neutral'}>{LOCK_LABELS[c.lock] || c.lock}</Badge> : null}
+          {reasons?.length ? <div className="mt-1 flex flex-col gap-1">{reasons.map((r, i) => <Note key={i} plain tone={r.tone === 'info' ? undefined : r.tone}>{r.text}</Note>)}</div> : null}
+        </div>
+      </div>
     </li>
   );
 }

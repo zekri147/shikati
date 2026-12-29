@@ -76,6 +76,8 @@ r = await amine(REG, cheque('4100011'));
 ok('وتنجح الإعادة حين يعود', r.s === 200, r);
 
 // ——— الإيداع ———
+const om = await boss('/api/m/cheques/out/month'), ol = (await boss('/api/m/cheques/out')).d.items.filter((o) => o.date.slice(0, 7) === new Date(Date.now() + 36e5).toISOString().slice(0, 7));
+ok('«دُفع هذا الشهر» في الرئيسية يطابق شاشة «للموردين»', om.s === 200 && om.d.count === ol.length && Math.abs(om.d.total - ol.reduce((t, o) => t + o.amount, 0)) < 0.01, om);
 const view = (await amine('/api/m/cheques?refresh=1')).d;
 const mine = view.all.find((c) => c.cheque_number === '4100001');
 const other = view.agb_in_hand.items.find((c) => !c.custody?.mine);

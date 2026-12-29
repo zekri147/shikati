@@ -47,6 +47,7 @@
   --hero-raised: #2b2b2b;
   --on-dark-muted: #a3a3a3;
   --trial: #e0a03a;          /* شريط نسخة التجربة، ونصه أسود */
+  --tile: #f2f2f2;           /* مربع الرمز أو الحروف على صفحة بيضاء (components/plain.tsx) */
   --chip-off: #e6e6e6;       /* بطاقة الشيك الخلفية في الكومة، والمربع غير المختار */
   color-scheme: light;
 }
@@ -74,8 +75,16 @@
   --bar: #000000;
   --hero: #000000;
   --hero-raised: #242424;
+  --tile: #242424;
   --chip-off: #2e2e2e;
   color-scheme: dark;
+}
+
+/* الشكل الجديد في الفاتح: الصفحة نفسها بيضاء، فأزرار التصفية رمادية */
+html:not(.dark) body:has(.plain) {
+  --background: #ffffff;
+  --chip: #f2f2f2;
+  --line: #e6e6e6;
 }
 
 @theme inline {
@@ -98,7 +107,7 @@
   --color-chip: var(--chip);
   --color-selected: var(--selected);
   --color-selected-ink: var(--selected-ink);
-  --color-tile: var(--tile-dark);
+  --color-tile: var(--tile);
   --color-bar: var(--bar);
   --color-scrim: var(--scrim);
   --color-press-on-brand: var(--press-on-brand);

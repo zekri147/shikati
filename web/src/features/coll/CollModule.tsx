@@ -17,7 +17,7 @@ import { useFixedBottom } from '@/lib/layout';
 import { savedScroll } from '@/lib/hash';
 import { readCache, writeCache } from '@/lib/cache';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
-import { customersWord, daysWord, fmtAmount, fmtDate, invoicesWord, norm, round2 } from '@/lib/format';
+import { customersWord, daysWord, fmtAmount, fmtDate, invoicesWord, norm, round2, initials } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { isShared, markShared, sharedStyle } from '@/lib/motion';
 import { ChequeCard, LIST_BOX, LateMark } from '@/features/cheques/ui';
@@ -215,13 +215,6 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
     </>
   );
 }
-
-// الحرفان الأولان من اسم العميل، دون الشكل القانوني (SARL وEURL…)
-const LEGAL = new Set(['SARL', 'EURL', 'SPA', 'SNC', 'ETS', 'STE', 'STÉ', 'EI', 'SA']);
-const initials = (name: string) => {
-  const w = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((x) => x && !LEGAL.has(x.toUpperCase()));
-  return (w.slice(0, 2).map((x) => x[0]).join('') || name.slice(0, 1)).toUpperCase();
-};
 
 const Dot = () => <span aria-hidden className="text-soft">·</span>;
 
