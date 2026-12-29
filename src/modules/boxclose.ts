@@ -2,12 +2,14 @@ import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { audit } from '../audit';
 import { notifyBoxDecision, notifyBoxGap } from '../notify';
+import { isTrial } from '../trial';
 import { can, sectionsSql } from '../sections';
 import { todayAlgiers } from './constants';
-import { boxOf, boxSnap, dropBox, holders, isStaffBox, linkedBox, listBoxes, titleOf, toMove, type Txn } from './box';
+import { checkOpen, openBoxes, reconcile, recView, undoReconcile } from './boxreconcile';
+import { boxOf, boxSnap, dropBox, holders, isStaffBox, linkedBox, listBoxes, titleOf, toMove, type Box, type Txn } from './box';
 
 // إقفال الصندوق آخر اليوم (بموافقة ZEKRI على الخطة يوم 29/12/2026): الموظف يعدّ ما في يده، فيُقارن برصيده في زوهو.
-// المرحلة الأولى في قاعدة التطبيق وحدها: لا كتابة في زوهو. الفرق الذي يقبله المدير يُحسب في كل إقفال بعده (carry)،
+// العدّ يُحفظ في قاعدة التطبيق، والمطابق منه يُطابَق بعده في زوهو (boxreconcile.ts). الفرق الذي يقبله المدير يُحسب في كل إقفال بعده (carry)،
 // ويزول وحده حين يطابق المعدود رصيد زوهو نفسه: سجّله المدير هناك، أو وُجد المبلغ.
 // لا قفل: الموظف يسجّل بعد الإقفال، فيُطلب منه عدّ جديد. والمطلوب فقط يوم تحرّك فيه الصندوق.
 // «المفروض أن يكون في يده»: الرصيد، ناقص ما سلّمه ولم يؤكده المستلم. المصروف الذي ينتظر موافقة المدير يبقى محسوباً في يده.
@@ -58,7 +60,9 @@ function stateOf(last: Row | null, snap: Snap, given: number): { state: State; s
 
 async function stateFor(env: Env, box: string, snap: Snap) {
   const [last, given] = await Promise.all([lastRow(env, box), givenOf(env, box)]);
-  return { ...stateOf(last, snap, given), last: last ? rowView(last) : null };
+  const now = stateOf(last, snap, given);
+  const zoho = await recView(env, box, last, { given, balance: snap.balance, current: now.state === last?.state });
+  return { ...now, last: last ? rowView(last) : null, zoho };
 }
 export type CloseView = Awaited<ReturnType<typeof stateFor>>;
 
@@ -178,23 +182,83 @@ export async function handleClose(req: Request, env: Env, user: User): Promise<R
     throw e;
   }
   await audit(env, user, 'cash_count', 'ok', box.id, `عدّ ${counted} / فرق ${diff}${diff ? ' / ' + reason : ''}`);
-  if (diff) await notifyBoxGap(env, user, diff, reason);
+  if (diff) {
+    await notifyBoxGap(env, user, diff, reason);
+    // مطابقة اليوم قالت غير هذا العدّ، فتُلغى. إن تعذّر ذلك يبقى العدّ محفوظاً، والمدير يرى المطابقة ويتراجع عنها
+    await undoReconcile(env, user, box.id, { day: today }).catch((e) => console.error('reconcile undo', e instanceof Error ? e.message : e));
+  }
   return json({ ok: true, state, diff });
 }
 
 // ——— قرار المدير في الفرق ———
 
+// قبول الفرق أو التراجع عن قبوله، وإعادة العدّ في أي إقفال ما زال آخر إقفال للصندوق. العدّ القديم لا يُحذف
+const DECIDE = {
+  accept: { from: "'diff'", to: 'accepted' }, unaccept: { from: "'accepted'", to: 'diff' }, recount: { from: "'diff', 'match', 'accepted'", to: 'recount' },
+} as const;
+
 export async function handleCloseDecide(req: Request, env: Env, user: User): Promise<Response> {
   const b = await readJson<{ id?: number; action?: string }>(req);
-  if (user.role !== 'admin') throw new HttpError(403, 'القرار في الفرق للمدير وحده.');
-  if (!Number.isInteger(b.id) || !['accept', 'recount'].includes(str(b.action))) throw new HttpError(400, 'طلب غير صالح.');
-  const state = b.action === 'accept' ? 'accepted' : 'recount';
-  const row = await env.DB.prepare("UPDATE cash_counts SET state = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ? AND state = 'diff' RETURNING *")
-    .bind(state, user.display_name, b.id).first<Row>();
-  if (!row) throw new HttpError(409, 'عُدّ هذا الصندوق من جديد، أو حُسم فرقه من قبل. حدّث القائمة.');
-  await audit(env, user, 'cash_count.' + b.action, 'ok', row.box, `فرق ${row.diff} / ${row.display_name}`);
+  if (user.role !== 'admin') throw new HttpError(403, 'القرار في الإقفال للمدير وحده.');
+  const action = str(b.action) as keyof typeof DECIDE;
+  if (!Number.isInteger(b.id) || !Object.hasOwn(DECIDE, action)) throw new HttpError(400, 'طلب غير صالح.');
+  const { from, to } = DECIDE[action];
+  const row = await env.DB.prepare(
+    `UPDATE cash_counts SET state = ?, decided_by = ?, decided_at = datetime('now') WHERE id = ? AND state IN (${from}) ` +
+    "AND id = (SELECT MAX(c.id) FROM cash_counts c WHERE c.box = cash_counts.box AND c.state != 'try') RETURNING *")
+    .bind(to, action === 'unaccept' ? null : user.display_name, b.id).first<Row>();
+  if (!row) throw new HttpError(409, 'عُدّ هذا الصندوق من جديد، أو تغيّر قراره من قبل. حدّث القائمة.');
+  await audit(env, user, 'cash_count.' + action, 'ok', row.box, `فرق ${row.diff} / ${row.display_name}`);
+  // طُلب عدّ جديد، فلا تبقى مطابقة هذا العدّ
+  let warning: string | null = null;
+  if (to === 'recount') {
+    try { warning = await undoReconcile(env, user, row.box, { count: row.id }); } catch (e) { warning = e instanceof HttpError ? e.publicMessage : 'تعذّر التراجع عن المطابقة في زوهو.'; }
+  }
   // صاحب الصندوق الآن، ولو أقفله غيره من قبل
   const owner = (await closers(env)).find((c) => c.box === row.box)?.id;
-  if (owner) await notifyBoxDecision(env, user, state, row.diff, owner);
-  return json({ ok: true, state });
+  if (owner && to !== 'diff') await notifyBoxDecision(env, user, to, row.diff, owner);
+  return json({ ok: true, state: to, warning });
+}
+
+// ——— المطابقة في زوهو ———
+
+// آخر إقفال للصندوق مطابق، ولم يتغيّر بعده شيء، ولا فرق ولا تسليم معلّق: يُطابَق. force: المدير يعيد ما لم يكتمل أو تُراجع عنه
+async function runZoho(env: Env, actor: User | null, box: Box, force = false): Promise<void> {
+  if (!(await checkOpen(env, box.id))) return;
+  if (!(await closers(env)).some((c) => c.box === box.id)) return;
+  const [last, { zoho }] = [await lastRow(env, box.id), await stateFor(env, box.id, (await boxSnap(env, box)).data)];
+  if (last && (zoho.state === 'todo' || (force && ['failed', 'undone'].includes(zoho.state || '')))) await reconcile(env, actor, last);
+}
+
+// sync: للموظف في صندوقه بعد العدّ، وللمدير في أي صندوق. undo: للمدير وحده
+export async function handleCloseZoho(req: Request, env: Env, user: User): Promise<Response> {
+  const b = await readJson<{ action?: string; box?: string }>(req);
+  const admin = user.role === 'admin';
+  const action = str(b.action);
+  if (!['sync', 'undo'].includes(action)) throw new HttpError(400, 'طلب غير صالح.');
+  if (action === 'undo' && !admin) throw new HttpError(403, 'التراجع عن المطابقة للمدير وحده.');
+  const box = admin ? (await listBoxes(env)).data.find((x) => x.id === str(b.box) && isStaffBox(x)) : await boxOf(env, user);
+  if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف.');
+  if (action === 'undo') {
+    const no = await undoReconcile(env, user, box.id);
+    if (no) throw new HttpError(409, no);
+  } else await runZoho(env, user, box, admin);
+  const { zoho } = await stateFor(env, box.id, (await boxSnap(env, box)).data);
+  return json({ ok: true, zoho });
+}
+
+// كل ساعة: ما لم يُطابَق بعد (أُغلق الهاتف، أو أُكّد التسليم بعد العدّ)، وما انقطع رده. لا طلب إلى زوهو إن لم يبقَ شيء
+export async function syncCloses(env: Env): Promise<void> {
+  if (isTrial(env)) return;
+  const { results } = await env.DB.prepare(
+    "SELECT box FROM cash_counts c WHERE state = 'match' AND carry = 0 AND id = (SELECT MAX(id) FROM cash_counts x WHERE x.box = c.box AND x.state != 'try') " +
+    "AND created_at >= datetime('now', '-7 days') AND NOT EXISTS (SELECT 1 FROM box_reconciliations r WHERE r.count_id = c.id)").all<{ box: string }>();
+  const due = new Set([...results.map((r) => r.box), ...(await openBoxes(env))]);
+  if (!due.size) return;
+  const { data } = await listBoxes(env, true);
+  // صندوقان في المرة: لكل طلب في كلاود فلير حد من الاتصالات. الباقي بعد ساعة
+  for (const id of [...due].slice(0, 2)) {
+    const box = data.find((x) => x.id === id);
+    try { if (box) await runZoho(env, null, box); } catch (e) { console.error('box sync', e instanceof Error ? e.message : e); }
+  }
 }

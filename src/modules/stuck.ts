@@ -8,12 +8,13 @@ import { HttpError, json, readJson } from '../http';
 import { audit } from '../audit';
 import { CACHE_KEY } from './constants';
 import { settleOutOp } from './outedit';
+import { settleRec } from './boxreconcile';
 
 // القفل «قيد التنفيذ» أقدم من هذا يُعامل كالمنقطع، كما في الإيداع
 const STALE_PENDING_SEC = 300;
 const STALE = `-${STALE_PENDING_SEC} seconds`;
 
-type Kind = 'deposit' | 'collect' | 'register' | 'endorse' | 'outcheque' | 'transfer' | 'vendor_transfer' | 'cash_receipt' | 'cash_handover' | 'cash_expense' | 'duty_cheque' | 'out_op';
+type Kind = 'deposit' | 'collect' | 'register' | 'endorse' | 'outcheque' | 'transfer' | 'vendor_transfer' | 'cash_receipt' | 'cash_handover' | 'cash_expense' | 'duty_cheque' | 'out_op' | 'box_reconcile';
 
 interface KindDef {
   table: string;
@@ -87,6 +88,14 @@ const KINDS: Record<Kind, KindDef> = {
     check: 'ابحث في مصاريف البنك في زوهو عن رقم الشيك في المرجع: هل أُنشئ المصروف؟ إن وُجد فأضف صورة الشيك هناك.',
     select: "request_id AS key, display_name, kind AS party, cheque_number AS ref, amount, message, state, started_at, expense_id AS payment_id",
   },
+  // يحسمها التطبيق وحده بعد دقائق بقراءة زوهو. تبقى هنا إن تعذّرت القراءة
+  box_reconcile: {
+    table: 'box_reconciliations', key: 'key', label: 'مطابقة صندوق', canDone: true, yes: 'تمّت في زوهو', no: 'لم تتم',
+    check: 'يتحقق منها التطبيق وحده كل ساعة. إن بقيت، فافتح مطابقات الصندوق في زوهو.',
+    select: "key, display_name, 'صندوق ' || display_name AS party, NULL AS ref, closing AS amount, message, state, started_at, NULL AS payment_id, " +
+      "CASE op WHEN 'undo' THEN 'تراجع عن مطابقة صندوق' ELSE 'مطابقة صندوق' END AS label, " +
+      "'يتحقق منها التطبيق وحده كل ساعة. إن بقيت، فافتح مطابقات الصندوق في زوهو: ' || CASE op WHEN 'undo' THEN 'هل اختفت المطابقة التي تنتهي يوم ' ELSE 'هل فيها مطابقة مكتملة تنتهي يوم ' END || char(8294) || strftime('%d/%m/%Y', end_date) || char(8297) || '؟' AS \"check\"",
+  },
   // تعديل شيك الشركة الصادر أو حذفه: العنوان وما يُتحقق منه حسب العملية
   out_op: {
     table: 'out_cheque_ops', key: 'payment_id', label: 'شيك صادر', canDone: true, yes: 'تمّت العملية في زوهو', no: 'لم تتم',
@@ -144,6 +153,7 @@ export async function resolveStuck(req: Request, env: Env, admin: User): Promise
     : await env.DB.prepare(`UPDATE ${d.table} SET state = ?, message = ?, finished_at = datetime('now') WHERE ${d.key} = ? AND ${WHERE}`)
       .bind(outcome, note, key, STALE).run();
   if (!res.meta.changes) throw new HttpError(409, 'لم تعد هذه العملية بانتظار التحقق. حدّث الصفحة.');
+  if (kind === 'box_reconcile') await settleRec(env, key);
   if (kind === 'out_op') await settleOutOp(env, key, outcome as 'done' | 'failed');
   await env.DB.prepare('DELETE FROM cache WHERE key = ?').bind(CACHE_KEY).run();
   await audit(env, admin, kind === 'deposit' ? 'deposit.release' : 'stuck.resolve', 'ok', `${d.table} / ${key}`, `${outcome}: ${note}`);

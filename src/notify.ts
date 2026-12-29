@@ -9,7 +9,7 @@ import { getSnapshot, isOld, normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
 import { cleanPhotos } from './modules/cashexpense';
-import { closeStates } from './modules/boxclose';
+import { closeStates, syncCloses } from './modules/boxclose';
 import { admins as adminIds, confirmers } from './modules/cashhandover';
 import { isTrial } from './trial';
 import { can, sectionsSql } from './sections';
@@ -192,7 +192,7 @@ export async function notifyBoxDecision(env: Env, actor: User, state: 'accepted'
     if (isTrial(env) || !(await getNotifySettings(env)).box_close) return;
     await notifySafe(env, [to], state === 'accepted'
       ? { title: 'قُبل فرق صندوقك', body: `قبل ${actor.display_name} الفرق: ${gapText(diff)}.`, url: CASH_URL, tag: 'box-close', chime: true }
-      : { title: 'أعد عدّ صندوقك', body: `طلب ${actor.display_name} أن تعدّ النقد من جديد. آخر عدّ: ${gapText(diff)}.`, url: CASH_URL, tag: 'box-close', chime: true });
+      : { title: 'أعد عدّ صندوقك', body: `طلب ${actor.display_name} أن تعدّ النقد من جديد. آخر عدّ: ${diff ? gapText(diff) : 'مطابق'}.`, url: CASH_URL, tag: 'box-close', chime: true });
   } catch (e) {
     console.error('notify decision', e instanceof Error ? e.message : e);
   }
@@ -453,6 +453,8 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
   await step('photos', async () => { await cleanPhotos(env); });
   // إشعارات بنك AGB: ما لم يُعالج بعد، وما ينتظر (شيك لم يُسجَّل إيداعه) يُعاد فحصه. لا طلب إلى زوهو إن لم يبقَ شيء
   await step('bank', async () => { await processBankNotices(env); });
+  // مطابقة الصناديق في زوهو: ما لم يكتمل من هاتف الموظف، وما انقطع رده
+  await step('boxes', () => syncCloses(env));
   // لا طلبات أخرى إلى زوهو ما دام لم يفعّل أحد الإشعارات
   if (!(await hasSubscribers(env))) return;
   const hour = algiersHour(now);
