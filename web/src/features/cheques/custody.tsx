@@ -217,8 +217,8 @@ export function IncomingSection({ items, onChanged }: { items: HandCheque[]; onC
   const givers = new Map<string, HandCheque[]>();
   for (const c of items) { const k = c.custody?.from || 'زميل'; givers.set(k, [...(givers.get(k) || []), c]); }
   return (
-    <section className="incoming mt-6" aria-live="polite">
-      <h2 className="m-0 mb-2 text-base font-bold">ينتظر جوابك</h2>
+    <section className="incoming mt-8" aria-live="polite">
+      <h2 className="m-0 mb-2 text-xl font-bold">ينتظر جوابك</h2>
       <div className="flex flex-col gap-2">{[...givers].map(([from, list]) => <FromOne key={from} from={from} items={list} onChanged={onChanged} />)}</div>
     </section>
   );

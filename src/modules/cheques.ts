@@ -23,7 +23,7 @@ import { COLLECT_LATE_DAYS, fieldDate, fillDepositDates } from './depositdate';
 import { customerOwners, normRep } from './collect';
 import { bankSeen } from './bankmail';
 import { can, requireSection, type Section as SectionId } from '../sections';
-import { appEndorsements, handleOutList, matchEndorsed, vendorCheques } from './outgoing';
+import { appEndorsements, handleOutList, handleOutMonth, matchEndorsed, vendorCheques } from './outgoing';
 
 export { ACCOUNT_CHEQUES_IN_HAND, DEST, STATUS, todayAlgiers };
 
@@ -467,6 +467,7 @@ export const chequesModule: AppModule = {
     if (req.method === 'POST' && subpath === '/endorse') return handleEndorse(req, env, user);
     // الشيكات الصادرة لموردين: قراءة فقط، للمدير ولمن أذن له
     if (req.method === 'GET' && subpath === '/out') return handleOutList(req, env, user, async () => (await getView(env, false)).all);
+    if (req.method === 'GET' && subpath === '/out/month') return handleOutMonth(env, user);
     // شيك الشركة الصادر بعد تسجيله: تفاصيله وتعديله وحذفه (outedit.ts)
     if (req.method === 'POST' && subpath === '/out/edit/preview') return handleOutEditPreview(req, env, user);
     if (req.method === 'POST' && subpath === '/out/edit') return handleOutEdit(req, env, user);

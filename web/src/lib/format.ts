@@ -124,5 +124,12 @@ export function longDate(iso: string): string {
   return `${WEEKDAYS[wd]} ${d} ${MONTHS[m - 1]}${year}`;
 }
 
+// الحرفان الأولان من اسم الزبون، دون الشكل القانوني (SARL وEURL…)
+const LEGAL = new Set(['SARL', 'EURL', 'SPA', 'SNC', 'ETS', 'STE', 'STÉ', 'EI', 'SA']);
+export const initials = (name: string) => {
+  const w = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter((x) => x && !LEGAL.has(x.toUpperCase()));
+  return (w.slice(0, 2).map((x) => x[0]).join('') || name.slice(0, 1)).toUpperCase();
+};
+
 export const newRequestId = () =>
   crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);

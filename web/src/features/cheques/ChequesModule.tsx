@@ -13,6 +13,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Amount, BigAmount, Num } from '@/components/ltr';
 import { haptic } from '@/lib/motion';
 import { PullToRefresh } from '@/components/pull';
+import { PlainList } from '@/components/plain';
 import { Empty, ErrorBox, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
@@ -25,7 +26,7 @@ import { setLate } from './late';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { chequeWord, fmtAmount, fmtDate, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
-import { CardList, ChequeCard, outHash, SectionHead, weekGroups } from './ui';
+import { CardList, ChequeCard, ChequeRow, outHash, SectionHead, weekGroups } from './ui';
 import { OutPage } from './outlist';
 import { inHandOf, savedOr } from './alerts';
 import { ChequesHome, holderKey, NO_HOLDER } from './home';
@@ -419,9 +420,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
         {items.length ? weekGroups(shown).map((g) => (
           <section key={g.title}>
             <h2 className="mb-2 mt-4 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{itemsWord(g.items)}</span></h2>
-            <CardList>
-              {g.items.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, showStatus: !status || status === 'other', ageInHandOnly: true, lateOnly: true }} />)}
-            </CardList>
+            <PlainList>{g.items.map((c) => <ChequeRow key={c.id} c={c} status where />)}</PlainList>
           </section>
         )) : <div className="mt-3"><Empty>لا شيك ولا تحويل يطابق البحث أو التصفية.</Empty></div>}
         {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض المزيد ({more})</Button> : null}
@@ -625,7 +624,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
                 </div>
               ) : null}
               {data?.can_deposit ? (
-                <SlideConfirm label={`اسحب لتأكيد ${selRost ? 'تسليم' : 'إيداع'} ${selItems.length === 1 ? 'الشيك' : chequeWord(selItems.length)}`}
+                <SlideConfirm label={`اسحب لتأكيد ${selRost ? 'تسليم' : 'إيداع'} ${selItems.length === 1 ? 'الشيك' : chequeWord(selItems.length, true)}`}
                   disabled={!fresh || selMixed || (selRost && !rostTo)} onConfirm={startDeposit} onBlocked={startDeposit} />
               ) : null}
             </>

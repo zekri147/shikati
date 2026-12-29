@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, type Me } from './api';
 import { readCache, writeCache } from './cache';
 import type { Counts } from './counts';
-import { chequeWord, countNoun, customersWord, transferWord } from './format';
+import { chequeWord, countNoun, customersWord, sum, transferWord } from './format';
 import { can, placesOf, type PlaceId } from './places';
 import { inHandOf, isLate, needsOf } from '@/features/cheques/alerts';
 import { heldByMe } from '@/features/cheques/custody';
@@ -14,8 +14,9 @@ import type { ChequesData } from '@/features/cheques/types';
 export type Glance = { text: string; amount?: number; why: string[] };
 // أكثر من سببين يطيل البطاقة: الباقي في القسم نفسه
 const MAX_WHY = 2;
-const COLL_FRESH_MS = 10 * 60_000;
+const COLL_FRESH_MS = 10 * 60_000; // الديون وما دُفع للموردين: لا يتغيران كل دقيقة
 type BoxStatus = { linked: boolean; balance?: number };
+type OutStatus = { count: number; total: number };
 type CollStatus = { count: number; total: number; old: number };
 
 const one = (n: number, a: string, b: string, c: string, many = c) => (n === 1 ? a : n === 2 ? b : n % 100 >= 3 && n % 100 <= 10 ? c : many);
@@ -36,15 +37,18 @@ function chequesGlance(me: Me, n: Counts, d: ChequesData): Glance | undefined {
     n.transfers ? `${n.transfers === 1 ? 'تحويل' : transferWord(n.transfers)} للتحصيل` : '',
   ];
   const head = admin ? inHand : mine;
-  return { text: admin ? (head.length ? `لم يُودَع: ${chequeWord(head.length)}` : 'كل الشيكات أُودعت') : head.length ? `معك ${chequeWord(head.length, true)}` : 'لا شيكات معك', why: why.filter(Boolean).slice(0, MAX_WHY) };
+  return { text: admin ? (head.length ? `لم يُودَع: ${chequeWord(head.length)}` : 'كل الشيكات أُودعت') : head.length ? `معك ${chequeWord(head.length)}` : 'لا شيكات معك', amount: head.length ? sum(head) : undefined, why: why.filter(Boolean).slice(0, MAX_WHY) };
 }
 
 export function useGlance(me: Me, n: Counts, data: ChequesData | null): Partial<Record<PlaceId, Glance>> {
   const bKey = 'boxline:' + me.user.username;
   const cKey = 'collline:' + me.user.username;
+  const oKey = 'outline:' + me.user.username;
   const hasBox = can(me, 'box');
+  const hasOut = can(me, 'vendors');
   const hasColl = placesOf(me).some((p) => p.id === 'customers');
   const [box, setBox] = useState(() => (hasBox ? readCache<BoxStatus>(bKey)?.data || null : null));
+  const [paid, setPaid] = useState(() => (hasOut ? readCache<OutStatus>(oKey)?.data || null : null));
   const [coll, setColl] = useState(() => (hasColl ? readCache<CollStatus>(cKey)?.data || null : null));
   useEffect(() => {
     let off = false;
@@ -52,6 +56,8 @@ export function useGlance(me: Me, n: Counts, data: ChequesData | null): Partial<
       if (document.visibilityState !== 'visible') return;
       // إن تعذّر الطلب تبقى آخر قيمة: الشاشة نفسها تعرض الخطأ حين تُفتح
       if (hasBox) api<BoxStatus>('/api/m/box/status').then((r) => { writeCache(bKey, r); if (!off) setBox(r); }).catch(() => {});
+      const o = readCache<OutStatus>(oKey);
+      if (hasOut && !(o && Date.now() - o.at < COLL_FRESH_MS)) api<OutStatus>('/api/m/cheques/out/month').then((r) => { writeCache(oKey, r); if (!off) setPaid(r); }).catch(() => {});
       const c = readCache<CollStatus>(cKey);
       if (hasColl && !(c && Date.now() - c.at < COLL_FRESH_MS)) api<CollStatus>('/api/m/coll/status').then((r) => { writeCache(cKey, r); if (!off) setColl(r); }).catch(() => {});
     };
@@ -59,12 +65,13 @@ export function useGlance(me: Me, n: Counts, data: ChequesData | null): Partial<
     document.addEventListener('visibilitychange', get);
     window.addEventListener('mydani:push', get);
     return () => { off = true; document.removeEventListener('visibilitychange', get); window.removeEventListener('mydani:push', get); };
-  }, [bKey, cKey, hasBox, hasColl]);
+  }, [bKey, cKey, oKey, hasBox, hasColl, hasOut]);
 
   const admin = me.user.role === 'admin';
   const out: Partial<Record<PlaceId, Glance>> = {};
   const ch = data ? chequesGlance(me, n, data) : undefined;
   if (ch) out.cheques = ch;
+  if (hasOut && paid) out.vendors = paid.count ? { text: 'دُفع هذا الشهر', amount: paid.total, why: [] } : { text: 'لم يُدفع شيء هذا الشهر', why: [] };
   if (hasBox && box) {
     const why = [
       n.cash ? (n.cash === 1 ? 'نقد ينتظر تأكيدك' : `${n.cash === 2 ? 'تسليمان' : countNoun(n.cash, 'تسليمات', 'تسليماً')} ${one(n.cash, '', 'ينتظران', 'تنتظر', 'ينتظر')} تأكيدك`) : '',
