@@ -198,7 +198,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
                   <div className="flex flex-wrap items-baseline justify-between gap-2"><Num className="font-semibold">{i.number}</Num><Amount value={i.applied} className="font-semibold" /></div>
                   <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-muted">
                     <span>بتاريخ <Num>{fmtDate(i.date)}</Num></span>
-                    {i.balance > 0 ? <span>باقي الفاتورة <Amount value={i.balance} /></span> : <span>سُدّدت كاملة</span>}
+                    {i.balance > 0 ? <span>الباقي <Amount value={i.balance} /></span> : <span>سُدّدت كاملة</span>}
                   </div>
                 </li>
               ))}

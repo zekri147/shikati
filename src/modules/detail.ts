@@ -2,7 +2,7 @@ import { requireSection } from '../sections';
 import type { Env, User } from '../env';
 import { HttpError, json } from '../http';
 import { cacheGet, cachePut, zohoRequest, ZohoTimeout } from '../zoho';
-import { chequeNumber, isoDate, wrongAccountText } from './fields';
+import { chequeNumber, invoiceName, isoDate, wrongAccountText } from './fields';
 import { canEndorse as endorseAllowed, endorseBlocker } from './endorse';
 import { undoForDetail } from './undo';
 import { editForDetail } from './edit';
@@ -151,7 +151,7 @@ export async function handleChequeDetail(env: Env, user: User, pid: string): Pro
     has_image: (p.documents || []).some((d) => IMAGE_TYPES.includes(str(d.file_type).toLowerCase())),
     drive_url: DRIVE_RE.test(drive) ? drive : '',
     invoices: (p.invoices || []).map((i) => ({
-      number: str(i.invoice_number),
+      number: invoiceName(str(i.invoice_number)),
       date: isoDate(i.date),
       applied: Number(i.amount_applied) || 0,
       total: Number(i.total) || 0,

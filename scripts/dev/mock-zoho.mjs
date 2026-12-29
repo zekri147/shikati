@@ -150,6 +150,10 @@ payments['7418400000000003'].custom_field_hash.cf_5d7197 = 'محصّل';
 const CONTACTS = [
   ...CUSTOMERS.map((name, i) => ({ contact_id: `74184000001000${String(i + 1).padStart(2, '0')}`, contact_name: name, contact_type: 'customer' })),
   { contact_id: '7418400000100090', contact_name: 'SARL NOUVEAU CLIENT', contact_type: 'customer' },
+  // رصيد افتتاحي: الأول معه فاتورتان، والثاني دينه كله افتتاحي بلا فواتير، والثالث في موقعين دُفع بعضه (لا يُربط)
+  { contact_id: '7418400000100094', contact_name: 'ANCIEN SOLDE', contact_type: 'customer', outstanding_ob_receivable_amount: 185000, opening_balances: [{ ob_invoice_id: '7418400000300094', opening_balance_amount: 200000 }] },
+  { contact_id: '7418400000100095', contact_name: 'SOLDE SEUL', contact_type: 'customer', outstanding_ob_receivable_amount: 1100000, opening_balances: [{ ob_invoice_id: '7418400000300095', opening_balance_amount: 2100000 }] },
+  { contact_id: '7418400000100096', contact_name: 'SOLDE DEUX SITES', contact_type: 'customer', outstanding_ob_receivable_amount: 50000, opening_balances: [{ ob_invoice_id: '7418400000300096', opening_balance_amount: 40000 }, { ob_invoice_id: '7418400000300097', opening_balance_amount: 60000 }] },
   // مورد يحمل اسم عميل: يجب ألا يظهر في بحث العملاء
   { contact_id: '7418400000100091', contact_name: 'SARL COMINOX', contact_type: 'vendor' },
   { contact_id: '7418400000100092', contact_name: 'SARL ACIER FOURNISSEUR', contact_type: 'vendor' },
@@ -163,6 +167,10 @@ for (const c of CONTACTS.filter((x) => x.contact_type === 'customer')) {
     { invoice_id: `${c.contact_id}2`, invoice_number: `BL-26/${c.contact_id.slice(-2)}02`, date: day(-20), balance: 300000, customer_id: c.contact_id },
   ];
 }
+INVOICES['7418400000100095'] = [];
+// ما تُطبَّق عليه الدفعة: فواتير العميل ورصيده الافتتاحي (بمعرّفه، ولا يظهر في GET /invoices)
+const openInv = (id) => { const c = CONTACTS.find((x) => x.contact_id === id); return (c?.opening_balances || []).map((o) => ({ invoice_id: o.ob_invoice_id, invoice_number: 'Customer opening balance', date: '2025-01-01', balance: c.outstanding_ob_receivable_amount })); };
+const payable = (id) => [...(INVOICES[id] || []), ...openInv(id)];
 // العملاء المدينون لقسم التحصيل: [الاسم، المندوب، الهاتف، الرصيد الافتتاحي، الفواتير [أيام قبل الاستحقاق، الرصيد]]
 const COLL = [
   ['SARL VM SOUDAGE', 'AMINE', '+213-0561765718', 0, [[-130, 400000], [-60, 250000], [10, 120000]]],
@@ -552,6 +560,8 @@ http.createServer((req, res) => {
       if (transfer && ref.endsWith('7')) return send({ code: 9, message: 'Payment Mode: قاعدة تحقق (تجربة): الحساب لا يطابق الوجهة' }, 400);
       if (!/^\d{7}$/.test(chq)) return send({ code: 9, message: 'Payment Mode: رقم الشيك إجباري: اكتب رقم الشيك (7 أرقام) قبل حفظ الدفعة' }, 400);
       if (!transfer && chq.endsWith('7')) return send({ code: 9, message: 'Payment Mode: الدفعة بشيك: يجب اختيار وجهة الشيك في حقل Déposé vers' }, 400);
+      // معرّف لا يخص العميل، أو مبلغ أكبر من باقيه: يرفضه زوهو
+      if (j.invoices.some((i) => !((payable(j.customer_id).find((x) => x.invoice_id === i.invoice_id)?.balance ?? 0) >= i.amount_applied))) return send({ code: 9, message: 'The amount entered is more than the balance due for the selected invoices.' }, 400);
       const id = `74184000000${String(++newSeq).padStart(5, '0')}`;
       const contact = CONTACTS.find((c) => c.contact_id === j.customer_id);
       payments[id] = {
@@ -561,7 +571,7 @@ http.createServer((req, res) => {
         currency_id: 'DZD1', created_by: 'ZEKRI', description: j.description,
         invoice_numbers: j.invoices.map((i) => i.invoice_id).join(','),
         invoices: j.invoices.map((i) => {
-          const inv = (INVOICES[j.customer_id] || []).find((x) => x.invoice_id === i.invoice_id) || {};
+          const inv = payable(j.customer_id).find((x) => x.invoice_id === i.invoice_id) || {};
           return { invoice_id: i.invoice_id, invoice_number: inv.invoice_number, date: inv.date, amount_applied: i.amount_applied, total: inv.balance, balance: (inv.balance || 0) - i.amount_applied };
         }),
         deposit_details: [], has_attachment: false, documents: [], last_modified_time: new Date().toISOString(),
@@ -633,7 +643,7 @@ http.createServer((req, res) => {
         if (j.amount !== undefined) {
           p.amount = j.amount;
           p.invoices = j.invoices.map((i) => {
-            const inv = (INVOICES[p.customer_id] || []).find((x) => x.invoice_id === i.invoice_id) || (p.invoices || []).find((x) => x.invoice_id === i.invoice_id) || {};
+            const inv = payable(p.customer_id).find((x) => x.invoice_id === i.invoice_id) || (p.invoices || []).find((x) => x.invoice_id === i.invoice_id) || {};
             return { invoice_id: i.invoice_id, invoice_number: inv.invoice_number, date: inv.date, amount_applied: i.amount_applied, total: inv.total || inv.balance, balance: 0 };
           });
           log.push(`EDIT ${m[1]} amount=${j.amount} invoices=${j.invoices.length}`);

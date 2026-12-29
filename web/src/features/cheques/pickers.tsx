@@ -101,8 +101,8 @@ export function AllocList({ lines, emptyText }: { lines: Line[]; emptyText: stri
         <li key={l.number} className="border-b border-line py-2 text-base last:border-b-0">
           <div className="flex flex-wrap items-baseline justify-between gap-2"><Num className="font-semibold">{l.number}</Num><Amount value={l.applied} className="font-semibold" /></div>
           <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-muted">
-            <span>بتاريخ <Num>{fmtDate(l.date)}</Num></span>
-            {l.applied < l.balance ? <span>يبقى منها <Amount value={round2(l.balance - l.applied)} /></span> : <span>تُسدَّد كاملة</span>}
+            {l.date ? <span>بتاريخ <Num>{fmtDate(l.date)}</Num></span> : <span>دين قبل الفواتير</span>}
+            {l.applied < l.balance ? <span>{l.date ? 'يبقى منها' : 'يبقى منه'} <Amount value={round2(l.balance - l.applied)} /></span> : <span>{l.date ? 'تُسدَّد كاملة' : 'يُسدَّد كاملاً'}</span>}
           </div>
         </li>
       ))}
