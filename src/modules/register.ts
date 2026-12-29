@@ -8,6 +8,7 @@ import {
 } from './constants';
 import { parseImage, readCheque, readerConfigured, readOrientation, readTransfer } from './ocr';
 import { allocateBills, canEndorse, endorseCheque } from './endorse';
+import { OPENING_LABEL } from './fields';
 import { custodyOnRegister } from './custody';
 import { outBankOptions } from './outcheque';
 import { dutyFromPayee, dutyKinds } from './dutycheque';
@@ -121,13 +122,29 @@ export async function handleRead(req: Request, env: Env, user: User): Promise<Re
 interface Invoice { invoice_id: string; invoice_number: string; date: string; balance: number; customer_id?: string }
 export interface Allocation { invoice_id: string; number: string; date: string; balance: number; applied: number }
 
+// الرصيد الافتتاحي: دين قبل الفواتير. قائمة الفواتير لا تعيده، ويُدفع بمعرّفه (ob_invoice_id) كأنه فاتورة.
+// الباقي منه رقم واحد للزبون كله: إن كان له رصيد في أكثر من موقع ودُفع بعضه، لا يُعرف باقي كل واحد فلا يُربط شيء
+export async function openingDebt(env: Env, customerId: string): Promise<{ invoice_id: string; balance: number }[]> {
+  const r = await zohoGet<{ contact?: { outstanding_ob_receivable_amount?: number; opening_balances?: { ob_invoice_id?: string; opening_balance_amount?: number }[] } }>(env, `/contacts/${customerId}`);
+  const left = Math.round((Number(r.contact?.outstanding_ob_receivable_amount) || 0) * 100);
+  const all = (r.contact?.opening_balances || [])
+    .map((o) => ({ invoice_id: String(o.ob_invoice_id || ''), cents: Math.round((Number(o.opening_balance_amount) || 0) * 100) }))
+    .filter((o) => ID_RE.test(o.invoice_id) && o.cents > 0);
+  if (left <= 0 || !all.length) return [];
+  if (all.length === 1) return [{ invoice_id: all[0].invoice_id, balance: Math.min(left, all[0].cents) / 100 }];
+  return all.reduce((n, o) => n + o.cents, 0) === left ? all.map((o) => ({ invoice_id: o.invoice_id, balance: o.cents / 100 })) : [];
+}
+
+// الأقدم أولاً: الرصيد الافتتاحي، ثم الفواتير
 export async function allocate(env: Env, customerId: string, amount: number): Promise<{ lines: Allocation[]; unused: number }> {
-  const data = await zohoGet<{ invoices?: Invoice[] }>(env, '/invoices', {
+  const [opening, data] = await Promise.all([openingDebt(env, customerId), zohoGet<{ invoices?: Invoice[] }>(env, '/invoices', {
     customer_id: customerId, filter_by: UNPAID_FILTER, sort_column: 'date', sort_order: 'A', per_page: 200,
-  });
+  })]);
+  const due: Invoice[] = [...opening.map((o) => ({ ...o, invoice_number: OPENING_LABEL, date: '' })),
+    ...(data.invoices || []).filter((i) => !opening.some((o) => o.invoice_id === i.invoice_id))];
   let rest = Math.round(amount * 100);
   const lines: Allocation[] = [];
-  for (const inv of data.invoices || []) {
+  for (const inv of due) {
     if (inv.customer_id && inv.customer_id !== customerId) continue;
     const bal = Math.round((Number(inv.balance) || 0) * 100);
     if (rest <= 0) break;

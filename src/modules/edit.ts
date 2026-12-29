@@ -3,11 +3,11 @@ import { HttpError, json, readJson } from '../http';
 import { zohoGet, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
 import { audit } from '../audit';
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DESTINATIONS, LOCATIONS, STATUS, todayAlgiers } from './constants';
-import { canRegister, decodeBase64, type Allocation } from './register';
+import { canRegister, decodeBase64, openingDebt, type Allocation } from './register';
 import { parseImage } from './ocr';
 import { findVendorPayment } from './undo';
 import { canEndorse } from './endorse';
-import { chequeNumber, isoDate } from './fields';
+import { chequeNumber, invoiceName, isoDate, OPENING_LABEL } from './fields';
 
 // تعديل الشيك بعد تسجيله، بموافقة ZEKRI يوم 2/11/2026: الرقم والمبلغ والتاريخ والموقع والوجهة والصورة.
 // العميل لا يُعدَّل: يُحذف التسجيل بالتراجع ثم يُسجَّل من جديد.
@@ -104,12 +104,13 @@ export async function editForDetail(env: Env, user: User, p: Payment): Promise<{
 // التوزيع الجديد: الفواتير التي يسدّدها الشيك الآن (برصيدها قبله) مع فواتير العميل غير المدفوعة، الأقدم أولاً
 async function reallocate(env: Env, p: Payment, amount: number): Promise<{ lines: Allocation[]; unused: number }> {
   const customerId = str(p.customer_id);
-  const data = await zohoGet<{ invoices?: { invoice_id: string; invoice_number: string; date: string; balance: number; customer_id?: string }[] }>(
+  const [opening, data] = await Promise.all([openingDebt(env, customerId), zohoGet<{ invoices?: { invoice_id: string; invoice_number: string; date: string; balance: number; customer_id?: string }[] }>(
     env, '/invoices', { customer_id: customerId, filter_by: 'Status.Unpaid', sort_column: 'date', sort_order: 'A', per_page: 200 },
-  );
+  )]);
   const pool = new Map<string, { number: string; date: string; cents: number }>();
+  for (const o of opening) pool.set(o.invoice_id, { number: OPENING_LABEL, date: '', cents: Math.round(o.balance * 100) });
   for (const inv of data.invoices || []) {
-    if (inv.customer_id && inv.customer_id !== customerId) continue;
+    if ((inv.customer_id && inv.customer_id !== customerId) || pool.has(inv.invoice_id)) continue;
     pool.set(inv.invoice_id, { number: inv.invoice_number, date: isoDate(inv.date), cents: Math.round((Number(inv.balance) || 0) * 100) });
   }
   for (const inv of p.invoices || []) {
@@ -118,7 +119,7 @@ async function reallocate(env: Env, p: Payment, amount: number): Promise<{ lines
     const applied = Math.round((Number(inv.amount_applied) || 0) * 100);
     const cur = pool.get(id);
     if (cur) cur.cents += applied;
-    else pool.set(id, { number: str(inv.invoice_number), date: isoDate(inv.date), cents: Math.round((Number(inv.balance) || 0) * 100) + applied });
+    else pool.set(id, { number: invoiceName(str(inv.invoice_number)), date: isoDate(inv.date), cents: Math.round((Number(inv.balance) || 0) * 100) + applied });
   }
   const sorted = [...pool.entries()].sort((a, b) => a[1].date.localeCompare(b[1].date) || a[1].number.localeCompare(b[1].number));
   let rest = Math.round(amount * 100);

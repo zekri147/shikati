@@ -40,3 +40,7 @@ export function wrongAccountText(accountId: string, accountName: string, destina
   const label = expected === 'Endorsed Cheques' ? 'الشيكات المظهّرة' : 'الشيكات في الحوزة';
   return expected ? `مسجّل في حساب «${accountName || 'غير معروف'}»، والصحيح حساب ${label}` : '';
 }
+
+// الرصيد الافتتاحي يظهر في دفعات زوهو كأنه فاتورة بهذا الاسم الإنجليزي
+export const OPENING_LABEL = 'رصيد افتتاحي';
+export const invoiceName = (n: string) => (n === 'Customer opening balance' ? OPENING_LABEL : n);
