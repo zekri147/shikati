@@ -1,6 +1,6 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
-import { zohoGet, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
+import { zohoGet, zohoList, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
 import { audit } from '../audit';
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DESTINATIONS, LOCATIONS, STATUS, todayAlgiers } from './constants';
 import { canRegister, decodeBase64, openingDebt, type Allocation } from './register';
@@ -47,7 +47,7 @@ async function readPayment(env: Env, pid: string): Promise<Payment> {
   try {
     r = await zohoRequest<{ payment?: Payment }>(env, 'GET', `/customerpayments/${pid}`, { timeoutMs: 15_000 });
   } catch (e) {
-    if (e instanceof ZohoTimeout) throw new HttpError(504, 'زوهو لم يرد. لم يتغيّر شيء.');
+    if (e instanceof ZohoTimeout) throw new HttpError(502, 'زوهو لم يرد. لم يتغيّر شيء.');
     throw e;
   }
   if (r.status === 404 || r.data?.code === 1002) throw new HttpError(404, 'هذا الشيك غير موجود في زوهو.');
@@ -191,10 +191,10 @@ async function plan(env: Env, user: User, b: EditBody) {
 
   // رقم الشيك الجديد مسجّل لهذا العميل في دفعة أخرى؟
   if (chq !== old.chq) {
-    const dup = await zohoGet<{ customerpayments?: { payment_id: string; cf_n_cheque?: string }[] }>(env, '/customerpayments', {
-      customer_id: str(p.customer_id), filter_by: 'PaymentMode.Check', per_page: 200,
+    const dup = await zohoList<{ payment_id: string; cf_n_cheque?: string }>(env, '/customerpayments', 'customerpayments', {
+      customer_id: str(p.customer_id), filter_by: 'PaymentMode.Check',
     });
-    if ((dup.customerpayments || []).some((x) => x.payment_id !== pid && str(x.cf_n_cheque) === chq)) {
+    if (dup.some((x) => x.payment_id !== pid && str(x.cf_n_cheque) === chq)) {
       throw new HttpError(409, 'شيك بهذا الرقم مسجّل من قبل لهذا الزبون في زوهو.');
     }
   }

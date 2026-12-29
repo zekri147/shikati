@@ -140,7 +140,7 @@ export async function collectPayment(env: Env, actor: Actor, pid: string, date: 
   try {
     pr = await zohoRequest<{ payment?: Payment }>(env, 'GET', `/customerpayments/${pid}`, { timeoutMs: 15_000 });
   } catch (e) {
-    if (e instanceof ZohoTimeout) return fail(504, 'زوهو لم يرد. لم يتغيّر شيء، ويمكنك المحاولة مجدداً.');
+    if (e instanceof ZohoTimeout) return fail(502, 'زوهو لم يرد. لم يتغيّر شيء، ويمكنك المحاولة مجدداً.');
     return fail(500, 'خطأ قبل التحصيل', { error: e });
   }
   const p = pr.data?.payment;

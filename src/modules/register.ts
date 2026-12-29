@@ -1,7 +1,7 @@
 import { can, requireSection } from '../sections';
 import type { Env, Role, User } from '../env';
 import { HttpError, json, readJson } from '../http';
-import { zohoGet, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
+import { zohoGet, zohoList, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
 import { audit } from '../audit';
 import {
   ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DESTINATIONS, LOCATIONS, parseRoles, STATUS, todayAlgiers,
@@ -292,10 +292,10 @@ export async function handleRegister(req: Request, env: Env, user: User): Promis
   // 3. هل الشيك مسجّل في زوهو من قبل (من خارج التطبيق)؟ وتوزيع المبلغ على الفواتير
   let lines: Allocation[];
   try {
-    const dup = await zohoGet<{ customerpayments?: { payment_id: string; cf_n_cheque?: string }[] }>(env, '/customerpayments', {
-      customer_id: customerId, filter_by: 'PaymentMode.Check', per_page: 200,
+    const dup = await zohoList<{ payment_id: string; cf_n_cheque?: string }>(env, '/customerpayments', 'customerpayments', {
+      customer_id: customerId, filter_by: 'PaymentMode.Check',
     });
-    if ((dup.customerpayments || []).some((p) => String(p.cf_n_cheque || '').trim() === chq)) {
+    if (dup.some((p) => String(p.cf_n_cheque || '').trim() === chq)) {
       return fail(409, 'شيك بهذا الرقم مسجّل من قبل لهذا الزبون في زوهو.');
     }
     lines = (await allocate(env, customerId, amount)).lines;

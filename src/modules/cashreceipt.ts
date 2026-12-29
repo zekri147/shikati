@@ -135,7 +135,7 @@ export async function handleReceipt(req: Request, env: Env, user: User): Promise
     // الاسم يُحفظ قبل الإرسال: إن توقف الخادم بعده، يعرف المدير لمن القبض
     await env.DB.prepare('UPDATE cash_receipts SET customer = ? WHERE request_id = ?').bind(name, requestId).run();
   } catch (e) {
-    return fail(e instanceof HttpError ? e.status === 504 ? 502 : e.status : 502,
+    return fail(e instanceof HttpError ? e.status : 502,
       e instanceof HttpError ? e.publicMessage + ' لم يُسجَّل شيء.' : 'تعذّر الاتصال بزوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.');
   }
   // المبلغ نفسه مرتين في اليوم ممكن، لكنه بتأكيد صريح في البطاقة

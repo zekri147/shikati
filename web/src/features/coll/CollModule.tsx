@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { FilterButton, ListTools } from '@/components/search';
-import { AnimatedAmount, Amount, Ltr, Num } from '@/components/ltr';
+import { Amount, BigAmount, Ltr, Num } from '@/components/ltr';
 import { PullToRefresh } from '@/components/pull';
-import { Empty, ErrorBox, Note, RefreshButton, ScreenHead, SkeletonList, Slab, SlabTop } from '@/components/shell';
+import { Empty, ErrorBox, Note, RefreshButton, ScreenHead, SkeletonList, Slab, SlabBack, SlabTop } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
@@ -24,7 +24,7 @@ import { ChequeCard, LIST_BOX, LateMark } from '@/features/cheques/ui';
 import type { ChequesData } from '@/features/cheques/types';
 import { Block, KV } from '@/features/cheques/pickers';
 import { goTo } from '@/lib/hash';
-import { can } from '@/lib/places';
+import { can, HOME } from '@/lib/places';
 
 const STALE_MS = 5 * 60_000;
 const PAGE = 40;
@@ -157,23 +157,23 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      {/* ميداني 2.0: العنوان، ثم سطر الحالة بزر التحديث كباقي القوائم (6/12/2026)، ثم لوح أسود فيه مجموع الديون */}
-      <ScreenHead title={title} up="home" />
-      <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
-        <div className="min-w-0 text-sm text-muted" aria-live="polite">
-          {list.length ? <><span className="font-semibold text-foreground">{customersWord(list.length)}</span>{old.length ? <> · <Num>{String(old.length)}</Num> تجاوز 90 يوماً</> : null}</> : 'لا رصيد مفتوح'}
+      {/* الرأس نفسه كباقي الأقسام (29/12/2026): لوح أسود فيه الاسم ووقت التحديث والرقم الواحد، ثم القديم منه */}
+      <Slab>
+        <div className="flex min-h-11 items-center gap-3">
+          <SlabBack onClick={() => goTo(HOME)} />
+          <h1 className="m-0 min-w-0 flex-1 text-2xl font-bold leading-tight">{title}</h1>
         </div>
-        <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
-      </div>
-      <section className="cut mt-2 bg-hero px-4 py-4 text-white">
-        <div className="text-sm text-on-dark-muted">{who ? `مجموع ديون ${who}` : <>مجموع ديون زبائن <Ltr>{rep}</Ltr></>}</div>
-        <AnimatedAmount value={total(list)} className="block font-display text-3xl font-semibold leading-tight tracking-tight max-[360px]:text-2xl" />
+        <div className="mt-3 flex min-h-11 items-center justify-between gap-3">
+          <span className="min-w-0 text-base text-on-dark-muted" aria-live="polite">{who || <>زبائن {repText(rep)}</>}{list.length ? <>: {customersWord(list.length)}</> : null}</span>
+          <RefreshButton onRed busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
+        </div>
+        <BigAmount value={total(list)} className="whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl" />
         <div className="mt-1 text-sm text-on-dark-muted">{old.length ? <>منها <Amount value={total(old)} className="font-semibold text-white" /> تجاوزت 90 يوماً</> : list.length ? 'لا شيء تجاوز 90 يوماً' : 'لا رصيد مفتوح'}</div>
-      </section>
+      </Slab>
 
       {/* شريط الأدوات الموحّد في صف واحد (6/12/2026): المندوب (للمدير) والفئة في لوحتين سفليتين، ثم العدسة.
           «أكثر من 90 يوماً» في لوحة الفئة بعددها */}
-      <ListTools className="mt-3" placeholder="بحث باسم الزبون أو رقم الفاتورة" onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
+      <ListTools className="mt-4" placeholder="بحث باسم الزبون أو رقم الفاتورة" onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
         {data.is_admin ? <FilterButton className="rep-btn" label="اختيار المندوب" value={repLabel} active={!!rep} onClick={() => setSheet('rep')} /> : null}
         <FilterButton className="cat-btn" label="الفئة حسب التأخر" value={catLabel} active={!!cat} onClick={() => setSheet('cat')} />
       </ListTools>

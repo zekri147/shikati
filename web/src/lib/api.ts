@@ -1,11 +1,18 @@
 import { clearCaches } from './cache';
 
 // طلبات الخادم. لا إعادة تلقائية لأي طلب كتابة: الخطأ يصل كما هو إلى الشاشة.
+// lost: لم يصل جواب التطبيق نفسه (انقطاع، أو مهلة، أو صفحة خطأ من الشبكة أو من كلاود فلير). في الكتابة لا نعرف إن نُفّذت
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(message: string, public status: number, public lost = false) {
     super(message);
   }
 }
+
+// مهلة الانتظار: القراءة ثم الكتابة. الخادم نفسه ينتظر زوهو 30 ثانية في الطلب، والعملية قد تكون عدة طلبات
+const READ_MS = 45_000;
+const WRITE_MS = 120_000;
+const NO_WRITE = /\/(preview|read|orient)$|^\/api\/(login|logout|passkey|push|client-error)/;
+const CUT = 'لم يصل جواب من التطبيق. لا نعرف إن سُجّلت العملية: لا تعدها، بل حدّث الشاشة وتحقق أولاً.';
 
 type Opts = { method?: string; body?: unknown; noRedirect?: boolean };
 
@@ -15,13 +22,24 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
     (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
     init.body = JSON.stringify(opts.body);
   }
+  // المعاينة وقراءة الصورة والدخول ترسل بيانات ولا تسجّل شيئاً: انقطاعها يُعاد كالقراءة
+  const writes = init.method !== 'GET' && !NO_WRITE.test(path);
+  const timer = new AbortController();
+  const t = setTimeout(() => timer.abort(), init.method === 'GET' ? READ_MS : WRITE_MS);
+  init.signal = timer.signal;
   let res: Response;
+  let data: any;
   try {
+    // الهاتف نفسه يقول إنه بلا شبكة: الطلب لم يخرج، فالمحاولة من جديد آمنة
+    if (writes && navigator.onLine === false) throw new ApiError('الهاتف بلا إنترنت، فلم يُرسل شيء. حاول حين تعود الشبكة.', 0);
     res = await fetch(path, init);
-  } catch {
-    throw new ApiError('لا يوجد اتصال بالإنترنت. تحقق من الشبكة ثم حاول مجدداً.', 0);
-  }
-  const data = await res.json().catch(() => ({}));
+    data = await res.json().catch(() => null);
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new ApiError(writes ? CUT : timer.signal.aborted ? 'الشبكة بطيئة ولم يصل الجواب. حاول مجدداً.' : 'لا يوجد اتصال بالإنترنت. تحقق من الشبكة ثم حاول مجدداً.', 0, true);
+  } finally { clearTimeout(t); }
+  // جواب ليس من التطبيق: صفحة خطأ من الطريق، أو رد انقطع في وسطه
+  if (data === null) throw new ApiError(writes ? CUT : 'لم يصل جواب مفهوم من التطبيق. حاول بعد قليل.', res.status, true);
   if (res.status === 401 && !opts.noRedirect) {
     location.href = '/login';
     throw new ApiError(data.error || 'انتهت الجلسة.', 401);
@@ -31,7 +49,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
 }
 
 // انقطاع الرد بعد طلب كتابة: لا نعرف إن نُفّذ، فلا يُعرض زر إعادة
-export const isCutOff = (e: unknown) => e instanceof ApiError && (e.status === 504 || e.status === 0);
+export const isCutOff = (e: unknown) => e instanceof ApiError && (e.status === 504 || e.lost);
 // رفض صريح: لم يُكتب شيء، فالمحاولة التالية طلب جديد بمعرّف جديد. الخطأ 500 لا يؤكد ذلك فلا يدخل هنا
 export const isRefused = (e: unknown) => e instanceof ApiError && !isCutOff(e) && e.status !== 500;
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));

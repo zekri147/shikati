@@ -48,7 +48,7 @@ export async function handleChequeImage(env: Env, pid: string, of: Of = 'custome
   try {
     found = await firstImageDoc(env, pid, of, allow);
   } catch (e) {
-    if (e instanceof ZohoTimeout) throw new HttpError(504, 'زوهو لم يرد.');
+    if (e instanceof ZohoTimeout) throw new HttpError(502, 'زوهو لم يرد.');
     throw e;
   }
   if (!found) throw new HttpError(404, 'لا توجد صورة مرفقة بهذا الشيك.');

@@ -10,7 +10,7 @@ import { Amount, Num } from '@/components/ltr';
 import { toast } from '@/components/toast';
 import { LIST_BOX } from '@/features/cheques/ui';
 import { api, errText } from '@/lib/api';
-import { fmtDate, fmtDateTime } from '@/lib/format';
+import { fmtDate } from '@/lib/format';
 import type { BankData, BankRow } from '@/lib/bankneeds';
 
 const REASON: Record<string, string> = {
@@ -40,14 +40,11 @@ export function BankSection({ data, onChanged }: { data: BankData | null; onChan
   if (!data) return <p className="text-muted">جارٍ التحميل…</p>;
   return (
     <>
-      <p className="mt-0 text-sm text-muted">
-        يحصّل التطبيق آلياً كل شيك في إشعارات بريد AGB يطابق شيكاً مودعاً بالرقم والمبلغ معاً. هنا ما لم يُحصَّل، والتحويلات التي تطابق تحويلاً ينتظر التحصيل.
-      </p>
+      {data.open.length ? <p className="mt-0 text-sm text-muted">الشيك المطابق بالرقم والمبلغ يُحصَّل آلياً. هنا ما لم يطابق، والتحويلات المقترحة.</p> : null}
       {!data.configured ? (
         <Note tone="warn" className="mb-2">الاستقبال غير مفعّل بعد: أضف السر BANK_MAIL_KEY في كلاود فلير، ثم شغّل سكربت غوغل.</Note>
       ) : null}
       <div className="mb-2 flex flex-wrap gap-x-3 text-sm text-muted">
-        <span>{data.last_received ? <>آخر إشعار وصل <Num>{fmtDateTime(data.last_received)}</Num></> : 'لم يصل أي إشعار بعد'}</span>
         {data.month.count ? <span>حُصّل آلياً هذا الشهر <span className="font-semibold text-foreground"><Num>{String(data.month.count)}</Num></span> · <Amount value={data.month.total} /></span> : null}
       </div>
       {!data.open.length ? <p className="mb-0 text-muted">لا إشعار ينتظر المراجعة.</p> : (

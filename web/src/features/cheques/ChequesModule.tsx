@@ -328,7 +328,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   const onDeposit = route.view === 'deposit';
   // ما في البنك بانتظار التحصيل، شيكاً أو تحويلاً: المدير يحدده ثم «حصّلت المحدد»
   const collectOpts = (c: Cheque) => ({
-    selectable: !c.clock, link: !!c.clock, selected: selected.has(c.id), leaving: leaving.has(c.id), onToggle: toggle,
+    mineOnly: !isAdmin, selectable: !c.clock, link: !!c.clock, selected: selected.has(c.id), leaving: leaving.has(c.id), onToggle: toggle,
     note: c.clock === 'unknown' ? 'تحصيل لم تُعرف نتيجته: تحقق في زوهو، ثم احسمه في «الإدارة»، ثم «التحقق».' : c.clock ? 'تحصيله قيد التنفيذ.'
       : c.bank_seen ? `ذكره إشعار البنك يوم ${fmtDate(c.bank_seen)} فتأكد منه ثم حصّله.` : undefined,
   });
@@ -367,8 +367,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
         <section aria-live="polite" className="mt-4 flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <span className="min-w-0 text-sm text-muted">{sel.length
-              ? <>{verb} {depDate === today ? 'اليوم' : longDate(depDate)} · {chequeWord(sel.length)}</>
-              : <>{dest === 'rost' ? 'للرستمية' : 'لبنك AGB'}{tools && loc ? ` — ${loc}` : ''} · {main.length ? chequeWord(main.length) : 'لا شيكات'}</>}</span>
+              ? <>{verb} {depDate === today ? 'اليوم' : longDate(depDate)}: {chequeWord(sel.length)}</>
+              : <>{dest === 'rost' ? 'للرستمية' : 'لبنك AGB'}{tools && loc ? `، ${loc}` : ''}: {main.length ? chequeWord(main.length) : 'لا شيكات'}</>}</span>
             {refresh(false)}
           </div>
           <BigAmount value={sel.length ? sum(sel) : sum(main.filter((c) => !leaving.has(c.id)))}
@@ -469,7 +469,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
             <p className="mb-2 mt-0 text-sm text-muted">ثم اختر الزميل في الأسفل. تبقى في عهدتك حتى يؤكد استلامها.</p>
             <CardList>{mine.map((c) => {
               const ok = !c.lock && canPick(c, isAdmin);
-              return <ChequeCard key={c.id} c={c} o={{ selectable: ok, link: !ok, selected: selected.has(c.id), onToggle: toggle }} />;
+              return <ChequeCard key={c.id} c={c} o={{ mineOnly: !isAdmin, selectable: ok, link: !ok, selected: selected.has(c.id), onToggle: toggle }} />;
             })}</CardList>
           </>
         ) : <Empty>{tools && (q || loc) ? 'لا شيك يطابق البحث أو الموقع.' : 'لا شيكات لتسلّمها. الشيك الذي تسجّله يدخل عهدتك، وكذلك ما تؤكد استلامه.'}</Empty>}

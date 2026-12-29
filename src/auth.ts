@@ -24,19 +24,14 @@ export async function isLocked(env: Env, key: string): Promise<boolean> {
 
 export async function recordFailure(env: Env, key: string, max: number): Promise<void> {
   const now = nowSec();
-  const row = await env.DB.prepare('SELECT failures, first_at FROM login_attempts WHERE key = ?')
-    .bind(key).first<{ failures: number; first_at: number }>();
-  if (!row || now - row.first_at > WINDOW) {
-    await env.DB.prepare(
-      'INSERT INTO login_attempts (key, failures, first_at, locked_until) VALUES (?, 1, ?, 0) ' +
-      'ON CONFLICT(key) DO UPDATE SET failures = 1, first_at = excluded.first_at, locked_until = 0',
-    ).bind(key, now).run();
-    return;
-  }
-  const failures = row.failures + 1;
-  const lockedUntil = failures >= max ? now + LOCK : 0;
-  await env.DB.prepare('UPDATE login_attempts SET failures = ?, locked_until = ? WHERE key = ?')
-    .bind(failures, lockedUntil, key).run();
+  // إدخال واحد ذرّي: محاولات متزامنة تُعدّ كلها، ولا تفلت من الحد بقراءة العدد نفسه
+  await env.DB.prepare(
+    'INSERT INTO login_attempts (key, failures, first_at, locked_until) VALUES (?1, 1, ?2, 0) ' +
+    'ON CONFLICT(key) DO UPDATE SET ' +
+    'locked_until = CASE WHEN ?2 - first_at > ?3 THEN 0 WHEN failures + 1 >= ?4 THEN ?2 + ?5 ELSE 0 END, ' +
+    'failures = CASE WHEN ?2 - first_at > ?3 THEN 1 ELSE failures + 1 END, ' +
+    'first_at = CASE WHEN ?2 - first_at > ?3 THEN ?2 ELSE first_at END',
+  ).bind(key, now, WINDOW, max, LOCK).run();
 }
 
 function sessionCookie(token: string, maxAge: number): string {
