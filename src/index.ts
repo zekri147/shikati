@@ -1,6 +1,7 @@
 import type { Env } from './env';
 import { NO_RETRY_DEPOSITOR, NO_RETRY_PREFIX } from './modules/constants';
-import { assertSameOrigin, errorResponse, HttpError, json } from './http';
+import { assertSameOrigin, errorResponse, HttpError, json, readJson } from './http';
+import { audit } from './audit';
 import { currentUser, login, logout, requireUser } from './auth';
 import { handleAdmin } from './admin';
 import { sectionsOf } from './sections';
@@ -30,6 +31,15 @@ async function handleApi(req: Request, env: Env, path: string): Promise<Response
       user: { username: user.username, display_name: user.display_name, role: user.role, rep_code: user.rep_code || null, sections: sectionsOf(user) },
       modules: modules.filter((m) => canUse(m, user)).map((m) => ({ id: m.id, title: m.title })),
     });
+  }
+
+  // شاشة تعطّلت في هاتف: سطر في السجل يراه المدير، 10 في اليوم لكل مستخدم على الأكثر
+  if (path === '/api/client-error' && req.method === 'POST') {
+    const user = await requireUser(req, env);
+    const b = await readJson<{ message?: unknown; where?: unknown }>(req);
+    const seen = await env.DB.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE user_id = ? AND action = 'client.error' AND at > datetime('now', '-1 day')").bind(user.id).first<{ n: number }>();
+    if ((seen?.n || 0) < 10) await audit(env, user, 'client.error', 'error', String(b.where ?? '').slice(0, 60), String(b.message ?? '').slice(0, 300));
+    return json({ ok: true });
   }
 
   // إشعارات الهاتف: الاشتراك والإيقاف والتجربة، لكل مستخدم

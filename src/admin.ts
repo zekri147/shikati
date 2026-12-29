@@ -6,6 +6,8 @@ import { handleDiag } from './diag';
 import { listDeposits, releaseDeposit } from './modules/deposit';
 import { handleReconcile } from './modules/reconcile';
 import { listStuck, resolveStuck } from './modules/stuck';
+import { handleDay } from './modules/day';
+import { handleHealth } from './health';
 import { actOnBankNotice, listBankNotices } from './modules/bankmail';
 import { probeImage } from './modules/image';
 import { handleNotifyAdmin } from './notifysettings';
@@ -233,6 +235,10 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
   if (req.method === 'GET' && path === '/bank') return listBankNotices(env);
   if (req.method === 'POST' && path === '/bank') return actOnBankNotice(req, env, admin);
 
+  // نشاط يوم واحد لكل موظف، وحالة الربط
+  if (req.method === 'GET' && path === '/day') return handleDay(req, env);
+  if (req.method === 'GET' && path === '/health') return handleHealth(env);
+
   // GET /api/admin/reconcile
   if (req.method === 'GET' && path === '/reconcile') return handleReconcile(env);
 
@@ -247,10 +253,15 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
 
   // GET /api/admin/audit
   if (req.method === 'GET' && path === '/audit') {
+    // before: الأقدم من آخر سطر معروض. user: موظف واحد
+    const q = new URL(req.url).searchParams;
+    const before = Number(q.get('before')) || Number.MAX_SAFE_INTEGER;
+    const who = Number(q.get('user')) || 0;
     const { results } = await env.DB.prepare(
-      'SELECT at, username, action, target, result, details FROM audit_log ORDER BY id DESC LIMIT 200',
-    ).all();
-    return json({ entries: results });
+      'SELECT a.id, a.at, a.username, u.display_name, a.action, a.target, a.result, a.details FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ' +
+      `WHERE a.id < ?1 ${who ? 'AND a.user_id = ?2' : ''} ORDER BY a.id DESC LIMIT 101`,
+    ).bind(...(who ? [before, who] : [before])).all();
+    return json({ entries: results.slice(0, 100), more: results.length > 100 });
   }
 
   throw new HttpError(404, 'غير موجود.');

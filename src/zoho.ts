@@ -22,6 +22,8 @@ const TOKEN_HINTS: Record<string, string> = {
 // بعد فشل التجديد لا نطلب الوسيط من جديد لمدة دقيقة: كل طلب أثناء رفض زوهو يطيل مدة الرفض
 const FAIL_KEY = 'zoho_token_fail';
 const FAIL_TTL = 60;
+// مهلة طلب الرمز: وسيط غوغل يرد عادة في ثانيتين إلى خمس. دون مهلة تبقى الشاشة تدور بلا نهاية
+const TOKEN_TIMEOUT = 20_000;
 
 let memToken: { token: string; exp: number } | null = null;
 
@@ -31,11 +33,16 @@ async function cacheGet(env: Env, key: string): Promise<string | null> {
   return row?.value ?? null;
 }
 
+// الحفظ المؤقت راحة لا شرط: إن فشل (قاعدة مشغولة، أو قائمة أكبر من حد السطر) تُعرض البيانات كما قُرئت ولا تسقط الشاشة
 export async function cachePut(env: Env, key: string, value: string, ttlSec: number): Promise<void> {
-  await env.DB.prepare(
-    'INSERT INTO cache (key, value, expires_at) VALUES (?, ?, ?) ' +
-    'ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at',
-  ).bind(key, value, nowSec() + ttlSec).run();
+  try {
+    await env.DB.prepare(
+      'INSERT INTO cache (key, value, expires_at) VALUES (?, ?, ?) ' +
+      'ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at',
+    ).bind(key, value, nowSec() + ttlSec).run();
+  } catch (e) {
+    console.error('cache put failed', key, value.length, e instanceof Error ? e.message : e);
+  }
 }
 
 export { cacheGet };
@@ -53,17 +60,25 @@ async function direct(env: Env): Promise<TokenReply> {
     console.error('zoho: missing secrets');
     throw new HttpError(503, 'الربط مع زوهو غير مُعدّ بعد.');
   }
-  const res = await fetch(`${env.ZOHO_ACCOUNTS_URL}/oauth/v2/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      refresh_token: env.ZOHO_REFRESH_TOKEN,
-      client_id: env.ZOHO_CLIENT_ID,
-      client_secret: env.ZOHO_CLIENT_SECRET,
-      grant_type: 'refresh_token',
-    }),
-  });
-  const text = await res.text();
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(`${env.ZOHO_ACCOUNTS_URL}/oauth/v2/token`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        refresh_token: env.ZOHO_REFRESH_TOKEN,
+        client_id: env.ZOHO_CLIENT_ID,
+        client_secret: env.ZOHO_CLIENT_SECRET,
+        grant_type: 'refresh_token',
+      }),
+    });
+    text = await res.text();
+  } catch (e) {
+    console.error('zoho token fetch failed', e instanceof Error ? e.name : e);
+    throw tokenError('unreachable');
+  }
   let data: { access_token?: string; expires_in?: number; error?: string } = {};
   try { data = JSON.parse(text); } catch { /* ليس رداً من زوهو */ }
   if (!res.ok || !data.access_token) {
@@ -82,18 +97,20 @@ async function direct(env: Env): Promise<TokenReply> {
 async function viaRelay(env: Env, force: boolean): Promise<TokenReply> {
   if (!env.ZOHO_RELAY_KEY) throw new HttpError(503, 'الربط مع زوهو غير مُعدّ بعد.');
   let res: Response;
+  let text: string;
   try {
     res = await fetch(env.ZOHO_RELAY_URL!.trim(), {
       method: 'POST',
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key: env.ZOHO_RELAY_KEY.trim(), force }),
       redirect: 'follow',
     });
+    text = await res.text();
   } catch (e) {
     console.error('relay fetch failed', e instanceof Error ? e.message : e);
     throw tokenError('relay_unreachable');
   }
-  const text = await res.text();
   let data: { access_token?: string; expires_in?: number; error?: string } = {};
   let isJson = true;
   try { data = JSON.parse(text); } catch { isJson = false; /* صفحة غير متوقعة من غوغل */ }
@@ -141,6 +158,13 @@ export class ZohoTimeout extends Error {}
 
 type ZohoResult = { code?: number; message?: string };
 
+// تعذّر الحصول على رمز الوصول قبل أن يخرج طلب الكتابة (أو بعد رد 401 أو 57 الذي لم ينفّذ شيئاً):
+// رفض صريح لا انقطاع، فلا تبقى العملية «بانتظار التحقق» وهي لم تُرسل أصلاً
+const notSent = (e: unknown) => {
+  if (!(e instanceof HttpError)) throw e;
+  return { status: 503, data: { code: -1, message: e.publicMessage } };
+};
+
 // طلب إلى زوهو بوكس. خطأ 401 يعني أن الطلب لم يُنفَّذ، فنجدّد الرمز ونعيده مرة واحدة.
 // أي خطأ آخر لا يُعاد تلقائياً، خصوصاً في طلبات الكتابة.
 export async function zohoRequest<T>(
@@ -155,7 +179,11 @@ export async function zohoRequest<T>(
   for (const [k, v] of Object.entries(opts.params || {})) url.searchParams.set(k, String(v));
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    const token = await accessToken(env, attempt > 0);
+    let token: string;
+    try { token = await accessToken(env, attempt > 0); } catch (e) {
+      if (method === 'GET') throw e;
+      return notSent(e) as { status: number; data: ZohoResult & T };
+    }
     const headers: Record<string, string> = { Authorization: `Zoho-oauthtoken ${token}` };
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
     let res: Response;
@@ -183,6 +211,8 @@ export async function zohoRequest<T>(
       await env.DB.prepare('DELETE FROM cache WHERE key = ?').bind('zoho_access_token').run();
       continue;
     }
+    // 401 دون نص مفهوم: زوهو لم ينفّذ الطلب، فهو رفض صريح أيضاً
+    if (!data && res.status === 401 && method !== 'GET') return { status: 401, data: { code: -1, message: 'زوهو لم يقبل رمز الوصول.' } as ZohoResult & T };
     return { status: res.status, data };
   }
   return { status: 401, data: null };
@@ -211,7 +241,8 @@ export async function zohoGet<T>(env: Env, path: string, params: Record<string, 
   try {
     r = await zohoRequest<T>(env, 'GET', path, { params });
   } catch (e) {
-    if (e instanceof ZohoTimeout) throw new HttpError(504, 'زوهو لم يرد في الوقت المحدد. حاول مرة أخرى.');
+    // 502 لا 504: الواجهة تقرأ 504 «كتابة انقطع ردها» فتمنع المحاولة، وهذه قراءة لم تكتب شيئاً
+    if (e instanceof ZohoTimeout) throw new HttpError(502, 'زوهو لم يرد في الوقت المحدد. حاول مرة أخرى.');
     throw e;
   }
   if (r.status >= 400 || !r.data || r.data.code !== 0) {
@@ -220,6 +251,17 @@ export async function zohoGet<T>(env: Env, path: string, params: Record<string, 
     throw new HttpError(502, 'تعذّر جلب البيانات من زوهو.');
   }
   return r.data;
+}
+
+// كل صفحات قائمة في زوهو (200 في الصفحة): فحص التكرار يحتاج القائمة كاملة لا أولها
+export async function zohoList<T>(env: Env, path: string, key: string, params: Record<string, string | number>, maxPages = 10): Promise<T[]> {
+  const out: T[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const d = await zohoGet<Record<string, unknown> & { page_context?: { has_more_page?: boolean } }>(env, path, { ...params, per_page: 200, page });
+    out.push(...((d[key] as T[] | undefined) || []));
+    if (!d.page_context?.has_more_page) break;
+  }
+  return out;
 }
 
 // رفع ملف إلى زوهو (صورة الشيك مرفقاً على الدفعة). عند 401 يُعاد مرة واحدة لأن زوهو لم ينفّذ الطلب.
@@ -233,7 +275,8 @@ export async function zohoUpload(
   const url = new URL(env.ZOHO_API_BASE + path);
   url.searchParams.set('organization_id', env.ZOHO_ORG_ID);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const token = await accessToken(env, attempt > 0);
+    let token: string;
+    try { token = await accessToken(env, attempt > 0); } catch (e) { return notSent(e); }
     const form = new FormData();
     form.append(field, new File([file.bytes], file.name, { type: file.type }));
     let res: Response;

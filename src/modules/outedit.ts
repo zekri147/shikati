@@ -1,6 +1,6 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
-import { zohoGet, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
+import { zohoGet, zohoList, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
 import { audit } from '../audit';
 import { ACCOUNT_ENDORSED, LOCATIONS, todayAlgiers } from './constants';
 import { chequeNumber, isoDate } from './fields';
@@ -74,7 +74,7 @@ async function readPayment(env: Env, pid: string, transfers = false): Promise<Ve
   try {
     r = await zohoRequest<{ vendorpayment?: VendorPayment }>(env, 'GET', `/vendorpayments/${pid}`, { timeoutMs: 15_000 });
   } catch (e) {
-    if (e instanceof ZohoTimeout) throw new HttpError(504, 'زوهو لم يرد. لم يتغيّر شيء.');
+    if (e instanceof ZohoTimeout) throw new HttpError(502, 'زوهو لم يرد. لم يتغيّر شيء.');
     throw e;
   }
   if (r.status === 404 || r.data?.code === 1002) return null;
@@ -239,10 +239,10 @@ async function plan(env: Env, user: User, b: EditBody, pid: string) {
   if (moved) {
     const taken = await env.DB.prepare(`SELECT 1 FROM out_cheques WHERE bank = ?1 AND cheque_number = ?2 AND state != 'failed' AND request_id != ?3 UNION ALL ${dutyTaken('?1', '?2')}`)
       .bind(bankKey, chq, row?.request_id || '').first();
-    const dup = taken ? null : await zohoGet<{ vendorpayments?: { payment_id: string; paid_through_account_id?: string; cf_n_cheque?: string | number; reference_number?: string }[] }>(
-      env, '/vendorpayments', { vendor_id: str(p.vendor_id), filter_by: 'PaymentMode.Check', per_page: 200 },
+    const dup = taken ? null : await zohoList<{ payment_id: string; paid_through_account_id?: string; cf_n_cheque?: string | number; reference_number?: string }>(
+      env, '/vendorpayments', 'vendorpayments', { vendor_id: str(p.vendor_id), filter_by: 'PaymentMode.Check' },
     );
-    if (taken || (dup?.vendorpayments || []).some((x) => x.payment_id !== pid && x.paid_through_account_id === OUT_BANKS[bankKey].account
+    if (taken || (dup || []).some((x) => x.payment_id !== pid && x.paid_through_account_id === OUT_BANKS[bankKey].account
       && (str(x.cf_n_cheque) === String(Number(chq)) || str(x.reference_number) === chq))) {
       throw new HttpError(409, `شيك ${chq} من ${OUT_BANKS[bankKey].label} مسجّل من قبل.`);
     }

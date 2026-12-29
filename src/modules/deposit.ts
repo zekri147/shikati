@@ -176,7 +176,7 @@ export async function handleDeposit(req: Request, env: Env, user: User): Promise
   try {
     pr = await zohoRequest<{ payment?: ZohoPayment }>(env, 'GET', `/customerpayments/${pid}`);
   } catch (e) {
-    if (e instanceof ZohoTimeout) return fail(504, 'زوهو لم يرد. لم يُسجَّل أي إيداع، ويمكنك المحاولة مجدداً.');
+    if (e instanceof ZohoTimeout) return fail(502, 'زوهو لم يرد. لم يُسجَّل أي إيداع، ويمكنك المحاولة مجدداً.');
     await finish('failed', 'خطأ قبل الإيداع');
     throw e;
   }

@@ -106,6 +106,12 @@ interface Row {
   label?: string; check?: string;
 }
 
+// العدد وحده، لملخص المدير الصباحي
+export async function countStuck(env: Env): Promise<number> {
+  const rs = await env.DB.batch<{ n: number }>(Object.values(KINDS).map((d) => env.DB.prepare(`SELECT COUNT(*) AS n FROM ${d.table} WHERE ${WHERE}`).bind(STALE)));
+  return rs.reduce((t, r) => t + (r.results?.[0]?.n || 0), 0);
+}
+
 export async function listStuck(env: Env): Promise<Response> {
   const items: (Row & { kind: Kind; label: string; check: string; can_done: boolean; yes: string; no: string })[] = [];
   for (const [kind, d] of Object.entries(KINDS) as [Kind, KindDef][]) {

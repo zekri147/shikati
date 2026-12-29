@@ -65,6 +65,8 @@ export type CardOpts = {
   href?: string;
   // بطاقة فوق القائمة بدل صفحة، مثل شيك الضرائب
   onOpen?: () => void;
+  // كل القائمة في عهدته: «عندك» على كل بطاقة لا تزيد شيئاً
+  mineOnly?: boolean;
 };
 
 // بطاقة الشيك في سطرين: العميل والمبلغ، ثم الرقم والتاريخ والموقع وشارة واحدة.
@@ -91,7 +93,8 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
   const since = c.status === 'مودع في البنك' ? (c.deposit_days === undefined ? '' : 'في البنك ' + daysText(c.deposit_days)) : daysText(c.days);
   if (o.simple) age = lateDays ? <LateMark days={lateDays} text={c.status === 'مودع في البنك' ? 'تحصيل متأخر' : 'متأخر'} /> : null;
   // شارة واحدة حين lateOnly: نص العمر يغني عن شارة الحالة
-  const status = o.showStatus && !(o.lateOnly && age) ? <StatusBadge status={c.status} /> : null;
+  // تحويل قديم بلا حالة في زوهو: لا شارة، فلا شيء ينقصه
+  const status = o.showStatus && (c.status || !c.transfer) && !(o.lateOnly && age) ? <StatusBadge status={c.status} /> : null;
   const lock = (o.selectable || (o.simple && c.lock !== 'done')) && c.lock ? <Badge tone={c.lock === 'unknown' ? 'warn' : 'neutral'}>{LOCK_LABELS[c.lock] || c.lock}</Badge> : null;
 
   const ref = useRef<HTMLLIElement>(null);
@@ -141,7 +144,7 @@ export function ChequeCard({ c, o }: { c: Cheque; o: CardOpts }) {
             {/* الشيك المظهّر: لمن سُلّم (منذ 7/12/2026، بطلب ZEKRI) */}
             {c.vendor && c.status === 'مظهّر لمورد' ? <><Dot /><span className="[overflow-wrap:anywhere]">للمورد {c.vendor}</span></> : null}
             {o.meta ? <><Dot /><span className="[overflow-wrap:anywhere]">{o.meta}</span></> : null}
-            {custodyShort(c.custody) ? <><Dot /><span className={cn(c.custody?.incoming && 'font-semibold text-warning')}>{custodyShort(c.custody)}</span></> : null}
+            {custodyShort(c.custody) && !(o.mineOnly && c.custody?.mine) ? <><Dot /><span className={cn(c.custody?.incoming && 'font-semibold text-warning')}>{custodyShort(c.custody)}</span></> : null}
             </>}
           </div>
           {(lock || status || age) ? <div className="ms-auto flex flex-none flex-wrap items-center gap-2">{lock}{status}{age}</div> : null}

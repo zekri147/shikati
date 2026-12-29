@@ -5,6 +5,7 @@ import { Toaster, toast } from '@/components/toast';
 import { playChime, unlockChimeOnFirstTouch } from './chime';
 import { TRIAL } from './trial';
 import { TrialBar } from '@/components/trial';
+import { Guard, OfflineBar } from '@/components/guard';
 import { applyTheme, storedTheme } from './theme';
 import '@/index.css';
 
@@ -16,7 +17,8 @@ export function mountPage(node: React.ReactNode) {
     <>
       <DirectionProvider dir="rtl">
         {TRIAL ? <TrialBar /> : null}
-        {node}
+        <Guard>{node}</Guard>
+        <OfflineBar />
         <Toaster />
       </DirectionProvider>
     </>,

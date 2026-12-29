@@ -78,7 +78,7 @@ export async function handleChequeDetail(env: Env, user: User, pid: string): Pro
   try {
     r = await zohoRequest<{ payment?: ZohoDetail }>(env, 'GET', `/customerpayments/${pid}`, { timeoutMs: 15_000 });
   } catch (e) {
-    if (e instanceof ZohoTimeout) throw new HttpError(504, 'زوهو لم يرد في الوقت المحدد. حاول مرة أخرى.');
+    if (e instanceof ZohoTimeout) throw new HttpError(502, 'زوهو لم يرد في الوقت المحدد. حاول مرة أخرى.');
     throw e;
   }
   if (r.status === 404 || r.data?.code === 1002) throw new HttpError(404, 'هذا الشيك غير موجود في زوهو، ربما حُذفت دفعته.');

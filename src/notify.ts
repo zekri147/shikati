@@ -3,7 +3,8 @@ import { zohoGet } from './zoho';
 import { getView } from './modules/cheques';
 import { getNotifySettings, type NotifySettings } from './notifysettings';
 import { STATUS, todayAlgiers } from './modules/constants';
-import { lockStates } from './modules/deposit';
+import { countStuck } from './modules/stuck';
+import { BANK_QUIET_DAYS, checkZoho, lastBankMail, markCron } from './health';
 import { getSnapshot, isOld, normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
@@ -320,7 +321,6 @@ async function notifyDebts(env: Env, users: UserRow[], today: string): Promise<v
 // ——— 8:00: ملخص تنبيهات المدير ———
 
 const ADMIN_LINES: [string, string][] = [
-  ['unknown_lock', 'إيداع بانتظار التحقق'],
   ['rejected', 'شيكات مرفوضة'],
   ['endorse_incomplete', 'تظهير لم يكتمل'],
   ['collect_late', 'مودعة في البنك ولم تُحصَّل'],
@@ -337,15 +337,44 @@ async function notifyAdmin(env: Env, users: UserRow[], today: string, lateDays: 
   const add = (k: string, id: string) => { if (!ids.has(k)) ids.set(k, new Set()); ids.get(k)!.add(id); };
   for (const a of view.alerts) add(a.kind, a.id);
   for (const c of view.all) if (c.status === STATUS.IN_HAND && c.days > lateDays) add('late', c.id);
-  for (const [id, state] of Object.entries(await lockStates(env))) if (state === 'unknown') add('unknown_lock', id);
   const lines = ADMIN_LINES
     .map(([k, label]) => [label, ids.get(k)?.size || 0] as const)
     .filter(([, n]) => n > 0)
     .map(([label, n]) => `${label}: ${n}`);
+  // ما يُحسم في «التحقق»: كل العمليات المنقطعة من كل الأنواع، وإشعارات البنك التي لم تُحصَّل آلياً
+  const inCheques = lines.length > 0;
+  const stuck = await countStuck(env);
+  const bank = (await env.DB.prepare("SELECT COUNT(*) AS n FROM bank_notices WHERE state = 'review'").first<{ n: number }>())?.n || 0;
+  if (bank) lines.unshift(`إشعارات البنك للمراجعة: ${bank}`);
+  if (stuck) lines.unshift(`عمليات بانتظار التحقق: ${stuck}`);
   if (!lines.length) return;
   for (const a of admins) {
     if (!(await claim(env, `admin:${today}:${a.id}`))) continue;
-    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: '/#cheques', tag: 'admin-daily' });
+    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: inCheques ? '/#cheques' : '/#admin/verify', tag: 'admin-daily' });
+  }
+}
+
+// ——— الربط: زوهو انقطع ساعتين متتاليتين، أو بريد البنك سكت (29/12/2026) ———
+// تعمل دائماً ولا تُوقَف من الإعدادات: من دونها يظن المدير أن كل شيء بخير لأن الإشعارات سكتت
+
+async function notifyHealth(env: Env, users: UserRow[], today: string): Promise<void> {
+  const admins = users.filter((u) => u.role === 'admin').map((u) => u.id);
+  if (!admins.length) return;
+  const z = await checkZoho(env);
+  if (z.down && (await claim(env, `zohodown:${today}`))) {
+    await notifyUsers(env, admins, {
+      title: 'ميداني لا يصل إلى زوهو',
+      body: `${z.why} لا تسجيل من التطبيق حتى يعود. التفاصيل في «الإدارة»، ثم «التحقق».`,
+      url: '/#admin/verify', tag: 'zoho-down',
+    });
+  }
+  const b = await lastBankMail(env);
+  if (b.quiet && (await claim(env, `bankquiet:${b.at}`))) {
+    await notifyUsers(env, admins, {
+      title: 'لا إشعارات من بريد البنك',
+      body: `لم يصل إشعار من AGB منذ أكثر من ${BANK_QUIET_DAYS} أيام. إن كانت في الحساب حركة، فتحقق من سكربت غوغل.`,
+      url: '/#admin/verify', tag: 'bank-quiet',
+    });
   }
 }
 
@@ -356,7 +385,16 @@ async function step(name: string, fn: () => Promise<void>) {
 }
 
 export async function runScheduled(env: Env, now = new Date()): Promise<void> {
+  await step('cron', () => markCron(env));
   await step('owners', () => refreshOwners(env));
+  // ما انتهت مدته: المحفوظ مؤقتاً، وعدّاد محاولات الدخول
+  await step('expired', async () => {
+    const t = Math.floor(now.getTime() / 1000);
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM cache WHERE expires_at < ?').bind(t - 86_400),
+      env.DB.prepare('DELETE FROM login_attempts WHERE first_at < ? AND locked_until < ?').bind(t - 86_400, t),
+    ]);
+  });
   // سجل العمليات: يُحفظ سنة واحدة (24/11/2026)، حتى لا يكبر دون حد
   await step('audit', async () => { await env.DB.prepare("DELETE FROM audit_log WHERE at < datetime('now', '-365 days')").run(); });
   // صور وصولات المصاريف التي لم يبقَ لها استعمال
@@ -369,6 +407,7 @@ export async function runScheduled(env: Env, now = new Date()): Promise<void> {
   const today = todayAlgiers(now);
   const users = await activeUsers(env);
   const cfg: NotifySettings = await getNotifySettings(env);
+  await step('health', () => notifyHealth(env, users, today));
   // المرفوض يُفحص دائماً: إن كان متوقفاً تُحفظ مفاتيحه دون إرسال، فلا يصل سيل قديم عند تشغيله
   await step('rejected', () => notifyRejected(env, users, cfg.rejected));
   // «بعد الساعة» لا «في الساعة»: إن فاتت مهمة، تُرسل في التي بعدها، والمفتاح يمنع التكرار

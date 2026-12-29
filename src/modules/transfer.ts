@@ -1,6 +1,6 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
-import { zohoGet, zohoRequest, zohoUpload } from '../zoho';
+import { zohoGet, zohoList, zohoRequest, zohoUpload } from '../zoho';
 import { audit } from '../audit';
 import { ACCOUNT_CHEQUES_IN_HAND, CACHE_KEY, DEST, LOCATIONS, STATUS, todayAlgiers } from './constants';
 import { collectUnsettled } from './cashin';
@@ -167,10 +167,10 @@ export async function handleTransfer(req: Request, env: Env, user: User): Promis
   // التحويل إلى هذا البنك: في حسابه مباشرة (الشكل القديم)، أو في الحوزة (الشكل الحالي، وبنكه لا يظهر في القائمة)
   let lines: Allocation[];
   try {
-    const dup = await zohoGet<{ customerpayments?: ZPayment[] }>(env, '/customerpayments', {
-      customer_id: customerId, filter_by: 'PaymentMode.BankTransfer', per_page: 200,
+    const dup = await zohoList<ZPayment>(env, '/customerpayments', 'customerpayments', {
+      customer_id: customerId, filter_by: 'PaymentMode.BankTransfer',
     });
-    const near = (dup.customerpayments || []).filter((p) => [bank.account, ACCOUNT_CHEQUES_IN_HAND].includes(str(p.account_id)));
+    const near = dup.filter((p) => [bank.account, ACCOUNT_CHEQUES_IN_HAND].includes(str(p.account_id)));
     if (reference && near.some((p) => normRef(p.reference_number) === reference)) {
       return fail(409, `تحويل بالمرجع ${reference} مسجّل من قبل لهذا الزبون في زوهو.`);
     }

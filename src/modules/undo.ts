@@ -60,8 +60,18 @@ const str = (v: unknown) => String(v ?? '').trim();
 const isRostomia = (p: Payment) => str(p.custom_field_hash?.cf_d_pos_vers) === DEST.ROSTOMIA;
 const digits = (v: unknown) => str(v).replace(/\D/g, '').replace(/^0+/, '');
 
+// قراءة قبل أي كتابة: انقطاعها لم يغيّر شيئاً، فالمحاولة من جديد مسموحة (502 لا 504)
+async function read<T>(env: Env, path: string, params?: Record<string, string | number>) {
+  try {
+    return await zohoRequest<T>(env, 'GET', path, { params, timeoutMs: 15_000 });
+  } catch (e) {
+    if (e instanceof ZohoTimeout) throw new HttpError(502, 'زوهو لم يرد. لم يتغيّر شيء، ويمكنك المحاولة مجدداً.');
+    throw e;
+  }
+}
+
 async function readPayment(env: Env, pid: string): Promise<Payment | null> {
-  const r = await zohoRequest<{ payment?: Payment }>(env, 'GET', `/customerpayments/${pid}`, { timeoutMs: 15_000 });
+  const r = await read<{ payment?: Payment }>(env, `/customerpayments/${pid}`);
   if (r.status === 404 || r.data?.code === 1002) return null;
   if (!r.data || r.data.code !== 0 || !r.data.payment) throw new HttpError(502, 'تعذّرت قراءة الشيك من زوهو.');
   return r.data.payment;
@@ -70,10 +80,7 @@ async function readPayment(env: Env, pid: string): Promise<Payment | null> {
 // دفعة المورد التي سُلّم بها هذا الشيك: من حساب الشيكات المظهّرة، بالمبلغ نفسه،
 // ومربوطة بسجل الشيك الوارد أو تحمل رقمه. تعمل أيضاً للتظهير القديم قبل التطبيق.
 export async function findVendorPayment(env: Env, p: Payment): Promise<VendorPayment | null> {
-  const r = await zohoRequest<{ vendorpayments?: VendorPayment[] }>(env, 'GET', '/vendorpayments', {
-    params: { amount: Number(p.amount) || 0, per_page: 50 },
-    timeoutMs: 15_000,
-  });
+  const r = await read<{ vendorpayments?: VendorPayment[] }>(env, '/vendorpayments', { amount: Number(p.amount) || 0, per_page: 50 });
   if (!r.data || r.data.code !== 0) throw new HttpError(502, 'تعذّر البحث عن دفعة المورد في زوهو.');
   const cf = p.custom_field_hash || {};
   const incoming = str(cf.cf_a1dfce_unformatted);
@@ -134,8 +141,8 @@ export async function undoPlan(env: Env, p: Payment): Promise<UndoPlan | null> {
     if (p.account_id !== ACCOUNT_CHEQUES_IN_HAND) return { ...plan, blocker: 'الشيك ليس في حساب الشيكات في الحوزة.' };
     const tid = str(deposits[0].deposit_id);
     if (!ID_RE.test(tid)) return { ...plan, blocker: 'تعذّر تحديد الإيداع في زوهو.' };
-    const r = await zohoRequest<{ banktransaction?: { line_items?: { transaction_id?: string }[]; imported_transactions?: unknown[]; status?: string } }>(
-      env, 'GET', `/banktransactions/${tid}`, { timeoutMs: 15_000 },
+    const r = await read<{ banktransaction?: { line_items?: { transaction_id?: string }[]; imported_transactions?: unknown[]; status?: string } }>(
+      env, `/banktransactions/${tid}`,
     );
     const t = r.data?.banktransaction;
     if (!r.data || r.data.code !== 0 || !t) return { ...plan, blocker: 'تعذّرت قراءة الإيداع من زوهو.' };

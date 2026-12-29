@@ -30,22 +30,25 @@ export function HomeScreen({ me }: { me: Me }) {
       </Slab>
       <nav aria-label="الأقسام" className="mt-4">
         <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 min-[300px]:grid-cols-2">
-          {placesOf(me).map((p) => {
+          {placesOf(me).map((p, i, all) => {
+            // عدد فردي من الأقسام: الأخير («حسابي») سطر بعرض الشاشة، فلا يبقى مربع وحده بجانب فراغ
+            const wide = i === all.length - 1 && all.length % 2 === 1;
             const n = placeCount(p, me, counts);
             const g = glance[p.id];
             return (
-              <li key={p.id} className="flex">
+              <li key={p.id} className={cn('flex', wide && 'min-[300px]:col-span-2')}>
                 <a href={placeHash(p.id)} data-place={p.id} aria-label={[p.title, n ? `${n} تنتظرك` : '', g ? `${g.text}${g.amount === undefined ? '' : ' ' + fmtAmount(g.amount)}` : '', ...(g?.why || [])].filter(Boolean).join('، ')}
-                  className="cut flex min-h-[124px] w-full flex-col justify-between gap-3 bg-surface p-4 text-foreground no-underline active:bg-surface-alt">
+                  className={cn('cut flex w-full gap-3 bg-surface p-4 text-foreground no-underline active:bg-surface-alt', wide ? 'min-h-[72px] items-center' : 'min-h-[124px] flex-col justify-between')}>
                   <span className="flex items-start justify-between gap-2">
                     <p.Icon aria-hidden className="size-7 flex-none" strokeWidth={1.6} />
                     {n ? <Count n={n} /> : null}
                   </span>
                   <span className="flex flex-col">
-                    <span className="text-xl font-bold leading-snug">{p.title}</span>
+                    <span className={cn('font-bold leading-snug', wide ? 'text-lg' : 'text-xl')}>{p.title}</span>
                     {g ? (
                       <>
-                        <span className="text-sm leading-snug text-muted">{g.text}{g.amount === undefined ? null : <> <Amount value={g.amount} className="whitespace-nowrap font-semibold text-foreground" /></>}</span>
+                        <span className="text-sm leading-snug text-muted">{g.text}</span>
+                        {g.amount === undefined ? null : <Amount value={g.amount} className="whitespace-nowrap text-right font-display text-lg font-semibold leading-snug max-[360px]:text-base" />}
                         {g.why.map((w) => <span key={w} className="text-sm font-semibold leading-snug">{w}</span>)}
                       </>
                     ) : p.sub ? <span className="text-sm leading-snug text-muted">{p.sub(me)}</span> : null}

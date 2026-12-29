@@ -1,6 +1,6 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
-import { zohoGet, zohoRequest, zohoUpload } from '../zoho';
+import { zohoGet, zohoList, zohoRequest, zohoUpload } from '../zoho';
 import { audit } from '../audit';
 import { LOCATIONS, todayAlgiers } from './constants';
 import { parseImage } from './ocr';
@@ -131,10 +131,10 @@ export async function handleOutCheque(req: Request, env: Env, user: User): Promi
   // 3. هل الشيك مسجّل في زوهو من قبل لهذا المورد (من خارج التطبيق)؟ ثم التوزيع على الفواتير
   let lines: BillLine[];
   try {
-    const dup = await zohoGet<{ vendorpayments?: VendorPayment[] }>(env, '/vendorpayments', {
-      vendor_id: vendorId, filter_by: 'PaymentMode.Check', per_page: 200,
+    const dup = await zohoList<VendorPayment>(env, '/vendorpayments', 'vendorpayments', {
+      vendor_id: vendorId, filter_by: 'PaymentMode.Check',
     });
-    const same = (dup.vendorpayments || []).some((p) => p.paid_through_account_id === bank.account
+    const same = dup.some((p) => p.paid_through_account_id === bank.account
       && (String(p.cf_n_cheque ?? '').trim() === String(Number(chq)) || String(p.reference_number || '').trim() === chq));
     if (same) return fail(409, `شيك ${chq} من ${bank.label} مسجّل من قبل لهذا المورد في زوهو.`);
     lines = (await allocateBills(env, vendorId, amount)).lines;

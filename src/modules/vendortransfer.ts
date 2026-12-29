@@ -1,6 +1,6 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
-import { zohoGet, zohoRequest, zohoUpload } from '../zoho';
+import { zohoGet, zohoList, zohoRequest, zohoUpload } from '../zoho';
 import { audit } from '../audit';
 import { LOCATIONS, todayAlgiers } from './constants';
 import { parseImage } from './ocr';
@@ -136,12 +136,12 @@ export async function handleVendorTransfer(req: Request, env: Env, user: User): 
     ).bind(requestId, vendorId, bankKey, amount, date).first<{ state: string }>();
     if (open) return await fail(409, LOCK_MESSAGES[open.state]);
     const [dup] = await Promise.all([
-      zohoGet<{ vendorpayments?: ZVendorPayment[] }>(env, '/vendorpayments', {
-        vendor_id: vendorId, filter_by: 'PaymentMode.BankTransfer', per_page: 200,
+      zohoList<ZVendorPayment>(env, '/vendorpayments', 'vendorpayments', {
+        vendor_id: vendorId, filter_by: 'PaymentMode.BankTransfer',
       }),
       requireDinarVendor(env, vendorId),
     ]);
-    const near = (dup.vendorpayments || []).filter((p) => str(p.paid_through_account_id) === bank.account);
+    const near = dup.filter((p) => str(p.paid_through_account_id) === bank.account);
     if (reference && near.some((p) => normRef(p.reference_number) === reference)) {
       return await fail(409, `تحويل بالمرجع ${reference} مسجّل من قبل لهذا المورد في زوهو.`);
     }

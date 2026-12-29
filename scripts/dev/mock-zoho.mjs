@@ -59,7 +59,9 @@
 import http from 'node:http';
 import fs from 'node:fs';
 
-const PORT = 8788;
+const PORT = Number(process.env.MOCK_PORT || 8788);
+// GET /__cut/<all|write|off>: زوهو يرد 401 والوسيط لا يعمل، لكل الطلبات أو للكتابة وحدها
+let cut = 'off';
 const pushes = [];
 const RELAY_KEY = 'k'.repeat(40);
 const TOKEN = 'T';
@@ -360,6 +362,7 @@ http.createServer((req, res) => {
 
     if (path === '/relay') {
       const j = JSON.parse(body || '{}');
+      if (cut !== 'off') return send({ error: 'HTTP 500' }, 500);
       // لتجربة أخطاء الوسيط: MOCK_RELAY=denied (نسخة الوسيط القديمة عند كثرة الطلبات) أو many أو html
       if (process.env.MOCK_RELAY === 'denied') return send({ error: 'HTTP 400' });
       if (process.env.MOCK_RELAY === 'many') return send({ error: 'too_many_requests' });
@@ -367,6 +370,8 @@ http.createServer((req, res) => {
       return send(j.key === RELAY_KEY ? { access_token: TOKEN, expires_in: 3600 } : { error: 'forbidden' });
     }
     if (path === '/__log') return send(log);
+    if ((m = path.match(/^\/__cut\/(all|write|off)$/))) { cut = m[1]; return send({ cut }); }
+    if (path.startsWith('/books/') && (cut === 'all' || (cut === 'write' && req.method !== 'GET'))) return send({ code: 57, message: 'You are not authorized' }, 401);
     // خدمة إشعارات وهمية (Web Push): تحفظ ما يصلها مشفّراً، و/push/gone ترد 410 كاشتراك منتهٍ
     if ((m = path.match(/^\/push\/([a-z0-9-]+)$/)) && req.method === 'POST') {
       if (m[1] === 'gone') { res.statusCode = 410; return res.end(); }

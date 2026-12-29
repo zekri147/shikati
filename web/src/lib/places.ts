@@ -2,7 +2,7 @@
 // كل قسم أو عملية جديدة تُضاف هنا وحده، فتظهر في الرئيسية وفي شاشة قسمها، وتأخذ شاشتها زر الرجوع إليه.
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
-import { ArrowDownToLine, ArrowUpFromLine, Bell, BellRing, ClipboardList, Fingerprint, HandCoins, HelpCircle, LogOut,
+import { ArrowDownToLine, ArrowUpFromLine, Bell, BellRing, ChartColumn, ClipboardList, Fingerprint, HandCoins, HelpCircle, LogOut,
   Scale, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
@@ -35,12 +35,13 @@ export const PLACES: Place[] = [
   { id: 'vendors', title: 'للموردين', sub: () => 'شيكات وتحويلات وضرائب', Icon: ArrowUpFromLine, show: (me) => can(me, 'vendors'), screen: '#cheques/out', ops: [] },
   { id: 'box', title: 'الصندوق', sub: () => 'النقد', Icon: Wallet, show: (me) => can(me, 'box'), screen: '#box', counts: ['cash', 'expense'], ops: [] },
   { id: 'customers', title: 'ديون الزبائن', sub: () => 'الأرصدة والفواتير', Icon: HandCoins, show: hasColl, screen: '#coll', ops: [] },
-  { id: 'admin', title: 'الإدارة', sub: () => 'المستخدمون والتحقق', Icon: ShieldCheck, show: isAdmin, ops: [
+  { id: 'admin', title: 'الإدارة', sub: () => 'نشاط الموظفين والتحقق', Icon: ShieldCheck, show: isAdmin, ops: [
+    { id: 'day', title: 'نشاط اليوم', sub: 'ما وصل، وما سجّله كل موظف', Icon: ChartColumn, href: '#admin/day' },
     { id: 'users', title: 'المستخدمون', sub: 'الحسابات والأدوار والأذونات', Icon: Users, href: '#admin/users' },
-    { id: 'verify', title: 'التحقق', sub: 'العمليات المنقطعة وإشعارات البنك', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
+    { id: 'verify', title: 'التحقق', sub: 'عمليات معلّقة، وإشعارات البنك، والربط', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
     { id: 'reconcile', title: 'المطابقة', sub: 'إيداعات الأسبوع مع زوهو', Icon: Scale, href: '#admin/reconcile' },
     { id: 'notify', title: 'إعدادات الإشعارات', sub: 'المواعيد، وإشعار يدوي للفريق', Icon: BellRing, href: '#admin/notify', show: () => !TRIAL },
-    { id: 'audit', title: 'السجل', sub: 'آخر 200 عملية في التطبيق', Icon: ClipboardList, href: '#admin/audit' },
+    { id: 'audit', title: 'السجل', sub: 'كل العمليات، لكل موظف', Icon: ClipboardList, href: '#admin/audit' },
   ] },
   { id: 'me', title: 'حسابي', sub: () => 'البصمة والمساعدة', Icon: UserRound, show: () => true, ops: [
     { id: 'passkey', title: 'الدخول بالبصمة', sub: 'على هذا الهاتف', Icon: Fingerprint, act: 'passkey' },

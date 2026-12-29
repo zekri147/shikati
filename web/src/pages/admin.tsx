@@ -14,28 +14,18 @@ import { api, errText, type Me, type SectionId } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { NotifyTab } from './admin-notify';
+import { DayTab } from './admin-day';
+import { AuditTab } from './admin-log';
+import { HealthList, healthy, type Health } from './admin-health';
+import { Fold } from '@/components/ui/collapsible';
 import { BankSection } from './admin-bank';
-import type { BankData } from '@/lib/bankneeds';
+import { bankNeeds, type BankData } from '@/lib/bankneeds';
 import { replaceHash } from '@/lib/hash';
 import { PLACES, placeHash } from '@/lib/places';
 import { Segmented } from '@/components/ui/segmented';
 
 // دوران فقط منذ 7/11/2026: كل مستخدم غير المدير مندوب، يرى كل الشيكات ويسجّل ويودع
 const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
-const ACTION: Record<string, string> = {
-  login: 'دخول', 'user.create': 'إنشاء مستخدم', 'user.disable': 'إيقاف مستخدم', 'user.enable': 'تفعيل مستخدم',
-  'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب', 'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.box': 'ربط صندوق', 'user.name': 'تغيير الاسم الظاهر', 'coll.review': 'مراجعة زبون', 'coll.review.cancel': 'إلغاء مراجعة',
-  'coll.comment': 'تعليق مراجعة في زوهو', 'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة', 'coll.comment.resolve': 'حسم تعليق مراجعة', setup: 'الإعداد الأولي',
-  deposit: 'إيداع شيك', 'deposit.release': 'تحرير إيداع', 'stuck.resolve': 'حسم عملية منقطعة', 'deposit.reverted': 'إيداع أُلغي في زوهو',
-  outcheque: 'شيك لمورد', 'edit.outcheque': 'تعديل شيك صادر', 'undo.outcheque': 'حذف شيك صادر', duty_cheque: 'شيك ضرائب أو كناس', 'undo.duty_cheque': 'حذف شيك ضرائب أو كناس', 'duty_cheque.photo': 'صورة شيك ضرائب',
-  vendor_transfer: 'تحويل لمورد', 'undo.vendor_transfer': 'حذف تحويل لمورد', cash_receipt: 'قبض نقدي', 'undo.cash_receipt': 'حذف قبض نقدي',
-  cash_handover: 'تسليم نقد', 'cash_handover.refuse': 'رفض استلام نقد', 'cash_handover.cancel': 'إلغاء تسليم نقد', 'undo.cash_handover': 'حذف تسليم نقد',
-  cash_expense: 'مصروف', 'cash_expense.refuse': 'رفض مصروف', 'cash_expense.cancel': 'إلغاء مصروف', 'cash_expense.photo': 'صورة وصل', 'undo.cash_expense': 'حذف مصروف',
-  collect: 'تحصيل يدوي', 'collect.bank': 'تحصيل من إشعار البنك', 'bank.ingest': 'استقبال إشعارات البنك', 'bank.recheck': 'إعادة فحص إشعار البنك', 'bank.close': 'إغلاق إشعار البنك',
-  'coll.ack.undo': 'تراجع عن إقرار دين', 'coll.dispute': 'اعتراض على دين', 'coll.dispute.comment': 'تعليق اعتراض في زوهو', 'coll.dispute.resolve': 'حسم تعليق اعتراض', 'coll.dispute.close': 'إغلاق اعتراض',
-  'push.subscribe': 'تفعيل الإشعارات', 'push.unsubscribe': 'إيقاف الإشعارات', 'push.clear': 'حذف الإشعارات', 'notify.settings': 'إعدادات الإشعارات', 'notify.send': 'إشعار يدوي',
-};
-const RESULT: Record<string, string> = { ok: 'تمّ', denied: 'مرفوض', error: 'خطأ' };
 const DEP_STATE: Record<string, string> = { pending: 'قيد التنفيذ', done: 'تم', failed: 'لم يتم', unknown: 'بانتظار التحقق' };
 
 type Ask = { title: string; text: string; okText: string; danger?: boolean; password?: boolean; field?: { label: string; value: string; placeholder: string; text?: boolean }; choices?: { label: string; value: string; options: { value: string; label: string }[] }; run: (v?: string) => Promise<void> };
@@ -90,19 +80,6 @@ function Section({ title, meta, children, className }: { title: string; meta?: s
       </div>
       {children}
     </section>
-  );
-}
-
-function Table({ head, children, empty, cols }: { head: string[]; children: React.ReactNode; empty?: string | null; cols: number }) {
-  return (
-    <div className="-mx-4 overflow-x-auto">
-      <table className="w-full border-collapse text-base">
-        <thead><tr>{head.map((h, i) => <th key={i} className="whitespace-nowrap border-b-2 border-line-strong bg-surface-alt px-2 py-2 text-start text-sm font-semibold text-muted">{h}</th>)}</tr></thead>
-        <tbody className="[&>tr:nth-child(even)>td]:bg-surface-alt [&_td]:border-b [&_td]:border-line [&_td]:px-2 [&_td]:py-2 [&_td]:align-top">
-          {empty ? <tr><td colSpan={cols} className="!bg-transparent py-4 text-center text-muted">{empty}</td></tr> : children}
-        </tbody>
-      </table>
-    </div>
   );
 }
 
@@ -220,7 +197,9 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
   const [deposits, setDeposits] = useState<any[] | null>(null);
   const [stuck, setStuck] = useState<any[] | null>(null);
   const [bank, setBank] = useState<BankData | null>(null);
-  const [audit, setAudit] = useState<any[] | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [depsOpen, setDepsOpen] = useState(false);
+  const [failed, setFailed] = useState('');
   const [ask, setAsk] = useState<Ask | null>(null);
   // المعرّف لا النسخة: الأقسام المفتوحة تتغير واللوحة مفتوحة
   const [sheetId, setSheetId] = useState<number | null>(null);
@@ -237,11 +216,17 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
   const [recError, setRecError] = useState('');
 
   const refresh = useCallback(async () => {
-    try {
-      const [u, d, a, k, b] = await Promise.all([api('/api/admin/users'), api('/api/admin/deposits'), api('/api/admin/audit'), api('/api/admin/stuck'), api<BankData>('/api/admin/bank')]);
-      setUsers(u.users); setDeposits(d.deposits); setAudit(a.entries); setStuck(k.items); setBank(b);
-    } catch (e) { toast(errText(e), 'err'); }
-  }, []);
+    // كل شاشة تطلب ما تعرضه وحده، وما تعذّر لا يُخفي الباقي
+    const jobs = tab === 'users' || tab === 'audit' ? [api('/api/admin/users').then((r) => setUsers(r.users))]
+      : tab === 'verify' ? [
+        api('/api/admin/stuck').then((r) => setStuck(r.items)),
+        api<BankData>('/api/admin/bank').then(setBank),
+        api<Health>('/api/admin/health').then(setHealth),
+        api('/api/admin/deposits').then((r) => setDeposits(r.deposits)),
+      ] : [];
+    const bad = (await Promise.allSettled(jobs)).find((r) => r.status === 'rejected');
+    setFailed(bad ? errText(bad.reason) : '');
+  }, [tab]);
   useEffect(() => { refresh(); }, [refresh]);
   const loadReps = useCallback(async () => {
     try { setReps((await api<{ reps: any[] }>('/api/admin/reps')).reps); setRepsError(''); } catch (e) { setRepsError(errText(e)); }
@@ -295,12 +280,26 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
     },
   });
 
+  // القائمة نفسها في «المطابقة» وآخر الإيداعات: الزبون والمبلغ، ثم سطر بالباقي
+  const row = (key: React.Key, title: React.ReactNode, amount: number | null, meta: React.ReactNode, note?: React.ReactNode) => (
+    <li key={key} className="bg-surface px-4 py-2">
+      <span className="flex items-baseline justify-between gap-3">
+        <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]"><bdi>{title}</bdi></span>
+        {amount != null ? <Amount className="flex-none whitespace-nowrap font-semibold" value={amount} /> : null}
+      </span>
+      <span className="flex flex-wrap gap-x-2 text-sm text-muted">{meta}</span>
+      {note}
+    </li>
+  );
+  const calm = !!stuck && !stuck.length && !!bank && !bankNeeds(bank) && !!health && healthy(health);
+
   const askFromSheet = (a: Ask) => { setSheetId(null); afterOverlay(() => setAsk(a)); };
 
   return (
     <>
-      <ScreenHead title={op?.title || 'الإدارة'} up="admin" />
+      {tab === 'day' ? <DayTab /> : <ScreenHead title={op?.title || 'الإدارة'} up="admin" />}
       <div className="mt-4">
+        {failed ? <ErrorBox>{failed}</ErrorBox> : null}
 
         {tab === 'notify' ? <Section title="الإشعارات" meta="لكل المستخدمين" className="border-0 bg-transparent px-0"><NotifyTab /></Section> : null}
 
@@ -337,42 +336,36 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
         </Section> : null}
 
         {tab === 'reconcile' ? <Section title="مطابقة الأسبوع" meta="آخر 7 أيام">
-          <p className="mt-0 text-sm text-muted">تقرأ من زوهو فقط ولا تغيّر شيئاً. شغّلها مرة كل يوم خلال أسبوع التشغيل المتوازي.</p>
+          <p className="mb-3 mt-0 text-sm text-muted">تقرأ من زوهو فقط ولا تغيّر شيئاً. شغّلها مرة كل يوم خلال أسبوع التشغيل المتوازي.</p>
           <Button size="lg" disabled={recBusy} onClick={runReconcile}>{recBusy ? 'جارٍ المطابقة…' : 'تشغيل المطابقة'}</Button>
           {recError ? <ErrorBox>{recError}</ErrorBox> : null}
           {rec ? (
             <div>
               <h3 className="mb-2 mt-4 text-base">إيداعات سجّلها التطبيق: {rec.app.count}، منها للمراجعة: {rec.app.problems}</h3>
               {rec.app.count ? (
-                <Table cols={6} head={['النتيجة', 'الزبون', 'الشيك', 'المبلغ', 'الموظف', 'الوقت']}>
-                  {rec.app.items.map((d: any, i: number) => (
-                    <tr key={i}>
-                      <td className={d.ok ? '' : 'font-semibold'}>{d.ok ? 'سليم' : 'للمراجعة: ' + d.problem}</td>
-                      <td>{d.customer || '—'}</td><td>{d.cheque_number ? <Num>{d.cheque_number}</Num> : '—'}</td>
-                      <td className="whitespace-nowrap">{d.amount != null ? <Amount value={d.amount} /> : '—'}</td>
-                      <td>{d.display_name || '—'}</td><td className="whitespace-nowrap"><Num>{fmtDateTime(d.finished_at || '')}</Num></td>
-                    </tr>
-                  ))}
-                </Table>
+                <ul className={cn(LIST_BOX, 'gap-0.5')}>
+                  {rec.app.items.map((d: any, i: number) => row(i, d.customer || '—', d.amount,
+                    <><span>شيك <Num>{d.cheque_number || '—'}</Num></span><span>{d.display_name || '—'}</span><Num>{fmtDateTime(d.finished_at || '')}</Num></>,
+                    d.ok ? null : <span className="mt-1 block text-sm font-semibold text-warning">للمراجعة: {d.problem}</span>))}
+                </ul>
               ) : <p className="text-muted">لا إيداعات من التطبيق في آخر 7 أيام.</p>}
               <h3 className="mb-2 mt-4 text-base">شيكات AGB مودعة من خارج التطبيق: {rec.outside.count}</h3>
               <p className="text-sm text-muted">من القسم القديم أو يدوياً في زوهو. التاريخ هو آخر تعديل للدفعة، وهو تقريبي.</p>
               {rec.outside.count ? (
-                <Table cols={5} head={['الزبون', 'الشيك', 'المبلغ', 'الحالة', 'آخر تعديل']}>
-                  {rec.outside.items.map((d: any, i: number) => (
-                    <tr key={i}><td>{d.customer}</td><td>{d.cheque_number ? <Num>{d.cheque_number}</Num> : '—'}</td>
-                      <td className="whitespace-nowrap"><Amount value={d.amount} /></td><td>{d.status}</td><td className="whitespace-nowrap"><Num>{fmtIso(d.modified)}</Num></td></tr>
-                  ))}
-                </Table>
+                <ul className={cn(LIST_BOX, 'gap-0.5')}>
+                  {rec.outside.items.map((d: any, i: number) => row(i, d.customer, d.amount,
+                    <><span>شيك <Num>{d.cheque_number || '—'}</Num></span><span>{d.status}</span><Num>{fmtIso(d.modified)}</Num></>))}
+                </ul>
               ) : <p className="text-muted">لا شيء.</p>}
             </div>
           ) : null}
         </Section> : null}
 
         {tab === 'verify' ? <>
-          <Section title="بانتظار التحقق" meta="كل العمليات المنقطعة">
-            <p className="mt-0 text-sm text-muted">عملية انقطع ردّها بعد الإرسال إلى زوهو، أو توقفت في منتصفها. تبقى مقفلة حتى تتحقق منها في زوهو وتحسمها هنا. الحسم في التطبيق وحده، ولا يُكتب شيء في زوهو.</p>
-            {!stuck ? <p className="text-muted">جارٍ التحميل…</p> : !stuck.length ? <p className="mb-0 text-muted">لا شيء بانتظار التحقق.</p> : (
+          {calm ? <Note tone="ok"><span className="font-semibold">كل شيء سليم.</span> لا عملية معلّقة، ولا إشعار بنك ينتظرك، والربط يعمل.</Note> : null}
+          <Section title="عمليات لم يصل جوابها">
+            {stuck?.length ? <p className="mt-0 text-sm text-muted">ابحث عنها في زوهو، ثم أجب هنا. تبقى مقفلة حتى تجيب، ولا يُكتب شيء في زوهو.</p> : null}
+            {!stuck ? <p className="text-muted">جارٍ التحميل…</p> : !stuck.length ? <p className="mb-0 text-muted">لا شيء.</p> : (
               <ul className={LIST_BOX}>
                 {stuck.map((k) => (
                   <li key={k.kind + k.key} className="stuck-row bg-surface px-3 py-3">
@@ -401,34 +394,23 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
           <Section title="إشعارات بنك AGB" meta="من البريد">
             <BankSection data={bank} onChanged={refresh} />
           </Section>
-          <Section title="الإيداعات" meta="آخر 100 محاولة">
-            <Table cols={7} head={['الوقت', 'الموظف', 'الزبون', 'الشيك', 'المبلغ', 'الحالة', 'الرسالة']} empty={!deposits ? 'جارٍ التحميل…' : deposits.length ? null : 'لا محاولات إيداع بعد.'}>
-              {(deposits || []).map((d, i) => {
-                const state = d.stale ? 'unknown' : d.state;
-                return (
-                  <tr key={i}>
-                    <td className="whitespace-nowrap"><Num>{fmtDateTime(d.started_at)}</Num></td><td>{d.display_name || '—'}</td><td>{d.customer || '—'}</td>
-                    <td>{d.cheque_number ? <Num>{d.cheque_number}</Num> : '—'}</td>
-                    <td className="whitespace-nowrap">{d.amount != null ? <Amount value={d.amount} /> : '—'}</td>
-                    <td className="whitespace-nowrap">{DEP_STATE[state] || state}</td><td>{d.message || ''}</td>
-                  </tr>
-                );
-              })}
-            </Table>
-          </Section>
+          <h2 className="mb-2 mt-6 text-lg font-bold">الربط</h2>
+          {health ? <HealthList h={health} /> : <p className="text-muted">{failed ? 'تعذّر الفحص.' : 'جارٍ الفحص…'}</p>}
+          <Fold className="mt-4" open={depsOpen} onOpenChange={setDepsOpen} head={<span className="font-semibold">آخر محاولات الإيداع</span>}>
+            {!deposits ? <p className="text-muted">جارٍ التحميل…</p> : !deposits.length ? <p className="mb-0 text-muted">لا محاولات إيداع بعد.</p> : (
+              <ul className={cn(LIST_BOX, 'gap-0.5')}>
+                {deposits.map((d, i) => {
+                  const state = d.stale ? 'unknown' : d.state;
+                  return row(i, d.customer || '—', d.amount,
+                    <><span>شيك <Num>{d.cheque_number || '—'}</Num></span><span>{d.display_name || '—'}</span><Num>{fmtDateTime(d.started_at)}</Num></>,
+                    state === 'done' ? null : <span className="mt-1 block text-sm"><Badge tone="warn">{DEP_STATE[state] || state}</Badge>{d.message ? <span className="mt-1 block">{d.message}</span> : null}</span>);
+                })}
+              </ul>
+            )}
+          </Fold>
         </> : null}
 
-        {tab === 'audit' ? <Section title="سجل العمليات" meta="آخر 200 عملية">
-          <Table cols={5} head={['الوقت', 'المستخدم', 'العملية', 'الهدف', 'النتيجة']} empty={!audit ? 'جارٍ التحميل…' : audit.length ? null : 'لا عمليات مسجّلة بعد.'}>
-            {(audit || []).map((a, i) => (
-              <tr key={i}>
-                <td className="whitespace-nowrap"><Num>{fmtDateTime(a.at)}</Num></td>
-                <td>{a.username ? <Ltr>{a.username}</Ltr> : <span className="text-muted">—</span>}</td>
-                <td>{ACTION[a.action] || a.action}{a.action === 'user.section' && a.details ? <span className="block text-sm text-muted">{a.details}</span> : null}</td><td>{a.target ? <Ltr>{a.target}</Ltr> : ''}</td><td>{RESULT[a.result] || a.result}</td>
-              </tr>
-            ))}
-          </Table>
-        </Section> : null}
+        {tab === 'audit' ? <AuditTab users={users} /> : null}
       </div>
       <Sheet open={!!userSheet} onClose={() => setSheetId(null)} title={userSheet ? userSheet.display_name : ''} action={<Button onClick={() => setSheetId(null)}>إغلاق</Button>}>
         {userSheet ? <>
