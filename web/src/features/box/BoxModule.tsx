@@ -1,8 +1,8 @@
 // قسم «الصندوق»: شاشة واحدة (28/12/2026، بقرار ZEKRI) بدل قائمة الأزرار.
 // الموظف: رصيده، ثم «قبضت» و«صرفت» و«سلّمت»، ثم ما ينتظر جوابه، ثم كل حركاته في قائمة واحدة (ledger.tsx).
 // المدير: المجموع، ثم ما ينتظر جوابه، ثم كل خزنة وصندوق. لمس الصندوق يفتح حركاته (‎#box/c/<معرّف>).
-// النماذج وبطاقاتها في receipt.tsx وexpense.tsx وhandover.tsx.
-import { useCallback, useEffect, useRef, useState } from 'react';
+// النماذج وبطاقاتها في receipt.tsx وexpense.tsx وhandover.tsx، وإقفال اليوم في close.tsx.
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ChevronLeft, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { Amount, BigAmount } from '@/components/ltr';
 import { PullToRefresh } from '@/components/pull';
@@ -15,14 +15,15 @@ import { readCache, writeCache } from '@/lib/cache';
 import { fmtAmount, isoAddDays, longDate, round2, todayIso } from '@/lib/format';
 import { goTo, replaceHash, savedScroll } from '@/lib/hash';
 import { HOME } from '@/lib/places';
+import { CloseForm, CloseLine, CloseRow, CloseStrip, CountCard, GapAsk, mustClose, type Close, type Count } from './close';
 import { ExpenseForm } from './expense';
 import { HandoverForm } from './handover';
 import { Asking, buildLedger, EntryCard, EntryRow, openEntries, type Entry, type Move, type Ops } from './ledger';
 import { ReceiptForm } from './receipt';
 
-type Box = { id: string; title: string; balance: number; group: 'safe' | 'staff' | 'other' };
-type ListData = Omit<Ops, 'receipts'> & { at: number; today: string; boxes: Box[] };
-type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[] }) | { linked: false };
+type Box = { id: string; title: string; balance: number; group: 'safe' | 'staff' | 'other'; close: Close | null };
+type ListData = Omit<Ops, 'receipts'> & { at: number; today: string; boxes: Box[]; gaps: Count[] };
+type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[]; close?: Close | null }) | { linked: false };
 
 const DAYS = 30;
 const STALE_MS = 120_000;
@@ -66,7 +67,7 @@ export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   const isAdmin = me.user.role === 'admin';
   const id = (isAdmin && hash.match(/^#box\/c\/(\d{10,25})$/)?.[1]) || '';
   // المدير لا يقبض ولا يصرف من هنا
-  const form = hash === '#box/give' ? <HandoverForm me={me} /> : isAdmin ? null : hash === '#box/in' ? <ReceiptForm /> : hash === '#box/spend' ? <ExpenseForm /> : null;
+  const form = hash === '#box/give' ? <HandoverForm me={me} /> : isAdmin ? null : hash === '#box/in' ? <ReceiptForm /> : hash === '#box/spend' ? <ExpenseForm /> : hash === '#box/close' ? <CloseForm /> : null;
   // عناوين القوائم القديمة، ومنها إشعارات وصلت قبل التحديث: كلها الآن في هذه الشاشة
   const stray = !form && !id && hash !== '#box';
   useEffect(() => { if (stray) replaceHash('#box'); }, [stray]);
@@ -111,13 +112,14 @@ function AllBoxes({ me }: { me: Me }) {
   const [picked, setPicked] = useState<{ e: Entry; refuse?: boolean } | null>(null);
   useEffect(() => { document.title = 'الصندوق'; window.scrollTo(0, savedScroll('#box')); }, []);
   const { asking, open } = data ? openEntries(data, true) : { asking: [], open: [] };
+  const [gap, setGap] = useState<Count | null>(null);
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       <Head title="الصندوق" up="home" label="في كل الخزائن والصناديق" value={data ? round2(data.boxes.reduce((t, b) => t + b.balance, 0)) : undefined} at={at} busy={busy} onRefresh={() => load(true)} />
       {!data ? (error ? <ErrorBox>{error}</ErrorBox> : <SkeletonList rows={8} />) : (
         <>
-          <Waiting asking={asking} open={open} onPick={(e, refuse) => setPicked({ e, refuse })} />
+          <Waiting asking={asking} open={open} gaps={data.gaps} onGap={setGap} onPick={(e, refuse) => setPicked({ e, refuse })} />
           {GROUPS.map(([g, title]) => {
             const items = data.boxes.filter((b) => b.group === g);
             return items.length ? (
@@ -131,6 +133,7 @@ function AllBoxes({ me }: { me: Me }) {
                         <span className="flex min-w-0 flex-1 flex-col leading-snug">
                           <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{g === 'staff' ? b.title.replace(/^صندوق /, '') : b.title}</bdi></span>
                           {b.balance < 0 ? <span className="flex items-center gap-1 text-sm font-semibold text-warning"><TriangleAlert aria-hidden className="size-4" />بالسالب</span> : null}
+                          <CloseLine c={b.close} today={data.today} />
                         </span>
                         <Amount value={b.balance} className="whitespace-nowrap font-display text-base font-semibold" />
                         <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
@@ -145,18 +148,19 @@ function AllBoxes({ me }: { me: Me }) {
         </>
       )}
       {picked ? <EntryCard e={picked.e} refuse={picked.refuse} isAdmin onClose={(changed) => { setPicked(null); if (changed) load(true); }} /> : null}
+      {gap ? <CountCard key={gap.id} g={gap} onClose={(changed) => { setGap(null); if (changed) load(true); }} /> : null}
     </>
   );
 }
 
 // ما ينتظر جواب المستخدم بأزراره، ثم ما سجّله ولم ينتهِ
-function Waiting({ asking, open, onPick }: { asking: Entry[]; open: Entry[]; onPick: (e: Entry, refuse?: boolean) => void }) {
+function Waiting({ asking, open, gaps = [], onGap, onPick }: { asking: Entry[]; open: Entry[]; gaps?: Count[]; onGap?: (g: Count) => void; onPick: (e: Entry, refuse?: boolean) => void }) {
   return (
     <>
-      {asking.length ? (
+      {asking.length || gaps.length ? (
         <section className="mt-4">
           <Heading>ينتظر جوابك</Heading>
-          <ul className="m-0 flex list-none flex-col gap-2 p-0">{asking.map((e) => <Asking key={e.key} e={e} onPick={onPick} />)}</ul>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">{asking.map((e) => <Asking key={e.key} e={e} onPick={onPick} />)}{onGap ? gaps.map((g) => <GapAsk key={g.id} g={g} onPick={onGap} />) : null}</ul>
         </section>
       ) : null}
       {open.length ? (
@@ -181,6 +185,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   const { data, at, error, busy, load } = useBoxData<MovesData>(`box-one:${me.user.username}:${id || 'mine'}`, '/api/m/box/moves' + (id ? '?account=' + id : ''));
   const [dir, setDir] = useState<'' | 'in' | 'out'>('');
   const [picked, setPicked] = useState<{ e: Entry; refuse?: boolean } | null>(null);
+  const [count, setCount] = useState<Count | null>(null);
   // الأقدم: أولاً ما وصل وعمره أكثر من 30 يوماً، ثم صفحة بعد صفحة من الخادم. التحديث يعيد القائمة إلى أولها
   const [all, setAll] = useState(false);
   const [older, setOlder] = useState<{ base: number; page: number; moves: Move[]; more: boolean } | null>(null);
@@ -240,6 +245,10 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   if (data && !data.linked) return <>{head}<Note tone="warn" className="mt-4">لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».</Note></>;
   if (!d) return <>{head}{error ? <ErrorBox>{error}</ErrorBox> : <SkeletonList rows={7} />}</>;
   const pick = (e: Entry, refuse?: boolean) => setPicked({ e, refuse });
+  const c = d.close || null;
+  // الإقفال تحت حركات اليوم: آخر ما يفعله الموظف في يومه. وما طلبه المدير أو بقي من أيام سابقة فوق القائمة
+  const strip = !isAdmin && c ? <CloseStrip c={c} today={today} plain={asking.length > 0} /> : null;
+  const early = !!strip && (groups[0]?.date !== today || c!.state === 'recount' || c!.state === 'changed' || (mustClose(c) && !!c!.since && c!.since < today));
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
@@ -247,15 +256,21 @@ function Ledger({ me, id }: { me: Me; id: string }) {
       <Waiting asking={asking} open={open} onPick={pick} />
       {isAdmin ? <Segmented label="نوع الحركة" className="mt-4" value={dir} onChange={setDir}
         options={[{ value: '', label: 'الكل' }, { value: 'in', label: 'ما دخل' }, { value: 'out', label: 'ما خرج' }]} /> : null}
+      {early ? strip : null}
+      {isAdmin && c ? <CloseRow c={c} today={today} onPick={(l) => setCount({ ...l, title: d.title })} /> : null}
       {groups.map((g) => (
-        <section key={g.date} className="mt-4">
-          <Heading>{g.date === today ? 'اليوم' : g.date === isoAddDays(today, -1) ? 'أمس' : longDate(g.date)}</Heading>
-          <ul className="m-0 flex list-none flex-col gap-px p-0">{g.items.map((e) => <EntryRow key={e.key} e={e} onPick={pick} />)}</ul>
-        </section>
+        <Fragment key={g.date}>
+          <section className="mt-4">
+            <Heading>{g.date === today ? 'اليوم' : g.date === isoAddDays(today, -1) ? 'أمس' : longDate(g.date)}</Heading>
+            <ul className="m-0 flex list-none flex-col gap-px p-0">{g.items.map((e) => <EntryRow key={e.key} e={e} onPick={pick} />)}</ul>
+          </section>
+          {!early && g.date === today ? strip : null}
+        </Fragment>
       ))}
       {shown.length ? null : <div className="mt-4"><Empty>{dir ? 'لا حركات من هذا النوع في هذه المدة.' : all ? 'لا حركات في هذا الصندوق.' : `لا حركات في آخر ${DAYS} يوماً.`}</Empty></div>}
       {canOlder ? <Button className="mt-4 w-full py-3" disabled={olderBusy} onClick={showOlder}>{olderBusy ? 'جارٍ التحميل…' : 'عرض الأقدم'}</Button> : null}
       {picked ? <EntryCard e={picked.e} refuse={picked.refuse} isAdmin={isAdmin} onClose={(changed) => { setPicked(null); if (changed) load(true); }} /> : null}
+      {count ? <CountCard key={count.id} g={count} onClose={(changed) => { setCount(null); if (changed) load(true); }} /> : null}
     </>
   );
 }

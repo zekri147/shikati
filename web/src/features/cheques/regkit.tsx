@@ -91,13 +91,13 @@ BigInput.displayName = 'BigInput';
 // الزر الثابت أسفل الشاشة بمبلغه، وفوقه ما ينقص. الباهت حتى تكتمل البيانات، والتأكيد بعده.
 // سطر القفل مخفي في شاشات التسجيل، فالشريط على الحافة مع المنطقة الآمنة.
 // يُرسم في body: قطع زاوية لوح البيانات (clip-path) يقصّ كل ما بداخله، والثابت أيضاً، فيختفي الشريط عند التمرير
-export function FormBar({ missing, loud, busy, busyLabel, label, amount, onSubmit }: {
-  missing: string[]; loud: boolean; busy: boolean; busyLabel: string; label: string; amount: number | null; onSubmit: () => void;
+export function FormBar({ missing, loud, busy, busyLabel, label, amount, onSubmit, ready = 'البيانات كاملة. راجعها ثم سجّل.' }: {
+  ready?: string; missing: string[]; loud: boolean; busy: boolean; busyLabel: string; label: string; amount: number | null; onSubmit: () => void;
 }) {
   return createPortal(
     <div className="formbar fixed inset-x-0 bottom-0 z-[21] flex flex-col gap-2 border-t border-line bg-surface px-4 pb-[calc(10px+env(safe-area-inset-bottom))] pt-2">
       <div aria-live="polite" className={cn('min-w-0 text-sm leading-snug', loud && missing.length ? 'font-semibold text-danger' : 'text-muted')}>
-        {missing.length ? 'ينقص: ' + missing.join('، ') : 'البيانات كاملة. راجعها ثم سجّل.'}
+        {missing.length ? 'ينقص: ' + missing.join('، ') : ready}
       </div>
       <Button variant="primary" size="lg" className="cut-md w-full justify-between" blocked={missing.length > 0} disabled={busy} onClick={onSubmit}>
         <span>{busy ? busyLabel : label}</span>

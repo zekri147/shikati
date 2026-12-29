@@ -14,18 +14,19 @@ export interface NotifySettings {
   handover_remind: boolean; // تذكير صباحي بتسليم ينتظر تأكيد المستلم (منذ 23/11/2026)
   collected: boolean;      // حُصّل شيك أودعه الموظف أو تحويل سجّله (29/12/2026)
   debts_weekly: boolean;   // كل أحد: زبائن المندوب الذين تجاوز دينهم 90 يوماً (29/12/2026)
+  box_close: boolean;      // إقفال الصندوق: تذكير المساء، والفرق فوراً للمدير وقراره للموظف، ومن لم يُقفل كل صباح (29/12/2026)
   morning_hour: number;    // ساعة التأخر وملخص المدير، بتوقيت الجزائر
   late_days: number;       // الشيك متأخر بعد هذا العدد من الأيام في الحوزة: للإشعار ولعلامة «متأخر» في الشاشات
 }
 
 export const DEFAULTS: NotifySettings = {
-  handover: true, rejected: true, late: true, admin_daily: true, handover_remind: true, collected: true, debts_weekly: true,
+  handover: true, rejected: true, late: true, admin_daily: true, handover_remind: true, collected: true, debts_weekly: true, box_close: true,
   morning_hour: 8, late_days: 7,
 };
 // المهمة المجدولة تعمل من 7:00 إلى 20:00 (wrangler.toml)، فلا ساعة خارجها
 export const HOUR_MIN = 7;
 export const HOUR_MAX = 20;
-const BOOLS = ['handover', 'rejected', 'late', 'admin_daily', 'handover_remind', 'collected', 'debts_weekly'] as const;
+const BOOLS = ['handover', 'rejected', 'late', 'admin_daily', 'handover_remind', 'collected', 'debts_weekly', 'box_close'] as const;
 const BODY_MAX = 200;
 
 function clean(raw: Partial<NotifySettings>, base: NotifySettings): NotifySettings {

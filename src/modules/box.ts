@@ -7,11 +7,12 @@ import type { AppModule } from './types';
 import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, handoverRows, listHandovers } from './cashhandover';
 import { countExpenses, expenseOptions, expensePhoto, expenseRows, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses } from './cashexpense';
 import { heldOf } from './boxheld';
+import { closeOf, closeStates, countCloses, gapRows, handleClose, handleCloseDecide } from './boxclose';
 import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, receiptRows, searchReceiptCustomers } from './cashreceipt';
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
 // الموظف يرى صندوقه وحده، وهو ما ربطه به المدير (users.box_account). الخزنتان وصندوق الورشة للمدير وحده.
-// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts.
+// لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts. وإقفال اليوم في boxclose.ts، ولا يكتب في زوهو.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
 const BOX_CODE = /^53[01]-/;
@@ -33,8 +34,8 @@ const slim = (t: Txn): Txn => ({
 });
 
 export interface Box { id: string; code: string; name: string; balance: number }
-interface Move { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number }
-interface Txn {
+export interface Move { id: string; date: string; in: boolean; amount: number; type: string; what: string; note: string; balance: number }
+export interface Txn {
   transaction_id: string; date: string; amount: number; transaction_type: string; transaction_type_formatted?: string; debit_or_credit: string;
   payee?: string; offset_account_name?: string; offset_account_code?: string; reference_number?: string; description?: string; running_balance?: number;
 }
@@ -107,7 +108,7 @@ function accountText(code: string, name: string, boxes: Map<string, string>): st
   return name;
 }
 
-function toMove(t: Txn, boxes: Map<string, string>): Move {
+export function toMove(t: Txn, boxes: Map<string, string>): Move {
   const isIn = t.debit_or_credit === 'debit';
   const off = accountText(t.offset_account_code || '', t.offset_account_name || '', boxes);
   const payee = (t.payee || '').trim();
@@ -137,14 +138,25 @@ export const titleOf = (b: Box, who: Map<string, string>) => NAMES[b.id] || (who
 const isOpen = (x: { state: string }) => ['waiting', 'pending', 'unknown'].includes(x.state);
 
 async function handleList(env: Env, user: User, refresh: boolean): Promise<Response> {
-  const [s, who, handovers, expenses] = await Promise.all([listBoxes(env, refresh), holders(env), handoverRows(env, user), expenseRows(env, user)]);
+  // حالة إقفال كل صندوق أولاً: تقرأ الأرصدة والحركات معاً، فتكون القائمة بعدها بالأرصدة نفسها
+  const closes = await closeStates(env, refresh);
+  const [s, who, handovers, expenses, gaps] = await Promise.all([listBoxes(env, refresh), holders(env), handoverRows(env, user), expenseRows(env, user), gapRows(env)]);
   return json({
-    at: s.at, today: todayAlgiers(), handovers: handovers.filter(isOpen), expenses: expenses.filter(isOpen),
-    boxes: s.data.map((b) => ({ id: b.id, title: titleOf(b, who), zoho: b.name, balance: b.balance, group: b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
+    at: s.at, today: todayAlgiers(), handovers: handovers.filter(isOpen), expenses: expenses.filter(isOpen), gaps,
+    boxes: s.data.map((b) => ({ id: b.id, title: titleOf(b, who), zoho: b.name, balance: b.balance, close: closes.find((c) => c.box === b.id)?.close || null, group: b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
       // السالب أولاً، ثم الأكبر رصيداً
       .sort((a, b) => Number(b.balance < 0) - Number(a.balance < 0) || b.balance - a.balance),
   });
 }
+
+// الرصيد والحركات يُجلبان معاً، فلا يخالف الرصيد آخر حركة
+export const boxSnap = (env: Env, box: Box, page = 1, refresh = false) => cached(env, `box_moves:${box.id}:${page}`, refresh, async () => {
+  const [accounts, r] = await Promise.all([
+    listBoxes(env, page === 1),
+    zohoGet<{ banktransactions: Txn[]; page_context?: { has_more_page?: boolean } }>(env, '/banktransactions', { account_id: box.id, sort_column: 'date', per_page: PER_PAGE, page }),
+  ]);
+  return { balance: accounts.data.find((b) => b.id === box.id)?.balance ?? box.balance, txns: r.banktransactions.map(slim), more: !!r.page_context?.has_more_page };
+});
 
 async function handleMoves(req: Request, env: Env, user: User): Promise<Response> {
   const q = new URL(req.url).searchParams;
@@ -163,21 +175,14 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   const box = list.data.find((b) => b.id === id);
   if (!box || (user.role !== 'admin' && !isStaffBox(box))) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
 
-  // الرصيد والحركات يُجلبان معاً، فلا يخالف الرصيد آخر حركة
-  const snap = await cached(env, `box_moves:${id}:${page}`, refresh, async () => {
-    const [accounts, r] = await Promise.all([
-      page === 1 ? listBoxes(env, true) : list,
-      zohoGet<{ banktransactions: Txn[]; page_context?: { has_more_page?: boolean } }>(env, '/banktransactions', { account_id: id, sort_column: 'date', per_page: PER_PAGE, page }),
-    ]);
-    return { balance: accounts.data.find((b) => b.id === id)?.balance ?? box.balance, txns: r.banktransactions.map(slim), more: !!r.page_context?.has_more_page };
-  });
+  const snap = await boxSnap(env, box, page, refresh);
   const who = await holders(env);
   const names = new Map(list.data.map((b) => [b.name, titleOf(b, who)]));
   const { balance, txns, more } = snap.data;
   // عمليات التطبيق في هذا الصندوق، حيّةً من القاعدة: تطابقها الواجهة بحركات زوهو برقم الحركة، فتصير قائمة واحدة
-  const [held, receipts, handovers, expenses] = page > 1 ? [] : await Promise.all([heldOf(env, id), receiptRows(env, user, id), handoverRows(env, user, id), expenseRows(env, user, id)]);
+  const [held, receipts, handovers, expenses, close] = page > 1 ? [] : await Promise.all([heldOf(env, id), receiptRows(env, user, id), handoverRows(env, user, id), expenseRows(env, user, id), closeOf(env, id, snap.data)]);
   return json({
-    held, receipts, handovers, expenses,
+    held, receipts, handovers, expenses, close,
     linked: true, at: snap.at, today: todayAlgiers(), id, title: user.role === 'admin' ? titleOf(box, who) : 'صندوقي',
     balance, more, moves: txns.map((t) => toMove(t, names)),
   });
@@ -225,6 +230,10 @@ export const boxModule: AppModule = {
     if (req.method === 'GET' && subpath === '/expenses/count') return countExpenses(env, user);
     if (req.method === 'POST' && subpath === '/expenses/act') return handleExpenseAct(req, env, user);
     if (req.method === 'POST' && subpath === '/expenses/undo') return handleExpenseUndo(req, env, user);
+    // إقفال اليوم: عدّ الموظف، وقرار المدير في الفرق (boxclose.ts)
+    if (req.method === 'POST' && subpath === '/close') return handleClose(req, env, user);
+    if (req.method === 'POST' && subpath === '/close/decide') return handleCloseDecide(req, env, user);
+    if (req.method === 'GET' && subpath === '/close/count') return countCloses(env, user);
     throw new HttpError(404, 'غير موجود.');
   },
 };

@@ -14,7 +14,7 @@ import { api, errText } from '@/lib/api';
 import { countNoun, fmtDateTime } from '@/lib/format';
 
 type Settings = {
-  handover: boolean; rejected: boolean; late: boolean; admin_daily: boolean; handover_remind: boolean; collected: boolean; debts_weekly: boolean;
+  handover: boolean; rejected: boolean; late: boolean; admin_daily: boolean; handover_remind: boolean; collected: boolean; debts_weekly: boolean; box_close: boolean;
   morning_hour: number; late_days: number;
 };
 type Person = { id: number; display_name: string; role: string; devices: number };
@@ -27,6 +27,7 @@ const TYPES: { key: keyof Settings; title: string; desc: string }[] = [
   { key: 'late', title: 'شيكات تأخر إيداعها', desc: 'كل صباح لمن هي في عهدته.' },
   { key: 'collected', title: 'حُصّل الشيك', desc: 'فوراً لمن أودعه، أو لمن سجّل التحويل.' },
   { key: 'debts_weekly', title: 'ديون تجاوزت 90 يوماً', desc: 'كل أحد صباحاً لكل مندوب، عن زبائنه.' },
+  { key: 'box_close', title: 'إقفال الصندوق', desc: 'في السادسة مساءً لمن لم يُقفل صندوقه، وفوراً للمدير إن ظهر فرق، وقراره للموظف.' },
   { key: 'admin_daily', title: 'ملخص تنبيهات اليوم', desc: 'كل صباح للمدير.' },
 ];
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
