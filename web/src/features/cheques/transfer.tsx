@@ -20,7 +20,7 @@ import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
 import { AllocList, KV, PartyPicker, type Party } from './pickers';
 import { shrink } from './media';
 import { BankBalance } from './outcheque';
-import { CardList } from './ui';
+import { LINES, Money } from '@/components/plain';
 import type { Options } from './register';
 import { BigInput, FormBar, RegisterShell, ShotArea, SideRow, type Shell } from './regkit';
 import type { Line } from './types';
@@ -233,13 +233,13 @@ export function UnsettledTransfers({ party }: { party: Side }) {
   if (!list.length) return null;
   return (
     <section className="mt-4">
-      <h2 className="mb-2 mt-0 text-sm font-semibold text-muted">لم تُعرف نتيجتها</h2>
-      <CardList>
+      <h2 className="m-0 text-xl font-bold">لم تُعرف نتيجتها</h2>
+      <ul className={LINES}>
         {list.map((t) => (
-          <li key={t.id} className="px-4 py-2">
+          <li key={t.id} className="py-3">
             <div className="flex items-baseline justify-between gap-2">
               <span className="min-w-0 truncate font-semibold">{t.vendor || t.customer}</span>
-              <Amount value={t.amount} className="flex-none font-semibold" />
+              <Money value={t.amount} className="flex-none text-base" />
             </div>
             <div className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
               <span>{t.bank}</span><span aria-hidden>·</span><Num>{fmtDate(t.date)}</Num>
@@ -248,7 +248,7 @@ export function UnsettledTransfers({ party }: { party: Side }) {
             </div>
           </li>
         ))}
-      </CardList>
+      </ul>
       <p className="mb-0 mt-2 text-sm text-muted">لا تسجّلها مرة ثانية. يتحقق منها المدير في زوهو، ثم يحسمها من «الإدارة»، ثم «التحقق».</p>
     </section>
   );

@@ -107,7 +107,7 @@ export function EditPanel({ d, onSaved, onCancel }: { d: Detail; onSaved: () => 
   }
 
   return (
-    <Block strong title="تعديل الشيك" innerRef={box}>
+    <Block title="تعديل الشيك" innerRef={box}>
       {/* ميداني 2.0: الرقم والمبلغ كبيران بخط سفلي كما في التسجيل، والموقع والوجهة بتسمية جانبية */}
       <div className="flex flex-col gap-4 py-2">
         <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">

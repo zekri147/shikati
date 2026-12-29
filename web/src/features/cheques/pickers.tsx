@@ -4,7 +4,6 @@ import { Input } from '@/components/ui/input';
 import { Amount, Ltr, Num } from '@/components/ltr';
 import { api, errText } from '@/lib/api';
 import { fmtDate, round2 } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import type { Line } from './types';
 
 export type Party = { id: string; name: string };
@@ -114,20 +113,19 @@ export function AllocList({ lines, emptyText }: { lines: Line[]; emptyText: stri
 export function KV({ label, children, after }: { label: string; children: React.ReactNode; after?: React.ReactNode }) {
   const empty = children === '' || children === null || children === undefined;
   return (
-    <div className="grid grid-cols-[9.5em_1fr] gap-2 border-b border-line py-2 text-base last:border-b-0">
-      <dt className="text-muted">{label}</dt>
-      <dd className="m-0 min-w-0 font-semibold [overflow-wrap:anywhere]">{empty ? <span className="font-normal text-muted">—</span> : children}{after ? <span className="text-sm font-normal text-muted"> · {after}</span> : null}</dd>
+    <div className="flex items-baseline justify-between gap-4 border-b border-line py-3 text-base last:border-b-0">
+      <dt className="flex-none text-muted">{label}</dt>
+      <dd className="m-0 min-w-0 text-end font-semibold [overflow-wrap:anywhere]">{empty ? <span className="font-normal text-muted">—</span> : children}{after ? <span className="block text-sm font-normal text-muted">{after}</span> : null}</dd>
     </div>
   );
 }
 
-// قسم بعنوان: كل أقسام صفحات التفاصيل والنماذج. ميداني 2.0: عنوان عريض فوق بطاقة مقطوعة الزوايا دون إطار،
-// لا عنوان داخل صندوق بخط فاصل. strong: عنوان بارز لخطوات النموذج. innerRef لمن يحتاج التمرير إليه
-export function Block({ title, children, className, id, innerRef, strong }: { title: React.ReactNode; children: React.ReactNode; className?: string; id?: string; innerRef?: React.Ref<HTMLElement>; strong?: boolean }) {
+// قسم بعنوان: كل أقسام صفحات التفاصيل والنماذج، على الصفحة نفسها دون بطاقة. innerRef لمن يحتاج التمرير إليه
+export function Block({ title, children, className, id, innerRef }: { title: React.ReactNode; children: React.ReactNode; className?: string; id?: string; innerRef?: React.Ref<HTMLElement> }) {
   return (
     <section id={id} ref={innerRef} className={'scroll-mt-16 ' + (className || '')}>
-      <h2 className={cn('mb-2 mt-0 flex items-center gap-2', strong ? 'text-lg font-bold' : 'text-base font-bold')}>{title}</h2>
-      <div className="cut-sm bg-surface px-4 py-2">{children}</div>
+      <h2 className="m-0 mb-1 text-xl font-bold">{title}</h2>
+      {children}
     </section>
   );
 }

@@ -1,12 +1,14 @@
 // قائمة الصندوق الواحدة (28/12/2026، بقرار ZEKRI): حركات زوهو، وعمليات التطبيق مطابقةً بها برقم الحركة.
 // كل سطر يُلمس: عملية التطبيق تفتح بطاقتها (الصورة والحذف)، وحركة زوهو تفتح تفاصيلها للقراءة.
 import { useState } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, Clock } from 'lucide-react';
 import { Amount, Num } from '@/components/ltr';
+import { ASK_BOX, Money, PLAIN_LI, PLAIN_ROW } from '@/components/plain';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { fmtAmount, fmtDate, fmtDateTime } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { KV } from '@/features/cheques/pickers';
 import { ExpenseCard, type Expense } from './expense';
 import { HandoverCard, type Handover } from './handover';
@@ -93,10 +95,10 @@ const askTitle = (h: Handover, admin: boolean) => (h.dir === 'in' && !admin ? `$
 export function Asking({ e, onPick }: { e: Entry; onPick: (e: Entry, refuse?: boolean) => void }) {
   const expense = e.op?.kind === 'expense';
   return (
-    <li data-ask={e.key} className="border-s-4 border-warning bg-surface px-4 py-3">
+    <li data-ask={e.key} className={ASK_BOX}>
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0 text-base font-semibold leading-snug [overflow-wrap:anywhere]"><bdi>{e.title}</bdi></span>
-        <Amount value={e.amount} className="whitespace-nowrap font-display text-base font-semibold" />
+        <Money value={e.amount} className="text-base" />
       </div>
       {e.sub ? <p className="m-0 mt-1 text-sm text-muted [overflow-wrap:anywhere]"><bdi>{e.sub}</bdi></p> : null}
       <div className="mt-3 grid grid-cols-2 gap-2">
@@ -113,19 +115,21 @@ export function Asking({ e, onPick }: { e: Entry; onPick: (e: Entry, refuse?: bo
 
 // دون onPick: سطر للقراءة لا يُلمس (شاشة العدّ)
 export function EntryRow({ e, onPick }: { e: Entry; onPick?: (e: Entry) => void }) {
+  // دخل أو خرج، أو تسليم لزميل، أو لم يغيّر الرصيد بعد
+  const Icon = e.in === null ? Clock : e.op?.kind === 'handover' || /^تحويل/.test(e.move?.type || '') ? ArrowRightLeft : e.in ? ArrowDownToLine : ArrowUpFromLine;
   const inner = (
     <>
+        <span className="grid size-11 flex-none place-items-center bg-tile"><Icon aria-hidden className="size-5" strokeWidth={1.8} /></span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
           <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{e.title}</bdi></span>
           {e.time || e.sub ? <span className="flex min-w-0 items-baseline gap-2 text-sm text-muted">{e.time ? <Num>{e.time}</Num> : null}{e.sub ? <bdi className="min-w-0 truncate">{e.sub}</bdi> : null}</span> : null}
           {e.badge ? <span><Badge tone={e.warn ? 'warn' : undefined}>{e.badge}</Badge></span> : null}
         </span>
         <bdi dir="ltr" className={`ltr num whitespace-nowrap font-display text-base font-semibold ${e.in ? 'text-success' : e.in === null ? 'text-muted' : ''}`}>{(e.in === null ? '' : e.in ? '+ ' : '− ') + fmtAmount(e.amount).replace(/ DA$/, '')}</bdi>
-        {onPick ? <ChevronLeft aria-hidden className="size-5 flex-none text-soft" /> : null}
     </>
   );
-  const row = 'flex min-h-[60px] w-full items-center gap-3 bg-surface px-4 py-2 text-start text-foreground';
-  return <li>{onPick ? <button type="button" data-entry={e.op?.kind || 'zoho'} onClick={() => onPick(e)} className={row + ' active:bg-surface-alt'}>{inner}</button> : <div className={row}>{inner}</div>}</li>;
+  const row = PLAIN_ROW + ' w-full text-start';
+  return <li className={cn(PLAIN_LI, !onPick && 'active:bg-transparent')}>{onPick ? <button type="button" data-entry={e.op?.kind || 'zoho'} onClick={() => onPick(e)} className={row}>{inner}</button> : <div className={row}>{inner}</div>}</li>;
 }
 
 // حركة دخلت في مطابقة زوهو: لا تُحذف قبل التراجع عنها

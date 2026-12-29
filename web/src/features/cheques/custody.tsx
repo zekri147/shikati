@@ -4,9 +4,10 @@
 // الشيك المسلَّم لا يُودَع ولا يُظهَّر حتى يؤكد المستلم أو يُلغى التسليم (الفحص في الخادم).
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { CLOSE_MS, Modal, ModalActions, Sheet, SheetOption } from '@/components/ui/dialog';
+import { CLOSE_MS, Modal, ModalActions, SheetOption } from '@/components/ui/dialog';
 import { Amount, Num } from '@/components/ltr';
 import { FormError, Note } from '@/components/shell';
+import { ASK_BOX, Money } from '@/components/plain';
 import { toast } from '@/components/toast';
 import { api, errText } from '@/lib/api';
 import { chequeWord, sum } from '@/lib/format';
@@ -14,7 +15,6 @@ import { haptic } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { ChequeImage } from './media';
 import { Block } from './pickers';
-import { SectionHead } from './ui';
 import type { Cheque, Custody } from './types';
 
 // ما يلزم لعرض الشيك في بطاقة التسليم ولوح الاستلام
@@ -77,13 +77,13 @@ export function CustodyBlock({ id, k, cheque, onChanged }: { id: string; k: Cust
   const has = (a: CustodyDetail['actions'][number]) => k.actions.includes(a);
   const who = k.mine ? 'في عهدتك' : k.holder ? 'في عهدة ' + k.holder : 'العهدة غير محددة';
   return (
-    <Block title="العهدة: من يحمل الشيك">
-      <p className="m-0 py-1 text-base font-semibold">{who}</p>
+    <Block title="من يحمله الآن">
+      <p className="m-0 py-2 text-base">{who}</p>
       {!k.holder && !k.to ? <p className="m-0 text-sm text-muted">سُجّل قبل العهدة أو من خارج التطبيق. إن كان الشيك معك، اضغط «هو في عهدتي».</p> : null}
       {k.incoming ? <Note tone="warn" className="mt-1">سلّمه إليك {k.from || 'زميل'}. أكّد استلامه إن كان في يدك، أو اضغط «ليس معي». لا يُودَع قبل تأكيدك.</Note>
         : k.to ? <Note tone="warn" className="mt-1">سلّمه {k.outgoing ? 'أنت' : k.from || '—'} إلى {k.to}، وينتظر تأكيد الاستلام. لا يُودَع ولا يُظهَّر قبل ذلك.</Note> : null}
       {k.actions.length ? (
-        <div className="mt-2 flex flex-wrap gap-2 pb-2 [&>button]:flex-1">
+        <div className="mt-2 flex flex-wrap gap-2 [&>button]:flex-1">
           {has('accept') ? <Button variant="primary" className="py-2" disabled={busy} onClick={() => act('accept')}>{busy ? 'جارٍ الحفظ…' : 'استلمته، هو في يدي'}</Button> : null}
           {has('refuse') ? <Button className="py-2" disabled={busy} onClick={() => act('refuse')}>ليس معي</Button> : null}
           {has('give') && people && !people.length ? <Button className="py-2" disabled={busy} onClick={() => setGiving(true)}>سلّمته إلى زميل…</Button> : null}
@@ -93,19 +93,19 @@ export function CustodyBlock({ id, k, cheque, onChanged }: { id: string; k: Cust
       ) : null}
       {/* ميداني 2.0: الزملاء مربعات بحروفهم الأولى، واللمس يفتح بطاقة التأكيد والزميل مختار فيها */}
       {canGive && people?.length ? (
-        <div className="border-t border-line pb-2 pt-3">
-          <h3 className="m-0 text-base font-bold">لن تمرّ على البنك؟ سلّمه لزميل</h3>
+        <div className="mt-2 border-t border-line pt-4">
+          <h3 className="m-0 text-base font-semibold">لن تمرّ على البنك؟ سلّمه لزميل</h3>
           <div className="mt-3 grid grid-cols-4 gap-2">
-            {people.slice(0, people.length > 4 ? 3 : 4).map((p, i) => (
+            {people.slice(0, people.length > 4 ? 3 : 4).map((p) => (
               <button key={p.id} type="button" disabled={busy} onClick={() => setGiving(p.id)}
-                className="flex min-w-0 flex-col items-center gap-1 text-sm text-foreground active:opacity-80">
-                <span aria-hidden className={cn('cut-xs grid size-12 place-items-center text-lg font-bold', i === 0 ? 'bg-foreground text-background' : 'bg-chip-off text-foreground')}>{p.display_name.trim().charAt(0)}</span>
+                className="group flex min-w-0 flex-col items-center gap-2 text-sm font-semibold text-foreground">
+                <span aria-hidden className="grid size-13 place-items-center bg-tile text-lg font-semibold group-active:bg-chip-off">{p.display_name.trim().charAt(0)}</span>
                 <span className="w-full truncate text-center">{p.display_name}</span>
               </button>
             ))}
             {people.length > 4 ? (
-              <button type="button" disabled={busy} onClick={() => setGiving(true)} className="flex flex-col items-center gap-1 text-sm text-foreground active:opacity-80">
-                <span aria-hidden className="cut-xs grid size-12 place-items-center bg-chip-off text-lg font-bold">…</span>
+              <button type="button" disabled={busy} onClick={() => setGiving(true)} className="group flex flex-col items-center gap-2 text-sm font-semibold text-foreground">
+                <span aria-hidden className="grid size-13 place-items-center bg-tile text-lg font-semibold group-active:bg-chip-off">…</span>
                 <span>غيرهم</span>
               </button>
             ) : null}
@@ -260,10 +260,10 @@ function FromOne({ from, items, onChanged }: { from: string; items: HandCheque[]
 
   const no = (c: HandCheque, className?: string) => <Button className={className} disabled={!!busy} onClick={() => refuse(c)}>{busy === c.id ? 'جارٍ الحفظ…' : 'لم أستلم'}</Button>;
   return (
-    <div className="border-s-4 border-warning bg-surface px-4 py-3">
+    <div className={ASK_BOX}>
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0 text-base font-semibold leading-snug [overflow-wrap:anywhere]"><bdi>{from}</bdi> سلّمك {n === 1 ? 'شيكاً' : chequeWord(n, true)}</span>
-        {n > 1 ? <Amount value={sum(items)} className="whitespace-nowrap font-display text-base font-semibold" /> : null}
+        {n > 1 ? <Money value={sum(items)} className="text-base" /> : null}
       </div>
       <ul className="m-0 mt-3 flex list-none flex-col gap-3 p-0">
         {items.map((c) => (
@@ -273,7 +273,7 @@ function FromOne({ from, items, onChanged }: { from: string; items: HandCheque[]
               <a href={'#cheques/c/' + c.id} className="font-semibold leading-snug text-foreground no-underline">{c.customer}</a>
               <span className="text-sm text-muted">{c.cheque_number ? <>شيك <Num>{c.cheque_number}</Num></> : 'رقم غير مسجّل'}</span>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Amount value={c.amount} className="whitespace-nowrap font-display text-base font-semibold" />
+                <Money value={c.amount} className="text-base" />
                 {n > 1 ? no(c, 'px-4') : null}
               </div>
             </div>

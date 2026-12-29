@@ -4,7 +4,7 @@ import { Footer, PageTop, type MenuLink } from '@/components/shell';
 import { api, type Me } from '@/lib/api';
 import { mountPage } from '@/lib/page';
 
-// صفحة المساعدة: النص ثابت في الصفحة، والعنوان على اللوح الأسود (ميداني 2.0) مع مربع القائمة. تُفتح قبل الدخول أيضاً،
+// صفحة المساعدة: النص ثابت في الصفحة، والشعار والعنوان والقائمة فوقه. تُفتح قبل الدخول أيضاً،
 // فيختفي الاسم والخروج إن لم يكن هناك دخول.
 function HelpBar() {
   const [me, setMe] = useState<Me | null>(null);

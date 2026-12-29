@@ -61,11 +61,11 @@ export function HandoverForm({ me }: { me: Me }) {
   const mine = data?.from;
   return (
     <RegisterShell title={isAdmin ? 'تسليم نقد' : 'سلّمت نقداً'} onClose={() => goTo(placeHash('box'))}
-      top={<div className="mb-0 mt-4 text-base text-on-dark-muted">
+      top={<div className="mb-0 mt-4 text-base text-muted">
         {isAdmin ? <p className="m-0">من خزنة أو إليها. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
           <>
             <p className="m-0">يبقى المبلغ في صندوقك حتى يؤكد المستلم أنه وصله.</p>
-            {mine ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={mine.available} className="font-semibold text-white" />{mine.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={mine.held} /></span> : null}</p> : null}
+            {mine ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={mine.available} className="font-semibold text-foreground" />{mine.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={mine.held} /></span> : null}</p> : null}
           </>
         )}
       </div>}>

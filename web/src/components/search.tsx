@@ -46,7 +46,7 @@ export function ListTools({ children, placeholder, onSearch, className }: {
       <div className="flex gap-2">
         {children}
         <Button aria-label={open ? 'إغلاق البحث' : 'بحث'} aria-expanded={open}
-          className={cn('search-btn cut-sm w-11 flex-none border-0 bg-chip px-0', open && 'bg-selected text-selected-ink hover:bg-selected')}
+          className={cn('search-btn cut-none min-h-13 w-13 flex-none border-0 bg-chip px-0', open && 'bg-selected text-selected-ink hover:bg-selected')}
           onClick={() => { if (open) onSearch(''); setOpen(!open); }}>
           {open ? <X aria-hidden className="size-5" /> : <Search aria-hidden className="size-5" />}
         </Button>
@@ -62,7 +62,7 @@ export function FilterButton({ label, value, active, onClick, className }: {
 }) {
   return (
     <Button aria-haspopup="dialog" aria-label={label} onClick={onClick}
-      className={cn('cut-sm min-w-0 flex-1 justify-between gap-1 border-0 bg-chip pe-2 ps-3 text-muted', active && 'bg-selected text-selected-ink hover:bg-selected', className)}>
+      className={cn('cut-none min-h-13 min-w-0 flex-1 justify-between gap-1 border-0 bg-chip pe-2 ps-3 text-muted', active && 'bg-selected text-selected-ink hover:bg-selected', className)}>
       <span className="truncate">{value}</span><ChevronDown aria-hidden className="size-4.5 flex-none" />
     </Button>
   );

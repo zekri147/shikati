@@ -85,7 +85,7 @@ const SCREENS = [
   { name: 'admin-reconcile', path: '/#admin/reconcile' },
   { name: 'admin-notify', path: '/#admin/notify' },
   { name: 'admin-audit', path: '/#admin/audit' },
-  { name: 'help', path: '/help' },
+  { name: 'box', path: '/#box' }, { name: 'box-in', path: '/#box/in' }, { name: 'admin-day', path: '/#admin/day' }, { name: 'help', path: '/help' },
 ];
 
 // لمس اسم العميل في البطاقة رقم i في شاشة الإيداع

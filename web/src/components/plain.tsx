@@ -1,11 +1,8 @@
 // الشكل الجديد (29/12/2026، بموافقة ZEKRI على النموذج): صفحة بيضاء أو سوداء بلا لوح ولا بطاقات، رقم كبير، ومربعات للعمليات،
-// وأسطر تفصلها خطوط رفيعة. مطبّق على الرئيسية و«من الزبائن»، ثم بقية الأقسام قسماً قسماً.
+// وأسطر تفصلها خطوط رفيعة. مطبّق على كل صفحات التطبيق.
 import type { LucideIcon } from 'lucide-react';
 import { fmtAmount } from '@/lib/format';
 import { cn } from '@/lib/utils';
-
-// غلاف الشاشة: يغيّر ألوان الصفحة ما دام ظاهراً (index.css، ‎.plain)
-export const Plain = ({ children }: { children: React.ReactNode }) => <div className="plain">{children}</div>;
 
 // المبلغ: الكسور والوحدة أصغر وأهدأ، فتُقرأ الآلاف أولاً
 export function Money({ value, className, big }: { value: number; className?: string; big?: boolean }) {
@@ -18,14 +15,14 @@ export function Money({ value, className, big }: { value: number; className?: st
   );
 }
 
-// رأس القسم: الرجوع يميناً، والاسم في الوسط، وأداة يساراً
-export function PlainTop({ title, onBack, end }: { title: string; onBack: () => void; end?: React.ReactNode }) {
+// رأس الشاشة: الرجوع يميناً، والاسم في الوسط، وأداة أو أداتان يساراً. الاسم الطويل يُقصّ
+export function PlainTop({ title, onBack, backLabel = 'رجوع', end }: { title: React.ReactNode; onBack: () => void; backLabel?: string; end?: React.ReactNode }) {
   return (
-    <div className="-mx-2 grid min-h-11 grid-cols-[1fr_auto_1fr] items-center gap-2">
-      <button type="button" onClick={onBack} aria-label="رجوع" className="flex size-11 items-center justify-center text-foreground active:bg-surface-alt">
+    <div className="-mx-2 grid min-h-11 grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center gap-2">
+      <button type="button" onClick={onBack} aria-label={backLabel} className="flex size-11 items-center justify-center text-foreground active:bg-surface-alt">
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m9 5 7 7-7 7" /></svg>
       </button>
-      <h1 className="m-0 text-lg font-semibold">{title}</h1>
+      <h1 className="m-0 truncate text-lg font-semibold">{title}</h1>
       <span className="flex justify-end">{end}</span>
     </div>
   );
@@ -35,7 +32,7 @@ export type IconAct = { id: string; href: string; label: string; Icon: LucideIco
 // العمليات: مربع لكل عملية واسمها تحته. الأولى هي الأكثر استعمالاً، فهي الحمراء
 export function IconActs({ items }: { items: IconAct[] }) {
   return (
-    <nav aria-label="سجّل عملية" className="mt-6 grid grid-cols-4 gap-2">
+    <nav aria-label="سجّل عملية" className={cn('mt-6 grid gap-2', items.length === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
       {items.map((a, i) => (
         <a key={a.id} href={a.href} data-op={a.id} className="group flex flex-col items-center gap-2 text-center text-sm font-semibold leading-snug text-foreground no-underline">
           <span className={cn('grid size-15 place-items-center', i ? 'bg-tile group-active:bg-chip-off' : 'cut-sm bg-brand text-white group-active:bg-brand-pressed')}>
@@ -48,6 +45,19 @@ export function IconActs({ items }: { items: IconAct[] }) {
   );
 }
 
+// أداة في رأس الشاشة: رمز وحده، 44 بكسل
+export const TOP_TOOL = 'flex size-11 flex-none items-center justify-center text-foreground active:bg-surface-alt';
+
+// عنوان قسم في الشاشة، ومعه عدده ومجموعه يساراً
+export function PlainHead({ title, children }: { title: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="mb-1 flex items-baseline justify-between gap-3">
+      <h2 className="m-0 min-w-0 text-xl font-bold [overflow-wrap:anywhere]">{title}</h2>
+      {children ? <span className="flex flex-none flex-wrap items-baseline justify-end gap-x-2 text-sm text-muted">{children}</span> : null}
+    </div>
+  );
+}
+
 // مربع أول السطر: حروف الاسم أو رمز
 export const Tile = ({ children }: { children: React.ReactNode }) => <span aria-hidden className="num grid size-11 flex-none place-items-center bg-tile text-base font-semibold">{children}</span>;
 
@@ -57,3 +67,7 @@ export const PlainList = ({ children }: { children: React.ReactNode }) => (
 );
 export const PLAIN_ROW = 'row-in flex min-h-17 items-center gap-3 py-3 text-foreground no-underline';
 export const PLAIN_LI = '-mx-4 px-4 transition-colors duration-150 active:bg-surface-alt';
+// قائمة أسطرها ليست روابط، أو لها حشوتها: الخط بين السطر والسطر
+export const LINES = 'm-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-line';
+// ما ينتظر جواباً أو قراراً: الكتلة الرمادية الوحيدة في الشاشة
+export const ASK_BOX = 'bg-tile px-4 py-4';

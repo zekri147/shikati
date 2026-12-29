@@ -5,15 +5,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Empty, ErrorBox, HomeButton, Note, SkeletonList, Slab, SlabBack } from '@/components/shell';
-import { Amount, BigAmount, Num } from '@/components/ltr';
+import { Empty, ErrorBox, Note, ScreenHead, SkeletonList } from '@/components/shell';
+import { Amount, Num } from '@/components/ltr';
+import { LINES, Money, PlainHead } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
-import { LIST_BOX } from '@/features/cheques/ui';
 import { api, errText } from '@/lib/api';
 import { actionText } from '@/lib/actions';
 import { countNoun, fmtAmount, fmtDateTime, isoAddDays, longDate, round2, todayIso } from '@/lib/format';
-import { goTo } from '@/lib/hash';
-import { placeHash } from '@/lib/places';
 import { cn } from '@/lib/utils';
 
 type Flow = 'in' | 'bank' | 'out' | 'move';
@@ -76,24 +74,20 @@ export function DayTab() {
   const total = (f: Flow, kind = '') => round2((ops || []).filter((o) => o.flow === f && (!kind || o.kind === kind) && o.state === 'done').reduce((t, o) => t + (o.amount || 0), 0));
   const max = Math.max(1, ...(data?.week || []).map((w) => w.total));
   const groups = [...(ops || []).reduce((m, o) => m.set(o.who, [...(m.get(o.who) || []), o]), new Map<string, DayOp[]>())].sort((a, b) => b[1].length - a[1].length);
-  const step = 'flex size-11 flex-none items-center justify-center bg-hero-raised text-white active:bg-press-on-dark disabled:opacity-40';
+  const step = 'flex size-11 flex-none items-center justify-center bg-tile text-foreground active:bg-chip-off disabled:opacity-40';
 
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(date)} />
-      <Slab>
-        <div className="flex min-h-11 items-center gap-3">
-          <SlabBack onClick={() => goTo(placeHash('admin'))} />
-          <h1 className="m-0 min-w-0 flex-1 text-2xl font-bold leading-tight">نشاط اليوم</h1>
-          <HomeButton onDark />
-        </div>
+      <ScreenHead title="نشاط اليوم" up="admin" />
+      <div>
         <div className="mt-4 flex items-center justify-between gap-2">
           <button type="button" className={step} aria-label="اليوم السابق" onClick={() => pick(isoAddDays(date, -1))}><ChevronRight aria-hidden className="size-5" /></button>
           <span className="day-title text-center text-base font-semibold" aria-live="polite">{date === today ? `اليوم، ${longDate(date)}` : date === isoAddDays(today, -1) ? `أمس، ${longDate(date)}` : longDate(date)}</span>
           <button type="button" className={step} aria-label="اليوم التالي" disabled={date >= today} onClick={() => pick(isoAddDays(date, 1))}><ChevronLeft aria-hidden className="size-5" /></button>
         </div>
-        <div className="mt-4 text-base text-on-dark-muted">وصل من الزبائن</div>
-        <BigAmount value={total('in')} className={cn('whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl', !ops && 'opacity-40')} />
+        <div className="mt-6 text-base text-muted">وصل من الزبائن</div>
+        <Money big value={total('in')} className={cn(!ops && 'opacity-40')} />
         {/* أعمدة الأسبوع من السبت إلى الجمعة: ارتفاع العمود ما وصل في يومه */}
         <ul aria-label="ما وصل في أيام الأسبوع" className="m-0 mt-4 grid list-none grid-cols-7 gap-1 p-0">
           {(data?.week || LETTERS.map(() => ({ date: '', total: 0 }))).map((w, i) => {
@@ -103,23 +97,23 @@ export function DayTab() {
                 <button type="button" disabled={!w.date || w.date > today} aria-pressed={on} aria-label={w.date ? `${longDate(w.date)}، ${fmtAmount(w.total)}` : undefined} onClick={() => pick(w.date)}
                   className="week-bar flex w-full flex-col items-stretch gap-1 disabled:opacity-40">
                   <span className="flex h-16 items-end">
-                    <span className={cn('block w-full', w.total ? 'cut-xs' : '', on ? 'bg-brand' : 'bg-line-on-dark')} style={{ height: w.total ? `${Math.max(10, Math.round((w.total / max) * 100))}%` : '2px' }} />
+                    <span className={cn('block w-full', w.total ? 'cut-xs' : '', on ? 'bg-brand' : 'bg-line-strong')} style={{ height: w.total ? `${Math.max(10, Math.round((w.total / max) * 100))}%` : '2px' }} />
                   </span>
-                  <span className={cn('truncate text-center text-sm', on ? 'font-semibold text-white' : 'text-on-dark-muted')}>{LETTERS[i]}</span>
+                  <span className={cn('truncate text-center text-sm', on ? 'font-semibold text-foreground' : 'text-muted')}>{LETTERS[i]}</span>
                 </button>
               </li>
             );
           })}
         </ul>
-      </Slab>
+      </div>
 
       {error ? <ErrorBox>{error}</ErrorBox> : !ops ? <SkeletonList rows={5} /> : (
         <>
-          <dl className="m-0 mt-4 grid grid-cols-2 gap-2">
+          <dl className="m-0 mt-6 grid grid-cols-2 gap-3 border-t border-line pt-4">
             {([['bank', 'أُودع في البنك', 'deposit'], ['out', 'دُفع', '']] as [Flow, string, string][]).map(([f, t, k]) => (
-              <div key={f} className="cut-sm bg-surface px-4 py-3">
+              <div key={f}>
                 <dt className="text-sm text-muted">{t}</dt>
-                <dd className="m-0"><Amount value={total(f, k)} className="whitespace-nowrap font-display text-lg font-semibold" /></dd>
+                <dd className="m-0"><Money value={total(f, k)} className="text-lg max-[360px]:text-base" /></dd>
               </div>
             ))}
           </dl>
@@ -128,14 +122,11 @@ export function DayTab() {
             const all = open.has(who);
             const got = round2(list.filter((o) => o.flow === 'in' && o.state === 'done').reduce((t, o) => t + (o.amount || 0), 0));
             return (
-              <section key={who} data-who={who} className="mt-6">
-                <div className="mb-2 flex items-baseline justify-between gap-3">
-                  <h2 className="m-0 min-w-0 text-lg font-bold [overflow-wrap:anywhere]"><bdi>{who}</bdi></h2>
-                  <span className="flex-none text-sm text-muted">{opsWord(list.length)}{got ? <>، وصله <Amount value={got} className="whitespace-nowrap font-semibold text-foreground" /></> : null}</span>
-                </div>
-                <ul className={cn(LIST_BOX, 'gap-0.5')}>
+              <section key={who} data-who={who} className="mt-7">
+                <PlainHead title={<bdi>{who}</bdi>}><span>{opsWord(list.length)}{got ? <>، وصله <Amount value={got} className="whitespace-nowrap font-semibold text-foreground" /></> : null}</span></PlainHead>
+                <ul className={LINES}>
                   {(all ? list : list.slice(0, FIRST)).map((o, i) => (
-                    <li key={i} className="flex min-h-[60px] items-center gap-3 px-4 py-2">
+                    <li key={i} className="flex min-h-15 items-center gap-3 py-3">
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug">
                         <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{what(o)}</bdi></span>
                         <span className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted">
@@ -145,7 +136,7 @@ export function DayTab() {
                         </span>
                         {STATE[o.state] ? <span><Badge tone="warn">{STATE[o.state]}</Badge></span> : null}
                       </span>
-                      {o.amount === null ? null : <Amount value={o.amount} className={cn('flex-none whitespace-nowrap font-display text-base font-semibold', o.flow === 'in' && o.state === 'done' && 'text-success')} />}
+                      {o.amount === null ? null : <Money value={o.amount} className={cn('flex-none text-base', o.flow === 'in' && o.state === 'done' && 'text-success')} />}
                     </li>
                   ))}
                 </ul>
@@ -159,11 +150,11 @@ export function DayTab() {
           })}
 
           {data!.fixes.length ? (
-            <section className="mt-6">
-              <h2 className="m-0 mb-2 text-lg font-bold">تراجع وتعديل</h2>
-              <ul className={cn(LIST_BOX, 'gap-0.5')}>
+            <section className="mt-7">
+              <PlainHead title="تراجع وتعديل" />
+              <ul className={LINES}>
                 {data!.fixes.map((f, i) => (
-                  <li key={i} className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
+                  <li key={i} className="flex min-h-11 items-center justify-between gap-3 py-3">
                     <span className="min-w-0 text-base">{actionText(f.action)}<span className="block text-sm text-muted"><bdi>{f.who || '—'}</bdi></span></span>
                     <span className="flex-none text-sm text-muted"><Num>{timeOf(f.at)}</Num></span>
                   </li>

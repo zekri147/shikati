@@ -8,7 +8,7 @@ import { Fold } from '@/components/ui/collapsible';
 import { Note } from '@/components/shell';
 import { Amount, Num } from '@/components/ltr';
 import { toast } from '@/components/toast';
-import { LIST_BOX } from '@/features/cheques/ui';
+import { LINES } from '@/components/plain';
 import { api, errText } from '@/lib/api';
 import { fmtDate } from '@/lib/format';
 import type { BankData, BankRow } from '@/lib/bankneeds';
@@ -48,9 +48,9 @@ export function BankSection({ data, onChanged }: { data: BankData | null; onChan
         {data.month.count ? <span>حُصّل آلياً هذا الشهر <span className="font-semibold text-foreground"><Num>{String(data.month.count)}</Num></span> · <Amount value={data.month.total} /></span> : null}
       </div>
       {!data.open.length ? <p className="mb-0 text-muted">لا إشعار ينتظر المراجعة.</p> : (
-        <ul className={LIST_BOX}>
+        <ul className={LINES}>
           {data.open.map((r) => (
-            <li key={r.id} className="bg-surface px-3 py-3">
+            <li key={r.id} className="py-3">
               <span className="flex items-start justify-between gap-3">
                 <span className="min-w-0">
                   <span className="block font-semibold"><Title r={r} /></span>
@@ -75,9 +75,9 @@ export function BankSection({ data, onChanged }: { data: BankData | null; onChan
       )}
       {data.recent.length ? (
         <Fold className="mt-4" open={recentOpen} onOpenChange={setRecentOpen} head={<span className="font-semibold">آخر ما عولج ({data.recent.length})</span>}>
-          <ul className={LIST_BOX}>
+          <ul className={LINES}>
             {data.recent.map((r) => (
-              <li key={r.id} className="flex items-start justify-between gap-3 bg-surface px-3 py-2">
+              <li key={r.id} className="flex items-start justify-between gap-3 py-3">
                 <span className="min-w-0">
                   <span className="block"><Title r={r} /></span>
                   <span className="block text-sm text-muted">{DONE[r.state] || r.state} · في البنك <Num>{fmtDate(r.op_date)}</Num></span>

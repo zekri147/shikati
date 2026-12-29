@@ -19,27 +19,24 @@
   --black: #1a1a1a;
   --white: #ffffff;
 
-  --background: #f2f2f2;     /* خلفية الصفحة */
+  --background: #ffffff;     /* خلفية الصفحة: بيضاء منذ الشكل الجديد (29/12/2026) */
   --surface: #ffffff;        /* البطاقات والأشرطة */
   --surface-alt: #f2f2f2;    /* الحقول والأقسام المطوية */
   --raised: #fafafa;         /* بطاقة داخل قسم */
   --foreground: #1a1a1a;
   --ink-muted: #5c5c5c;
   --ink-soft: #6b6b6b;       /* وضوح 4.7 */
-  --line: #d9d9d9;
+  --line: #e6e6e6;
   --line-strong: #bdbdbd;
   --accent-text: #b52328;    /* نص أحمر صغير، والزر الخطير */
   --warning: #9a5b00;
   --warning-tint: rgba(154, 91, 0, .10);
   --success: #1f7a4d;
-  --chip: #ffffff;           /* الشارة المائلة غير المختارة: بيضاء على رمادي الصفحة */
+  --chip: #f2f2f2;           /* زر التصفية غير المختار */
   --selected: #1a1a1a;       /* المختار: أسود في الفاتح */
   --selected-ink: #ffffff;
-  --tile-dark: #1a1a1a;
   --bar: #1a1a1a;                        /* شريط الإيداع والرسائل القصيرة: أسود */
   --scrim: rgba(0, 0, 0, .65);           /* الخلفية خلف النوافذ */
-  --press-on-brand: rgba(0, 0, 0, .15);  /* ضغط زر شفاف على الأحمر */
-  --press-on-dark: rgba(255, 255, 255, .10);
   --line-on-dark: rgba(255, 255, 255, .35); /* إطار زر شفاف على الأسود */
   --ok-on-dark: #4cc38a;                 /* خط النجاح في الرسالة القصيرة على الأسود */
   /* ميداني 2.0 (3/12/2026): اللوح الأسود في أعلى الشاشات، والنص الرمادي عليه، والأسطح الشفافة فوقه */
@@ -71,20 +68,12 @@
   --chip: #242424;
   --selected: #ffffff;       /* المختار: أبيض في الداكن */
   --selected-ink: #1a1a1a;
-  --tile-dark: #242424;
   --bar: #000000;
   --hero: #000000;
   --hero-raised: #242424;
   --tile: #242424;
   --chip-off: #2e2e2e;
   color-scheme: dark;
-}
-
-/* الشكل الجديد في الفاتح: الصفحة نفسها بيضاء، فأزرار التصفية رمادية */
-html:not(.dark) body:has(.plain) {
-  --background: #ffffff;
-  --chip: #f2f2f2;
-  --line: #e6e6e6;
 }
 
 @theme inline {
@@ -110,8 +99,6 @@ html:not(.dark) body:has(.plain) {
   --color-tile: var(--tile);
   --color-bar: var(--bar);
   --color-scrim: var(--scrim);
-  --color-press-on-brand: var(--press-on-brand);
-  --color-press-on-dark: var(--press-on-dark);
   --color-line-on-dark: var(--line-on-dark);
   --color-ok-on-dark: var(--ok-on-dark);
   --color-ink-black: var(--black);
@@ -150,20 +137,12 @@ html:not(.dark) body:has(.plain) {
 @utility cut {
   clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
 }
-/* اللوح الأحمر الملاصق للشريط العلوي: تُقطع زاويته السفلية اليمنى وحدها (العلوية اليسرى ملتصقة بالشريط) */
-@utility cut-br {
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 28px), calc(100% - 28px) 100%, 0 100%);
-}
 /* قطع 4 بكسل للعلامات الصغيرة: علامة التبويب الحالي، ونقاط مسار الشيك */
 /* نسخة التجربة: مكان الشريط الثابت (components/trial.tsx) */
 html[data-trial] body { padding-top: calc(28px + env(safe-area-inset-top)); }
 
-/* لوح الرأس الأسود (ميداني 2.0): قطع أكبر للزاوية السفلية اليمنى */
-@utility cut-hero {
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 44px), calc(100% - 44px) 100%, 0 100%);
-}
 /* قطع 12 بكسل للأزرار الكبيرة والبطاقات في ميداني 2.0 */
-/* لوح البيانات في شاشة التسجيل: يمتد إلى أسفل الشاشة، فتُقطع زاويته العلوية اليسرى وحدها */
+/* النافذة واللوحة السفلية: ملتصقة بأسفل الشاشة، فتُقطع زاويتها العلوية اليسرى وحدها */
 @utility cut-tl {
   clip-path: polygon(28px 0, 100% 0, 100% 100%, 0 100%, 0 28px);
 }
@@ -178,6 +157,14 @@ html[data-trial] body { padding-top: calc(28px + env(safe-area-inset-top)); }
 }
 @utility cut-sm {
   clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+/* ورقة الشيك في صفحته: بيضاء في الوضعين، بخطوط مائلة خفيفة كورق الشيكات. الإطار من الغلاف، لأن القطع يخفيه */
+@utility paper {
+  background: #fff repeating-linear-gradient(135deg, transparent 0 7px, rgba(215, 50, 55, .07) 7px 8px);
+  color: var(--black);
+  --foreground: var(--black);
+  --ink-muted: #5c5c5c;
+  --accent-text: #b52328;
 }
 /* القيم اللاتينية داخل نص عربي: أرقام ومبالغ وأسماء */
 @utility ltr {
@@ -220,11 +207,12 @@ html[data-trial] body { padding-top: calc(28px + env(safe-area-inset-top)); }
   .help h2 { font-size: 18px; font-weight: 700; margin: 0 0 8px; padding: 12px 0 0; }
   .help h3 { font-size: 15px; font-weight: 600; margin: 14px 0 4px; }
   .help ol, .help ul { padding-inline-start: 22px; margin: 6px 0; }
+  .help ol { list-style: decimal; }
+  .help ul { list-style: square; }
   .help li { margin: 5px 0; }
   .help-muted { color: var(--ink-muted); }
-  /* ميداني 2.0: كل قسم بطاقة منفصلة دون إطار، و«باختصار» بزاوية مقطوعة وخط أحمر على البداية */
-  .help-block { background: var(--surface); padding: 4px 16px 16px; margin-top: 12px; }
-  .help-summary { border-inline-start: 4px solid var(--brand); clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); }
+  .help-block { padding: 12px 0 20px; border-top: 1px solid var(--line); }
+  .help-summary { border-top: 0; background: var(--tile); padding: 4px 16px 16px; margin: 8px 0 20px; clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); }
   .help-note { font-size: 13px; padding: 8px 12px; margin: 10px 0 0; color: var(--ink-muted); background: var(--surface-alt); border-inline-start: 3px solid var(--line-strong); }
   .help-table { overflow-x: auto; margin-inline: -16px; }
   .help-table table { border-collapse: collapse; width: 100%; font-size: 15px; }

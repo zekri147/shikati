@@ -3,7 +3,8 @@
 // العدّ المطابق يُطابَق بعده في زوهو وحده: بطاقة النتيجة (CloseStrip) تطلبه وتعرض تقدّمه، وما لم يكتمل تكمله المهمة المجدولة.
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, Check, ChevronLeft, Clock, RefreshCw, TriangleAlert } from 'lucide-react';
-import { Amount, BigAmount, Num } from '@/components/ltr';
+import { Amount, Num } from '@/components/ltr';
+import { ASK_BOX, Money, PLAIN_ROW, PlainList } from '@/components/plain';
 import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
@@ -12,6 +13,7 @@ import { api, errText, isRefused } from '@/lib/api';
 import { fmtDate, fmtDateTime, newRequestId, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
+import { cn } from '@/lib/utils';
 import { haptic } from '@/lib/motion';
 import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell } from '@/features/cheques/regkit';
@@ -63,7 +65,7 @@ export function CloseStrip({ c, today, plain, onSynced }: { c: Close; today: str
   if (mustClose(c)) {
     const again = c.state === 'changed' || c.state === 'recount';
     return (
-      <section className="mt-4" data-strip={c.state}>
+      <section className="mt-7" data-strip={c.state}>
         {c.state === 'recount' ? <Note tone="warn" className="mb-2 text-base">طلب منك المدير أن تعدّ النقد من جديد. آخر عدّ: {l!.diff ? <Gap diff={l!.diff} /> : 'مطابق'}.</Note>
           : c.state === 'changed' ? <Note tone="warn" className="mb-2 text-base">تغيّر صندوقك بعد إقفال {l!.day === today ? 'اليوم' : <Num>{fmtDate(l!.day)}</Num>}. عُدّ النقد من جديد.</Note>
             : c.state === 'open' && c.since < today ? <Note tone="warn" className="mb-2 text-base">لم تُقفل صندوقك منذ <Num>{fmtDate(c.since)}</Num>. يكفي عدّ واحد الآن.</Note> : null}
@@ -78,7 +80,7 @@ export function CloseStrip({ c, today, plain, onSynced }: { c: Close; today: str
   if (c.state === 'match') return <Matched key={l!.id} l={l!} z={c.zoho} isToday={isToday} onSynced={onSynced}>{recount}</Matched>;
   const day = isToday ? <>أُقفل اليوم، <Num>{clock(l!.at)}</Num></> : <>آخر إقفال: <Num>{fmtDate(l!.day)}</Num></>;
   return (
-    <section className="mt-4 bg-surface px-4 py-3" data-strip={c.state}>
+    <section className="mt-7 bg-tile px-4 py-4" data-strip={c.state}>
       <p className="m-0 flex items-center gap-2 text-base font-semibold">
         {c.state === 'diff' ? <TriangleAlert aria-hidden className="size-5 flex-none text-warning" /> : <Check aria-hidden className="size-5 flex-none" />}
         <span className="min-w-0"><Gap diff={l!.diff} /></span>
@@ -118,7 +120,7 @@ function Matched({ l, z, isToday, onSynced, children }: { l: Count; z?: Zoho; is
   const state = z?.state === 'todo' ? now || 'todo' : z?.state;
   const line = state ? ZOHO_LINE[state] : null;
   return (
-    <section className="cut mt-4 bg-surface px-4 py-4" data-strip="match" data-zoho={state || ''}>
+    <section className="cut mt-7 bg-tile px-4 py-4" data-strip="match" data-zoho={state || ''}>
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           <p className="m-0 text-sm text-muted">{isToday ? <>أُقفل اليوم، <Num>{clock(l.at)}</Num></> : <>آخر إقفال: <Num>{fmtDate(l.day)}</Num></>}</p>
@@ -127,7 +129,7 @@ function Matched({ l, z, isToday, onSynced, children }: { l: Count; z?: Zoho; is
         <span className={`flex flex-none -rotate-2 items-center gap-1 border-2 border-foreground px-3 text-xl font-bold !leading-[1.9] ${fresh ? 'animate-stamp' : ''}`}>مطابق</span>
       </div>
       {line ? (
-        <p role="status" className="mb-0 mt-3 flex items-start gap-2 border-t border-line pt-3 text-sm">
+        <p role="status" className="mb-0 mt-3 flex items-start gap-2 border-t border-line-strong pt-3 text-sm">
           <line.Icon aria-hidden className={`mt-0.5 size-5 flex-none ${line.spin ? 'animate-spin text-muted' : ''}`} /><span className="min-w-0">{line.text}</span>
         </p>
       ) : null}
@@ -141,17 +143,17 @@ export function CloseRow({ c, today, onPick }: { c: Close; today: string; onPick
   if (c.state === 'idle') return null;
   const inner = <span className="flex min-w-0 flex-1 flex-col leading-snug"><span className="text-base font-semibold">الإقفال</span><CloseLine c={{ ...c, zoho: undefined }} today={today} /></span>;
   return c.last ? (
-    <button type="button" data-closerow onClick={() => onPick(c.last!)} className="mt-4 flex min-h-[60px] w-full items-center gap-3 bg-surface px-4 py-2 text-start text-foreground active:bg-surface-alt">{inner}<ChevronLeft aria-hidden className="size-5 flex-none text-soft" /></button>
-  ) : <div className="mt-4 flex min-h-[60px] items-center bg-surface px-4 py-2">{inner}</div>;
+    <button type="button" data-closerow onClick={() => onPick(c.last!)} className={cn('mt-4 w-full border-t border-line text-start active:bg-surface-alt', PLAIN_ROW)}>{inner}<ChevronLeft aria-hidden className="size-5 flex-none text-soft" /></button>
+  ) : <div className={cn('mt-4 border-t border-line', PLAIN_ROW)}>{inner}</div>;
 }
 
 // فرق ينتظر قرار المدير، فوق الصناديق
 export function GapAsk({ g, onPick }: { g: Count; onPick: (g: Count) => void }) {
   return (
-    <li data-gap={g.id} className="border-s-4 border-warning bg-surface px-4 py-3">
+    <li data-gap={g.id} className={ASK_BOX}>
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0 text-base font-semibold leading-snug [overflow-wrap:anywhere]"><bdi>{g.title}: {gapWord(g.diff)}</bdi></span>
-        <Amount value={Math.abs(g.diff)} className="whitespace-nowrap font-display text-base font-semibold" />
+        <Money value={Math.abs(g.diff)} className="text-base" />
       </div>
       {g.reason ? <p className="m-0 mt-1 text-sm text-muted [overflow-wrap:anywhere]"><bdi>{g.reason}</bdi></p> : null}
       <Button variant="primary" className="mt-3 w-full" onClick={() => onPick(g)}>راجعه</Button>
@@ -165,7 +167,7 @@ export function ZohoRow({ c, today, onPick }: { c: Close; today: string; onPick:
   if (!z || !(z.live || z.state)) return null;
   const until = z.live?.end ? (z.live.end === today ? 'اليوم' : <Num>{fmtDate(z.live.end)}</Num>) : null;
   return (
-    <button type="button" data-zohorow={z.state || 'live'} onClick={onPick} className="mt-px flex min-h-[60px] w-full items-center gap-3 bg-surface px-4 py-2 text-start text-foreground active:bg-surface-alt">
+    <button type="button" data-zohorow={z.state || 'live'} onClick={onPick} className={cn('w-full border-y border-line text-start active:bg-surface-alt', PLAIN_ROW)}>
       <span className="flex min-w-0 flex-1 flex-col leading-snug">
         <span className="text-base font-semibold">المطابقة في زوهو</span>
         <span className="text-sm text-muted">
@@ -360,7 +362,7 @@ export function CloseForm() {
   if (!gap) {
     return (
       <RegisterShell title="أقفلت اليوم" onClose={() => goTo('#box')}
-        top={<p className="mb-0 mt-4 text-base text-on-dark-muted">عُدّ كل النقد الذي في يدك، ثم اكتب مجموعه. لا تعدّ ما سلّمته لغيرك، ولو لم يؤكده بعد.</p>}>
+        top={<p className="mb-0 mt-4 text-base text-muted">عُدّ كل النقد الذي في يدك، ثم اكتب مجموعه. لا تعدّ ما سلّمته لغيرك، ولو لم يؤكده بعد.</p>}>
         <BigInput ref={amountRef} label="كم معك في يدك الآن؟ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
         <p className="m-0 text-sm text-muted">إن لم يكن معك شيء فاكتب 0.</p>
         {error ? <FormError>{error}</FormError> : null}
@@ -373,11 +375,11 @@ export function CloseForm() {
   return (
     <RegisterShell title="أقفلت اليوم" onClose={() => goTo('#box')}
       top={<div className="mt-4" data-result={gap.diff}>
-        <p className="m-0 text-base text-on-dark-muted">{gap.diff < 0 ? 'ناقص عمّا يجب أن يكون معك' : 'زائد عمّا يجب أن يكون معك'}</p>
-        <BigAmount value={Math.abs(gap.diff)} className="whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl" />
+        <p className="m-0 text-base text-muted">{gap.diff < 0 ? 'ناقص عمّا يجب أن يكون معك' : 'زائد عمّا يجب أن يكون معك'}</p>
+        <Money big value={Math.abs(gap.diff)} />
         <dl className="m-0 mt-3 grid grid-cols-2 gap-3 text-sm">
-          <div><dt className="text-on-dark-muted">عددت</dt><dd className="m-0"><Amount value={gap.counted} className="text-base font-semibold" /></dd></div>
-          <div><dt className="text-on-dark-muted">يجب أن يكون معك</dt><dd className="m-0"><Amount value={gap.expected} className="text-base font-semibold" /></dd></div>
+          <div><dt className="text-muted">عددت</dt><dd className="m-0"><Amount value={gap.counted} className="text-base font-semibold" /></dd></div>
+          <div><dt className="text-muted">يجب أن يكون معك</dt><dd className="m-0"><Amount value={gap.expected} className="text-base font-semibold" /></dd></div>
         </dl>
       </div>}>
       {gap.changed ? <Note tone="warn" className="text-base">تغيّر صندوقك أثناء العدّ، فتغيّر الفرق. راجعه من جديد.</Note> : null}
@@ -400,7 +402,7 @@ export function CloseForm() {
       {error ? <FormError>{error}</FormError> : null}
       <section>
         <h2 className="m-0 mb-2 text-base font-bold">ما سُجّل في صندوقك</h2>
-        {rows.length ? <ul className="m-0 flex list-none flex-col gap-px bg-line p-0">{(all ? rows : rows.slice(0, SHOWN)).map((e) => <EntryRow key={e.key} e={e} />)}</ul> : <p className="m-0 text-base text-muted">لا حركات منذ آخر إقفال.</p>}
+        {rows.length ? <PlainList>{(all ? rows : rows.slice(0, SHOWN)).map((e) => <EntryRow key={e.key} e={e} />)}</PlainList> : <p className="m-0 text-base text-muted">لا حركات منذ آخر إقفال.</p>}
         {!all && rows.length > SHOWN ? <Button className="mt-2 w-full" onClick={() => setAll(true)}>عرض الباقي</Button> : null}
         {gap.more && (all || rows.length <= SHOWN) ? <p className="mb-0 mt-2 text-sm text-muted">هذه آخر الحركات. الأقدم في «الصندوق».</p> : null}
       </section>

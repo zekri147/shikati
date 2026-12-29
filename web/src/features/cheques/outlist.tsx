@@ -8,30 +8,29 @@ import { FilterButton, SearchLine } from '@/components/search';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
-import { Amount, BigAmount } from '@/components/ltr';
+import { Amount } from '@/components/ltr';
+import { IconActs, Money, PlainList, type IconAct } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
-import { Empty, ErrorBox, RefreshButton, SkeletonList, Slab, SlabBack } from '@/components/shell';
+import { Empty, ErrorBox, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
-import { goTo } from '@/lib/hash';
-import { can, HOME, placeTitle } from '@/lib/places';
+import { can, placeTitle } from '@/lib/places';
 import { norm, outWord, sum, todayIso } from '@/lib/format';
-import { Acts, type Act } from './acts';
 import { DutyCard } from './duty';
 import { UnsettledTransfers } from './transfer';
-import { CardList, ChequeCard, outHash, weekGroups } from './ui';
+import { ChequeRow, outHash, weekGroups } from './ui';
 import type { Cheque, OutCheque } from './types';
 
-const ACTS: Act[] = [
-  { id: 'cheque', href: '#cheques/out/new', label: 'دفعت بشيك', sub: 'لمورد', Icon: PenLine },
-  { id: 'transfer', href: '#cheques/out/transfer', label: 'دفعت بتحويل', sub: 'لمورد', Icon: ArrowLeftRight },
-  { id: 'duty', href: '#cheques/out/duty', label: 'ضرائب أو كناس', sub: 'بشيك', Icon: Landmark },
+const ACTS: IconAct[] = [
+  { id: 'cheque', href: '#cheques/out/new', label: 'دفعت بشيك', Icon: PenLine },
+  { id: 'transfer', href: '#cheques/out/transfer', label: 'دفعت بتحويل', Icon: ArrowLeftRight },
+  { id: 'duty', href: '#cheques/out/duty', label: 'ضرائب أو كناس', Icon: Landmark },
 ];
 const PAGE = 60;
 const KINDS: [string, string, string][] = [['', 'كل الصادرة', 'كل الأنواع'], ['company', 'شيكات الشركة', 'من الشركة'], ['endorsed', 'شيكات زبائن مظهّرة', 'مظهّرة'], ['transfer', 'تحويلات بنكية', 'تحويلات'], ['duty', 'شيكات ضرائب وكناس', 'ضرائب وكناس']];
 
-// الشيك الصادر في بطاقة الشيك نفسها: المورد مكان العميل، والبنك أو العميل صاحب الشيك في السطر الثاني
+// الشيك الصادر في سطر الشيك نفسه: المورد مكان العميل، والبنك أو العميل صاحب الشيك في السطر الثاني
 function asCard(o: OutCheque): Cheque {
   return {
     id: o.cheque_id || o.id, number: '', customer: o.vendor || 'مورد غير معروف', amount: o.amount, cheque_number: o.cheque_number,
@@ -88,19 +87,14 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      <Slab>
-        <div className="flex min-h-11 items-center gap-3">
-          <SlabBack onClick={() => goTo(HOME)} />
-          <h1 className="m-0 min-w-0 flex-1 text-2xl font-bold leading-tight">{placeTitle('vendors')}</h1>
-        </div>
-        <div className="mt-3 flex min-h-11 items-center justify-between gap-3">
-          <span className="text-base text-on-dark-muted">{!items ? '' : month.length ? `دُفع هذا الشهر: ${outWord(month)}` : 'لم يُدفع شيء هذا الشهر'}</span>
-          <RefreshButton onRed busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
-        </div>
-        {items ? <BigAmount value={sum(month)} className="whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl" /> : null}
-        <Acts items={ACTS} />
-      </Slab>
-      <SearchLine className="mt-4 border-line-strong" label="ابحث في كل ما دُفع" placeholder="ابحث باسم المورد أو الرقم" value={text}
+      <ScreenHead title={placeTitle('vendors')} up="home" />
+      <div className="mt-6 flex min-h-11 items-center justify-between gap-3">
+        <span className="text-base text-muted">{!items ? '' : month.length ? `دُفع هذا الشهر: ${outWord(month)}` : 'لم يُدفع شيء هذا الشهر'}</span>
+        <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
+      </div>
+      {items ? <Money big value={sum(month)} /> : null}
+      <IconActs items={ACTS} />
+      <SearchLine className="mt-6" label="ابحث في كل ما دُفع" placeholder="ابحث باسم المورد أو الرقم" value={text}
         onChange={(v) => { setText(v); setLimit(PAGE); }} onClose={text ? () => setText('') : undefined} />
       <div className="mt-3 flex gap-2">
         <Segmented label="الموقع" className="min-w-0 flex-[2]" value={loc} options={locOptions} onChange={(v) => { onLoc(v); setLimit(PAGE); }} />
@@ -115,16 +109,15 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
         <div aria-live="polite">
           {shown.length ? weekGroups(shown).map((g) => (
             <section key={g.title}>
-              <h2 className="mb-2 mt-4 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{outWord(g.items)}</span></h2>
-              <CardList>
+              <h2 className="mb-0 mt-5 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{outWord(g.items)}</span></h2>
+              <PlainList>
                 {g.items.map((o) => (
-                  <ChequeCard key={o.id} c={asCard(o)} o={{
-                    link: o.kind !== 'endorsed' || (!!o.cheque_id && can(me, 'cheques')), href: o.kind === 'endorsed' ? undefined : outHash(o.id), onOpen: o.duty ? () => setDuty(o) : undefined, showStatus: !kind || (!!o.duty && o.duty.state !== 'done'), noAge: true,
-                    what: o.kind === 'transfer' ? <>تحويل من {o.bank || 'البنك'}</> : undefined,
-                    meta: o.kind === 'endorsed' ? (o.customer ? 'من ' + o.customer : 'من زبون') : o.kind === 'company' ? o.bank || null : o.duty ? [o.bank, o.duty.note].filter(Boolean).join('، ') : null,
-                  }} />
+                  <ChequeRow key={o.id} c={asCard(o)} noAge status={!!o.duty && o.duty.state !== 'done'}
+                    still={o.kind === 'endorsed' && !(o.cheque_id && can(me, 'cheques'))} href={o.kind === 'endorsed' ? undefined : outHash(o.id)} onOpen={o.duty ? () => setDuty(o) : undefined}
+                    what={o.kind === 'transfer' ? `تحويل من ${o.bank || 'البنك'}` : undefined}
+                    meta={o.kind === 'endorsed' ? 'شيك الزبون ' + (o.customer || 'غير معروف') : o.kind === 'company' ? o.bank || null : o.duty ? [o.bank, o.duty.note].filter(Boolean).join('، ') : null} />
                 ))}
-              </CardList>
+              </PlainList>
             </section>
           )) : <div className="mt-3"><Empty>{items.length ? 'لا شيك ولا تحويل يطابق البحث أو التصفية.' : 'لا دفعات لموردين بعد. ما تسجّله في هذا القسم يظهر هنا.'}</Empty></div>}
           {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض المزيد ({more})</Button> : null}
