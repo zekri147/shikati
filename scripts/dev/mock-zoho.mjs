@@ -200,7 +200,7 @@ COLL.forEach(([name, owner, mobile, opening, invs], i) => {
 // عميل له شيكات ودين معاً (معرّف الشيك رقم 4، SARL BATIMETAL)، لقسم «شيكاته» في صفحة العميل وتصفية «عملائي»
 COLL_INVOICES.push({ invoice_id: '74184000001000041', invoice_number: 'BL-26/950', customer_id: '7418400000100004', customer_name: 'SARL BATIMETAL',
   date: day(-50), due_date: day(-20), balance: 260000, status: 'overdue', location_name: 'EL EULMA' });
-DEBTORS.push({ contact_id: '7418400000100004', contact_name: 'SARL BATIMETAL', contact_type: 'customer', outstanding_receivable_amount: 260000,
+DEBTORS.push({ contact_id: '7418400000100004', contact_name: 'SARL BATIMETAL', contact_type: 'customer', outstanding_receivable_amount: 260000, unused_credits_receivable_amount: 37000,
   mobile: '0550998877', phone: '', cf_owner: 'AMINE', custom_field_hash: { cf_owner: 'AMINE' } });
 DEBTORS.sort((a, b) => b.outstanding_receivable_amount - a.outstanding_receivable_amount);
 // عميل بلا رصيد في آخر القائمة، كما يعيده زوهو

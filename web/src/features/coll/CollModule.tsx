@@ -2,6 +2,7 @@
 // المندوب يرى عملاءه فقط، والمدير يختار المندوب.
 // قراءة فقط. إقرار الدين الذي كان هنا حُذف يوم 26/12/2026 بطلب ZEKRI.
 // العنوان بعد #: ‎#coll للقائمة، و‎#coll/c/<معرّف العميل> لبطاقة العميل.
+import { setLate } from '@/features/cheques/late';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -40,10 +41,12 @@ const CAT_NOTE: Record<string, string> = {
 };
 
 type Inv = { number: string; date: string; due: string; balance: number; late: number };
-type Cust = { id: string; name: string; balance: number; opening: number; late: number | null; owner: string; phone: string; invoices: Inv[] };
+type Cust = { id: string; name: string; balance: number; opening: number; credit?: number; late: number | null; owner: string; phone: string; invoices: Inv[] };
 type CollData = { at: number; is_admin: boolean; rep: string; own_rep: string; customers: Cust[]; reps?: { rep: string; count: number; total: number; old: number }[]; rep_names?: Record<string, string> };
 
 const catOf = (c: Cust) => (c.late === null ? 'open' : c.late > 90 ? 'old' : c.late > 30 ? 'd90' : c.late > 0 ? 'd30' : 'due');
+// ما للزبون في زوهو ولم يُربط بدينه (دفعة أو إشعار دائن). الكسور الصغيرة الباقية من التقريب لا تُعرض
+const creditOf = (c: Cust) => ((c.credit || 0) >= 100 ? c.credit! : 0);
 const isOld = (c: Cust) => c.late === null || c.late > 90;
 
 // الاسم الظاهر لرمز المندوب (من حسابه في التطبيق)، وإلا الرمز نفسه. يُحدَّث مع كل بيانات تصل للمدير
@@ -244,6 +247,7 @@ function CustomerItem({ c, d, rep }: { c: Cust; d: CollData; rep: string }) {
             {c.invoices.length > 1 ? <><Dot /><span>{invoicesWord(c.invoices.length)}</span></> : null}
             {d.is_admin && !rep ? <><Dot />{c.owner ? repText(c.owner) : <span>بلا مندوب</span>}</> : null}
           </div>
+          {creditOf(c) ? <span className="order-last basis-full text-sm font-semibold text-warning">له <Amount value={creditOf(c)} /> لم تُربط بدينه</span> : null}
           {isOld(c) ? <span className="ms-auto"><LateMark days={99} text={c.late === null ? 'افتتاحي' : <><Ltr>+90</Ltr> يوماً</>} /></span> : null}
         </div>
       </div>
@@ -260,7 +264,10 @@ function CustomerPage({ data, id, me, onBack }: { data: CollData | null; id: str
   if (!data) return <>{top}<SkeletonList rows={3} /></>;
   if (!c) return <>{top}<div className="mt-4"><Empty>لم يعد لهذا الزبون رصيد مفتوح، أو ليس من زبائنك.</Empty></div></>;
 
-  const msg = `السلام عليكم، معك ${me.user.display_name} من ELONAC. نتصل بخصوص رصيدك عندنا، ${fmtAmount(c.balance).replace(' DA', '')} دج. متى يناسبك أن نسوّيه؟`;
+  // الرسالة تطلب الباقي فعلاً: لا يُطالَب الزبون بما دفعه ولم يُربط في زوهو
+  const net = round2(c.balance - creditOf(c));
+  const msg = net < 1 ? `السلام عليكم، معك ${me.user.display_name} من ELONAC. نتصل بخصوص حسابك عندنا. متى يناسبك أن نراجعه معاً؟`
+    : `السلام عليكم، معك ${me.user.display_name} من ELONAC. نتصل بخصوص رصيدك عندنا، ${fmtAmount(net).replace(' DA', '')} دج. متى يناسبك أن نسوّيه؟`;
   return (
     <>
       <Slab>
@@ -279,6 +286,8 @@ function CustomerPage({ data, id, me, onBack }: { data: CollData | null; id: str
             <KV label="الرصيد في زوهو"><Amount value={c.balance} /></KV>
             {c.invoices.length ? <KV label="في الفواتير"><Amount value={round2(c.balance - c.opening)} /></KV> : null}
             {c.opening > 0 ? <KV label="رصيد افتتاحي"><Amount value={c.opening} /></KV> : null}
+            {creditOf(c) ? <KV label="له، لم يُربط بدينه"><Amount value={creditOf(c)} className="text-warning" /></KV> : null}
+            {creditOf(c) ? <KV label="الباقي عليه"><Amount value={Math.max(0, net)} /></KV> : null}
             {c.invoices.length ? <KV label="أقدم استحقاق" after={c.invoices[0].late ? `متأخرة ${daysWord(c.invoices[0].late)}` : undefined}><Num>{fmtDate(c.invoices[0].due)}</Num></KV> : null}
             <KV label="الهاتف">{c.phone ? <Num>{localPhone(c.phone)}</Num> : <span className="font-normal text-muted">لا رقم في زوهو</span>}</KV>
           </dl>
@@ -324,6 +333,7 @@ function CustomerCheques({ me, id }: { me: Me; id: string }) {
     api<ChequesData>('/api/m/cheques').then((d) => { setData(d); writeCache(key, d); }).catch(() => { /* تبقى آخر نسخة */ });
   }, []);
   if (!data) return null;
+  setLate(data);
   const mine = data.all.filter((x) => !x.transfer && x.customer_id === id).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   const inHand = mine.filter((x) => x.status === 'في الحوزة');
   const shown = all ? mine : mine.slice(0, CUST_CHEQUES);

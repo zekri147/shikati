@@ -6,12 +6,13 @@ import { readCache, writeCache } from './cache';
 import { can, opsOf, type CountKey, type Place } from './places';
 import { countNeeds } from '@/features/cheques/alerts';
 import { bankNeeds, type BankData } from '@/lib/bankneeds';
+import { setLate } from '@/features/cheques/late';
 import type { ChequesData } from '@/features/cheques/types';
 
 export type Counts = Record<CountKey, number>;
 const FRESH_MS = 20_000;
 
-export function useCounts(me: Me): Counts {
+export function useCounts(me: Me): { n: Counts; data: ChequesData | null } {
   const isAdmin = me.user.role === 'admin';
   const key = 'cheques:' + me.user.username;
   const vKey = 'verify:' + me.user.username;
@@ -46,13 +47,15 @@ export function useCounts(me: Me): Counts {
     window.addEventListener('mydani:push', onPush);
     return () => { off = true; document.removeEventListener('visibilitychange', onVis); window.removeEventListener('mydani:push', onPush); };
   }, [key, me.user.sections.join()]);
-  return useMemo(() => ({
+  setLate(data);
+  const n = useMemo(() => ({
     custody: data ? data.all.filter((c) => c.custody?.incoming).length : 0,
     alerts: data ? countNeeds(data, isAdmin) : 0,
     // التحويل ينتظر المدير وحده: هو من يحصّله
     transfers: data && isAdmin ? data.agb_pending_collection.items.filter((c) => c.transfer && !c.clock).length : 0,
     cash, expense, verify,
   }), [data, cash, expense, verify, me]);
+  return { n, data };
 }
 
 // مجموع القسم

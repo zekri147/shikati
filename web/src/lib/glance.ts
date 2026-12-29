@@ -1,0 +1,78 @@
+// سطر الحالة تحت كل قسم في الرئيسية (29/12/2026، بموافقة ZEKRI): أهم رقم فيه، ثم سبب العدد الأحمر.
+// الشيكات من البيانات التي قرأتها الأعداد (counts.ts)، والصندوق والديون بطلب صغير لكل منهما. آخر قيمة على الهاتف تُعرض فوراً.
+// قسم بلا رقم يفيد الموظف لا يُذكر هنا، فيبقى تحته وصفه.
+import { useEffect, useState } from 'react';
+import { api, type Me } from './api';
+import { readCache, writeCache } from './cache';
+import type { Counts } from './counts';
+import { chequeWord, countNoun, customersWord, transferWord } from './format';
+import { can, placesOf, type PlaceId } from './places';
+import { inHandOf, isLate, needsOf } from '@/features/cheques/alerts';
+import { heldByMe } from '@/features/cheques/custody';
+import type { ChequesData } from '@/features/cheques/types';
+
+export type Glance = { text: string; amount?: number; why: string[] };
+// أكثر من سببين يطيل البطاقة: الباقي في القسم نفسه
+const MAX_WHY = 2;
+const COLL_FRESH_MS = 10 * 60_000;
+type BoxStatus = { linked: boolean; balance?: number };
+type CollStatus = { count: number; total: number; old: number };
+
+const one = (n: number, a: string, b: string, c: string, many = c) => (n === 1 ? a : n === 2 ? b : n % 100 >= 3 && n % 100 <= 10 ? c : many);
+
+function chequesGlance(me: Me, n: Counts, d: ChequesData): Glance | undefined {
+  if (!can(me, 'cheques')) return undefined;
+  const admin = me.user.role === 'admin';
+  const inHand = inHandOf(d).filter((c) => c.lock !== 'done');
+  const mine = inHand.filter(heldByMe);
+  const needs = new Set(needsOf(d, admin).map((x) => x.c.id));
+  const late = mine.filter((c) => isLate(c) && !needs.has(c.id)).length;
+  const noDest = admin ? d.no_destination.items.length : 0;
+  const why = [
+    n.custody ? `${one(n.custody, 'شيك', 'شيكان', chequeWord(n.custody))} ${one(n.custody, 'ينتظر', 'ينتظران', 'تنتظر', 'ينتظر')} جوابك` : '',
+    needs.size ? `${needs.size === 1 ? 'شيك' : chequeWord(needs.size)} للمتابعة` : '',
+    late ? `${late === 1 ? 'شيك' : chequeWord(late)} ${one(late, 'متأخر', 'متأخران', 'متأخرة', 'متأخراً')}` : '',
+    noDest ? `${noDest === 1 ? 'شيك' : chequeWord(noDest)} دون وجهة` : '',
+    n.transfers ? `${n.transfers === 1 ? 'تحويل' : transferWord(n.transfers)} للتحصيل` : '',
+  ];
+  const head = admin ? inHand : mine;
+  return { text: admin ? (head.length ? `لم يُودَع: ${chequeWord(head.length)}` : 'كل الشيكات أُودعت') : head.length ? `معك ${chequeWord(head.length, true)}` : 'لا شيكات معك', why: why.filter(Boolean).slice(0, MAX_WHY) };
+}
+
+export function useGlance(me: Me, n: Counts, data: ChequesData | null): Partial<Record<PlaceId, Glance>> {
+  const bKey = 'boxline:' + me.user.username;
+  const cKey = 'collline:' + me.user.username;
+  const hasBox = can(me, 'box');
+  const hasColl = placesOf(me).some((p) => p.id === 'customers');
+  const [box, setBox] = useState(() => (hasBox ? readCache<BoxStatus>(bKey)?.data || null : null));
+  const [coll, setColl] = useState(() => (hasColl ? readCache<CollStatus>(cKey)?.data || null : null));
+  useEffect(() => {
+    let off = false;
+    const get = () => {
+      if (document.visibilityState !== 'visible') return;
+      // إن تعذّر الطلب تبقى آخر قيمة: الشاشة نفسها تعرض الخطأ حين تُفتح
+      if (hasBox) api<BoxStatus>('/api/m/box/status').then((r) => { writeCache(bKey, r); if (!off) setBox(r); }).catch(() => {});
+      const c = readCache<CollStatus>(cKey);
+      if (hasColl && !(c && Date.now() - c.at < COLL_FRESH_MS)) api<CollStatus>('/api/m/coll/status').then((r) => { writeCache(cKey, r); if (!off) setColl(r); }).catch(() => {});
+    };
+    get();
+    document.addEventListener('visibilitychange', get);
+    window.addEventListener('mydani:push', get);
+    return () => { off = true; document.removeEventListener('visibilitychange', get); window.removeEventListener('mydani:push', get); };
+  }, [bKey, cKey, hasBox, hasColl]);
+
+  const admin = me.user.role === 'admin';
+  const out: Partial<Record<PlaceId, Glance>> = {};
+  const ch = data ? chequesGlance(me, n, data) : undefined;
+  if (ch) out.cheques = ch;
+  if (hasBox && box) {
+    const why = [
+      n.cash ? (n.cash === 1 ? 'نقد ينتظر تأكيدك' : `${n.cash === 2 ? 'تسليمان' : countNoun(n.cash, 'تسليمات', 'تسليماً')} ${one(n.cash, '', 'ينتظران', 'تنتظر', 'ينتظر')} تأكيدك`) : '',
+      n.expense ? (n.expense === 1 ? 'مصروف ينتظر موافقتك' : `${n.expense === 2 ? 'مصروفان' : countNoun(n.expense, 'مصاريف', 'مصروفاً')} ${one(n.expense, '', 'ينتظران', 'تنتظر', 'ينتظر')} موافقتك`) : '',
+    ].filter(Boolean);
+    out.box = box.linked ? { text: admin ? 'في كل الصناديق' : 'في صندوقك', amount: box.balance || 0, why } : { text: 'لم يُربط صندوقك بعد', why };
+  }
+  if (hasColl && coll) out.customers = coll.count
+    ? { text: 'مجموعها', amount: coll.total, why: coll.old ? [`${customersWord(coll.old)} فوق 90 يوماً`] : [] } : { text: 'لا ديون مفتوحة', why: [] };
+  return out;
+}

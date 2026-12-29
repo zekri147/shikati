@@ -183,6 +183,13 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   });
 }
 
+// سطر الرئيسية: رصيد صندوق الموظف، وللمدير مجموع الخزائن والصناديق
+async function handleStatus(env: Env, user: User): Promise<Response> {
+  if (user.role === 'admin') return json({ linked: true, balance: Math.round((await listBoxes(env)).data.reduce((t, b) => t + b.balance, 0) * 100) / 100 });
+  if (!(await linkedBox(env, user))) return json({ linked: false });
+  return json({ linked: true, balance: (await boxOf(env, user)).balance });
+}
+
 export const boxModule: AppModule = {
   id: 'box',
   title: 'الصندوق',
@@ -190,6 +197,7 @@ export const boxModule: AppModule = {
   async handle(req, env, user, subpath) {
     requireSection(user, 'box');
     if (req.method === 'GET' && subpath === '/moves') return handleMoves(req, env, user);
+    if (req.method === 'GET' && subpath === '/status') return handleStatus(env, user);
     if (req.method === 'GET' && subpath === '/list') {
       if (user.role !== 'admin') throw new HttpError(403, 'كل الصناديق للمدير وحده.');
       return handleList(env, user, new URL(req.url).searchParams.get('refresh') === '1');

@@ -21,6 +21,8 @@ export type Section = { items: Cheque[]; count: number; total: number };
 export type AlertKind = 'rejected' | 'late' | 'collect_late' | 'endorse_incomplete' | 'wrong_account' | 'unknown_lock' | 'box' | 'fiscal' | 'handover';
 export type ChequesData = {
   generated_at: string; today: string; can_deposit: boolean;
+  // أيام التأخر من إعدادات المدير (late.ts)
+  late_days?: number;
   // قائمة الشيكات الصادرة: للمدير ولمن أذن له بدفعات الموردين
   can_out?: boolean;
   rejected: Section; agb_in_hand: Section; rostomia_in_hand: Section; no_destination: Section;
