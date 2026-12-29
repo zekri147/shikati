@@ -1,4 +1,5 @@
 // حالة الربط في «التحقق» (29/12/2026): زوهو، والمهمة الآلية، وبريد البنك. الخادم في src/health.ts
+import { LINES } from '@/components/plain';
 import { Check, Minus, TriangleAlert } from 'lucide-react';
 import { Num } from '@/components/ltr';
 import { fmtDateTime } from '@/lib/format';
@@ -21,9 +22,9 @@ export function HealthList({ h }: { h: Health }) {
     ...(h.bank.on ? [{ id: 'bank', title: 'إشعارات بريد البنك', ok: !h.bank.quiet, none: !h.bank.at, sub: <>آخر إشعار: {when(h.bank.at)}{h.bank.quiet ? '. إن كانت في الحساب حركة، فتحقق من سكربت غوغل' : ''}</> }] : []),
   ];
   return (
-    <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+    <ul className={LINES}>
       {rows.map((r) => (
-        <li key={r.id} data-health={r.id} data-ok={r.ok} className="flex min-h-[60px] items-center gap-3 bg-surface px-4 py-2">
+        <li key={r.id} data-health={r.id} data-ok={r.ok} className="flex min-h-15 items-center gap-3 py-3">
           {/* لم يحدث بعد: لا علامة صحة ولا تحذير */}
           {r.none ? <Minus aria-hidden className="size-5 flex-none text-soft" /> : r.ok ? <Check aria-hidden className="size-5 flex-none text-success" /> : <TriangleAlert aria-hidden className="size-5 flex-none text-danger" />}
           <span className="flex min-w-0 flex-col leading-snug">

@@ -55,7 +55,7 @@ export function ReceiptForm() {
 
   return (
     <RegisterShell title="قبضت نقداً" onClose={() => goTo(placeHash('box'))}
-      top={<p className="mb-0 mt-4 text-base text-on-dark-muted">النقد الذي استلمته الآن من زبون. يدخل صندوقك بتاريخ اليوم، ويُدفع به أقدم فواتيره.</p>}>
+      top={<p className="mb-0 mt-4 text-base text-muted">النقد الذي استلمته الآن من زبون. يدخل صندوقك بتاريخ اليوم، ويُدفع به أقدم فواتيره.</p>}>
       <div><span className="block text-sm text-muted">الزبون</span><PartyPicker kind="customer" value={who} onChange={setWho} searchPath="/api/m/box/receipt/customers" underline /></div>
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       <SideRow label="الموقع">

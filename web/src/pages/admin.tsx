@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { CLOSE_MS, Modal, ModalActions, Sheet } from '@/components/ui/dialog';
-import { LIST_BOX } from '@/features/cheques/ui';
+import { LINES, PlainHead } from '@/components/plain';
 import { afterOverlay } from '@/lib/back';
 import { Amount, Ltr, Num } from '@/components/ltr';
 import { ErrorBox, FormError, Note, ScreenHead } from '@/components/shell';
@@ -73,11 +73,8 @@ function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
 
 function Section({ title, meta, children, className }: { title: string; meta?: string; children: React.ReactNode; className?: string }) {
   return (
-    // ميداني 2.0: بطاقة دون إطار، والعنوان دون خط تحته
-    <section className={cn('cut-sm mt-4 bg-surface px-4 pb-4 pt-1', className)}>
-      <div className="mb-2 flex items-center justify-between gap-3 pb-1 pt-3">
-        <h2 className="m-0 text-lg font-bold">{title}</h2>{meta ? <span className="text-sm text-muted">{meta}</span> : null}
-      </div>
+    <section className={cn('mt-6', className)}>
+      <PlainHead title={title}>{meta}</PlainHead>
       {children}
     </section>
   );
@@ -282,7 +279,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
 
   // القائمة نفسها في «المطابقة» وآخر الإيداعات: الزبون والمبلغ، ثم سطر بالباقي
   const row = (key: React.Key, title: React.ReactNode, amount: number | null, meta: React.ReactNode, note?: React.ReactNode) => (
-    <li key={key} className="bg-surface px-4 py-2">
+    <li key={key} className="py-3">
       <span className="flex items-baseline justify-between gap-3">
         <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]"><bdi>{title}</bdi></span>
         {amount != null ? <Amount className="flex-none whitespace-nowrap font-semibold" value={amount} /> : null}
@@ -301,15 +298,15 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
       <div className="mt-4">
         {failed ? <ErrorBox>{failed}</ErrorBox> : null}
 
-        {tab === 'notify' ? <Section title="الإشعارات" meta="لكل المستخدمين" className="border-0 bg-transparent px-0"><NotifyTab /></Section> : null}
+        {tab === 'notify' ? <div className="mt-6"><NotifyTab /></div> : null}
 
         {tab === 'users' ? <Section title="كل الحسابات">
           {!users ? <p className="text-muted">جارٍ التحميل…</p> : (
-            <ul className={LIST_BOX}>
+            <ul className={LINES}>
               {users.map((u) => (
                 // لمس المستخدم يفتح إجراءاته في لوحة سفلية: الصف يبقى سطرين هادئين
                 <li key={u.id}>
-                  <button type="button" className="user-row flex min-h-[60px] w-full items-center justify-between gap-3 bg-surface px-3 py-2 text-start active:bg-surface-alt" onClick={() => setSheetId(u.id)}>
+                  <button type="button" className="user-row flex min-h-15 w-full items-center justify-between gap-3 py-3 text-start active:bg-surface-alt" onClick={() => setSheetId(u.id)}>
                     <span className="min-w-0">
                       <span className={cn('block font-semibold', !u.active && 'text-muted')}>{u.display_name}</span>
                       <span className="flex flex-wrap items-center gap-x-1 text-sm text-muted">
@@ -324,7 +321,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
             </ul>
           )}
           {reps && reps.length ? (
-            <div className="mt-4 border-s-4 border-s-warning bg-surface-alt px-3 py-3">
+            <div className="mt-4 bg-tile px-4 py-4">
               <p className="m-0 font-semibold">{reps.length === 1 ? 'مندوب في زوهو بلا حساب' : `${reps.length} مندوبين في زوهو بلا حساب`}</p>
               <ul className="m-0 mt-1 list-none p-0 text-sm text-muted">
                 {reps.map((r) => <li key={r.code} className="mt-2"><span className="block font-semibold text-foreground">{r.display_name}</span>الرمز <Ltr>{r.code}</Ltr> · الدخول <Ltr>{r.username}</Ltr> · زبائنه المدينون <Num>{r.customers}</Num></li>)}
@@ -343,7 +340,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
             <div>
               <h3 className="mb-2 mt-4 text-base">إيداعات سجّلها التطبيق: {rec.app.count}، منها للمراجعة: {rec.app.problems}</h3>
               {rec.app.count ? (
-                <ul className={cn(LIST_BOX, 'gap-0.5')}>
+                <ul className={LINES}>
                   {rec.app.items.map((d: any, i: number) => row(i, d.customer || '—', d.amount,
                     <><span>شيك <Num>{d.cheque_number || '—'}</Num></span><span>{d.display_name || '—'}</span><Num>{fmtDateTime(d.finished_at || '')}</Num></>,
                     d.ok ? null : <span className="mt-1 block text-sm font-semibold text-warning">للمراجعة: {d.problem}</span>))}
@@ -352,7 +349,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
               <h3 className="mb-2 mt-4 text-base">شيكات AGB مودعة من خارج التطبيق: {rec.outside.count}</h3>
               <p className="text-sm text-muted">من القسم القديم أو يدوياً في زوهو. التاريخ هو آخر تعديل للدفعة، وهو تقريبي.</p>
               {rec.outside.count ? (
-                <ul className={cn(LIST_BOX, 'gap-0.5')}>
+                <ul className={LINES}>
                   {rec.outside.items.map((d: any, i: number) => row(i, d.customer, d.amount,
                     <><span>شيك <Num>{d.cheque_number || '—'}</Num></span><span>{d.status}</span><Num>{fmtIso(d.modified)}</Num></>))}
                 </ul>
@@ -366,9 +363,9 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
           <Section title="عمليات لم يصل جوابها">
             {stuck?.length ? <p className="mt-0 text-sm text-muted">ابحث عنها في زوهو، ثم أجب هنا. تبقى مقفلة حتى تجيب، ولا يُكتب شيء في زوهو.</p> : null}
             {!stuck ? <p className="text-muted">جارٍ التحميل…</p> : !stuck.length ? <p className="mb-0 text-muted">لا شيء.</p> : (
-              <ul className={LIST_BOX}>
+              <ul className={LINES}>
                 {stuck.map((k) => (
-                  <li key={k.kind + k.key} className="stuck-row bg-surface px-3 py-3">
+                  <li key={k.kind + k.key} className="stuck-row py-3">
                     <span className="flex items-start justify-between gap-3">
                       <span className="min-w-0">
                         <span className="block font-semibold">{k.label}: {k.party || '—'}</span>
@@ -394,11 +391,11 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
           <Section title="إشعارات بنك AGB" meta="من البريد">
             <BankSection data={bank} onChanged={refresh} />
           </Section>
-          <h2 className="mb-2 mt-6 text-lg font-bold">الربط</h2>
+          <div className="mt-7"><PlainHead title="الربط" /></div>
           {health ? <HealthList h={health} /> : <p className="text-muted">{failed ? 'تعذّر الفحص.' : 'جارٍ الفحص…'}</p>}
           <Fold className="mt-4" open={depsOpen} onOpenChange={setDepsOpen} head={<span className="font-semibold">آخر محاولات الإيداع</span>}>
             {!deposits ? <p className="text-muted">جارٍ التحميل…</p> : !deposits.length ? <p className="mb-0 text-muted">لا محاولات إيداع بعد.</p> : (
-              <ul className={cn(LIST_BOX, 'gap-0.5')}>
+              <ul className={LINES}>
                 {deposits.map((d, i) => {
                   const state = d.stale ? 'unknown' : d.state;
                   return row(i, d.customer || '—', d.amount,
@@ -442,9 +439,9 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
       {ask ? <AskDialog a={ask} onClose={() => setAsk(null)} /> : null}
       <Modal open={!!created} onClose={() => setCreated(null)} title="حسابات المندوبين الجدد">
         <p className="mt-0">احفظ هذه الرموز الآن، فلن تظهر مرة أخرى. أعطِ كل مندوب اسم دخوله ورمزه بنفسك، ويفعّل البصمة بعد أول دخول.</p>
-        <ul className={LIST_BOX}>
+        <ul className={LINES}>
           {(created || []).map((c) => (
-            <li key={c.username} className="bg-surface px-3 py-2">
+            <li key={c.username} className="py-3">
               <span className="block font-semibold">{c.display_name}</span>
               <span className="flex flex-wrap gap-x-3 text-base">
                 <span>الدخول <Ltr className="font-semibold">{c.username}</Ltr></span>

@@ -63,9 +63,9 @@ export function ExpenseForm() {
 
   return (
     <RegisterShell title="صرفت من الصندوق" onClose={() => goTo(placeHash('box'))}
-      top={<div className="mb-0 mt-4 text-base text-on-dark-muted">
+      top={<div className="mb-0 mt-4 text-base text-muted">
         <p className="m-0">ما دفعته نقداً من صندوقك. يُسجَّل بتاريخ اليوم.</p>
-        {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-white" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
+        {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-foreground" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
       </div>}>
       <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={data?.kinds || []} empty={error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
         foot="السحب الشخصي والأجور والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. إن لم تجد النوع فاسأل المدير."

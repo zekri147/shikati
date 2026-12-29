@@ -3,18 +3,18 @@
 // المدير: المجموع، ثم ما ينتظر جوابه، ثم كل خزنة وصندوق. لمس الصندوق يفتح حركاته (‎#box/c/<معرّف>).
 // النماذج وبطاقاتها في receipt.tsx وexpense.tsx وhandover.tsx، وإقفال اليوم في close.tsx.
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ChevronLeft, TriangleAlert, type LucideIcon } from 'lucide-react';
-import { Amount, BigAmount } from '@/components/ltr';
+import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ChevronLeft, TriangleAlert } from 'lucide-react';
+import { Amount } from '@/components/ltr';
+import { IconActs, Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, type IconAct } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
-import { Empty, ErrorBox, HomeButton, Note, RefreshButton, SkeletonList, Slab, SlabBack } from '@/components/shell';
+import { Empty, ErrorBox, Note, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { api, ApiError, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
 import { fmtAmount, isoAddDays, longDate, round2, todayIso } from '@/lib/format';
-import { goTo, replaceHash, savedScroll } from '@/lib/hash';
-import { HOME } from '@/lib/places';
+import { replaceHash, savedScroll } from '@/lib/hash';
 import { CloseForm, CloseLine, CloseRow, CloseStrip, CountCard, GapAsk, mustClose, ZohoCard, ZohoRow, type Close, type Count } from './close';
 import { ExpenseForm } from './expense';
 import { HandoverForm } from './handover';
@@ -76,33 +76,33 @@ export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   return id ? <Ledger key={id} me={me} id={id} /> : <AllBoxes me={me} />;
 }
 
+// ما لا موظف له يأتي باسمه الإنجليزي في زوهو: يُعرض بالعربية، وما لا نعرفه يبقى كما هو
+const BOX_AR: [RegExp, string][] = [[/^coffer\s+el\s*eulma$/i, 'خزنة العلمة'], [/^coffer\s+alger$/i, 'خزنة الجزائر'], [/^cash box\s*[–-]\s*workshop$/i, 'صندوق الورشة'], [/^cash box\s*[–-]\s*(.+)$/i, 'صندوق $1']];
+export const boxTitle = (t: string) => { const m = BOX_AR.find(([r]) => r.test(t.trim())); return m ? t.trim().replace(m[0], m[1]) : t; };
+
 // رأس الشاشة: الرجوع والاسم ووقت التحديث، ثم الرصيد
 function Head({ title, up, label, value, at, busy, onRefresh, children }: {
-  title: React.ReactNode; up: 'home' | 'box'; label: string; value?: number; at: number; busy: boolean; onRefresh: () => void; children?: React.ReactNode;
+  title: string; up: 'home' | 'box'; label: string; value?: number; at: number; busy: boolean; onRefresh: () => void; children?: React.ReactNode;
 }) {
   return (
-    <Slab>
-      <div className="flex min-h-11 items-center gap-3">
-        <SlabBack onClick={() => goTo(up === 'home' ? HOME : '#box')} />
-        <h1 className="m-0 min-w-0 flex-1 text-2xl font-bold leading-tight [overflow-wrap:anywhere]"><bdi>{title}</bdi></h1>
-        {up === 'home' ? null : <HomeButton onDark />}
-      </div>
+    <>
+      <ScreenHead title={<bdi>{boxTitle(title)}</bdi>} up={up} />
       {value === undefined ? null : (
         <>
-          <div className="mt-3 flex min-h-11 items-center justify-between gap-3">
-            <span className="text-base text-on-dark-muted">{label}</span>
-            <RefreshButton onRed busy={busy} loadedAt={at} onClick={onRefresh} />
+          <div className="mt-6 flex min-h-11 items-center justify-between gap-3">
+            <span className="text-base text-muted">{label}</span>
+            <RefreshButton busy={busy} loadedAt={at} onClick={onRefresh} />
           </div>
-          <BigAmount value={value} className="whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl" />
-          {value < 0 ? <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-white"><TriangleAlert aria-hidden className="size-4" />الرصيد بالسالب: خرج أكثر مما دخل. راجع التسجيل.</div> : null}
+          <Money big value={value} />
+          {value < 0 ? <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-danger"><TriangleAlert aria-hidden className="size-4" />الرصيد بالسالب: خرج أكثر مما دخل. راجع التسجيل.</div> : null}
         </>
       )}
       {children}
-    </Slab>
+    </>
   );
 }
 
-const Heading = ({ children }: { children: React.ReactNode }) => <h2 className="m-0 mb-2 text-base font-bold">{children}</h2>;
+const Heading = ({ children }: { children: React.ReactNode }) => <PlainHead title={children} />;
 
 // ——— المدير: كل الخزائن والصناديق ———
 const GROUPS: [Box['group'], string][] = [['safe', 'الخزنتان'], ['staff', 'صناديق الموظفين'], ['other', 'صناديق أخرى']];
@@ -123,24 +123,24 @@ function AllBoxes({ me }: { me: Me }) {
           {GROUPS.map(([g, title]) => {
             const items = data.boxes.filter((b) => b.group === g);
             return items.length ? (
-              <section key={g} className="mt-4">
+              <section key={g} className="mt-7">
                 <Heading>{title}</Heading>
-                <ul className="m-0 flex list-none flex-col gap-px p-0">
+                <PlainList>
                   {items.map((b) => (
-                    <li key={b.id}>
+                    <li key={b.id} className={PLAIN_LI}>
                       <a href={'#box/c/' + b.id} data-box={b.id} aria-label={`${b.title}، ${fmtAmount(b.balance)}${b.balance < 0 ? '، بالسالب' : ''}`}
-                        className={`flex min-h-[52px] items-center gap-3 bg-surface px-4 py-2 text-foreground no-underline active:bg-surface-alt ${b.balance < 0 ? 'border-s-4 border-warning' : ''}`}>
+                        className={PLAIN_ROW}>
                         <span className="flex min-w-0 flex-1 flex-col leading-snug">
-                          <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{g === 'staff' ? b.title.replace(/^صندوق /, '') : b.title}</bdi></span>
-                          {b.balance < 0 ? <span className="flex items-center gap-1 text-sm font-semibold text-warning"><TriangleAlert aria-hidden className="size-4" />بالسالب</span> : null}
+                          <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{g === 'staff' ? b.title.replace(/^صندوق /, '') : boxTitle(b.title)}</bdi></span>
+                          {b.balance < 0 ? <span className="flex items-center gap-1 text-sm font-semibold text-danger"><TriangleAlert aria-hidden className="size-4" />بالسالب</span> : null}
                           <CloseLine c={b.close} today={data.today} />
                         </span>
-                        <Amount value={b.balance} className="whitespace-nowrap font-display text-base font-semibold" />
+                        <Money value={b.balance} className="text-base" />
                         <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
                       </a>
                     </li>
                   ))}
-                </ul>
+                </PlainList>
               </section>
             ) : null;
           })}
@@ -158,25 +158,25 @@ function Waiting({ asking, open, gaps = [], onGap, onPick }: { asking: Entry[]; 
   return (
     <>
       {asking.length || gaps.length ? (
-        <section className="mt-4">
+        <section className="mt-7">
           <Heading>ينتظر جوابك</Heading>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">{asking.map((e) => <Asking key={e.key} e={e} onPick={onPick} />)}{onGap ? gaps.map((g) => <GapAsk key={g.id} g={g} onPick={onGap} />) : null}</ul>
         </section>
       ) : null}
       {open.length ? (
-        <section className="mt-4">
+        <section className="mt-7">
           <Heading>لم ينتهِ بعد</Heading>
-          <ul className="m-0 flex list-none flex-col gap-px p-0">{open.map((e) => <EntryRow key={e.key} e={e} onPick={onPick} />)}</ul>
+          <PlainList>{open.map((e) => <EntryRow key={e.key} e={e} onPick={onPick} />)}</PlainList>
         </section>
       ) : null}
     </>
   );
 }
 
-const ACTS: { id: string; href: string; label: string; sub: string; Icon: LucideIcon }[] = [
-  { id: 'in', href: '#box/in', label: 'قبضت', sub: 'من زبون', Icon: ArrowDownToLine },
-  { id: 'spend', href: '#box/spend', label: 'صرفت', sub: 'مصروف', Icon: ArrowUpFromLine },
-  { id: 'give', href: '#box/give', label: 'سلّمت', sub: 'لزميل', Icon: ArrowRightLeft },
+const ACTS: IconAct[] = [
+  { id: 'in', href: '#box/in', label: 'قبضت', Icon: ArrowDownToLine },
+  { id: 'spend', href: '#box/spend', label: 'صرفت', Icon: ArrowUpFromLine },
+  { id: 'give', href: '#box/give', label: 'سلّمت', Icon: ArrowRightLeft },
 ];
 
 // ——— صندوق واحد: صندوق الموظف بعملياته، أو أي صندوق للمدير ———
@@ -224,24 +224,14 @@ function Ledger({ me, id }: { me: Me; id: string }) {
 
   const head = (
     <Head title={isAdmin ? d?.title || 'الصندوق' : 'الصندوق'} up={isAdmin ? 'box' : 'home'} label={isAdmin ? 'فيه الآن' : 'في صندوقك الآن'} value={d?.balance} at={at} busy={busy} onRefresh={() => load(true)}>
-      {d?.held ? <p className="mb-0 mt-1 text-sm text-on-dark-muted">منها <Amount value={d.held} className="font-semibold text-white" /> لم تنتهِ بعد، والمتاح <Amount value={round2(d.balance - d.held)} className="font-semibold text-white" /></p> : null}
+      {d?.held ? <p className="mb-0 mt-1 text-sm text-muted">منها <Amount value={d.held} className="font-semibold text-foreground" /> لم تنتهِ بعد، والمتاح <Amount value={round2(d.balance - d.held)} className="font-semibold text-foreground" /></p> : null}
       {d ? (
         <dl className="m-0 mt-3 grid grid-cols-2 gap-3 text-sm">
-          <div><dt className="text-on-dark-muted">دخل اليوم</dt><dd className="m-0"><Amount value={sumOf(true)} className="text-base font-semibold" /></dd></div>
-          <div><dt className="text-on-dark-muted">خرج اليوم</dt><dd className="m-0"><Amount value={sumOf(false)} className="text-base font-semibold" /></dd></div>
+          <div><dt className="text-muted">دخل اليوم</dt><dd className="m-0"><Money value={sumOf(true)} className="text-base" /></dd></div>
+          <div><dt className="text-muted">خرج اليوم</dt><dd className="m-0"><Money value={sumOf(false)} className="text-base" /></dd></div>
         </dl>
       ) : null}
-      {d && !isAdmin ? (
-        <nav aria-label="سجّل عملية" className="mt-4 grid grid-cols-3 gap-2">
-          {ACTS.map((a) => (
-            <a key={a.id} href={a.href} data-op={a.id} className="cut flex min-h-[96px] flex-col items-center justify-center bg-hero-raised px-1 py-2 text-white no-underline active:bg-press-on-dark">
-              <a.Icon aria-hidden className="mb-1 size-6" strokeWidth={1.8} />
-              <span className="text-lg font-bold leading-snug">{a.label}</span>
-              <span className="text-sm leading-snug text-on-dark-muted">{a.sub}</span>
-            </a>
-          ))}
-        </nav>
-      ) : null}
+      {d && !isAdmin ? <IconActs items={ACTS} /> : null}
     </Head>
   );
   if (data && !data.linked) return <>{head}<Note tone="warn" className="mt-4">لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».</Note></>;
@@ -256,16 +246,16 @@ function Ledger({ me, id }: { me: Me; id: string }) {
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       {head}
       <Waiting asking={asking} open={open} onPick={pick} />
-      {isAdmin ? <Segmented label="نوع الحركة" className="mt-4" value={dir} onChange={setDir}
+      {isAdmin ? <Segmented label="نوع الحركة" className="mt-6" value={dir} onChange={setDir}
         options={[{ value: '', label: 'الكل' }, { value: 'in', label: 'ما دخل' }, { value: 'out', label: 'ما خرج' }]} /> : null}
       {early ? strip : null}
       {isAdmin && c ? <CloseRow c={c} today={today} onPick={(l) => setCount({ ...l, title: d.title })} /> : null}
       {isAdmin && c ? <ZohoRow c={c} today={today} onPick={() => setZoho(true)} /> : null}
       {groups.map((g) => (
         <Fragment key={g.date}>
-          <section className="mt-4">
+          <section className="mt-7">
             <Heading>{g.date === today ? 'اليوم' : g.date === isoAddDays(today, -1) ? 'أمس' : longDate(g.date)}</Heading>
-            <ul className="m-0 flex list-none flex-col gap-px p-0">{g.items.map((e) => <EntryRow key={e.key} e={e} onPick={pick} />)}</ul>
+            <PlainList>{g.items.map((e) => <EntryRow key={e.key} e={e} onPick={pick} />)}</PlainList>
           </section>
           {!early && g.date === today ? strip : null}
         </Fragment>

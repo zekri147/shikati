@@ -5,26 +5,26 @@
 import { setLate } from '@/features/cheques/late';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { FilterButton, ListTools } from '@/components/search';
-import { Amount, BigAmount, Ltr, Num } from '@/components/ltr';
+import { Amount, Ltr, Num } from '@/components/ltr';
+import { Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, PlainTop, Tile } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
-import { Empty, ErrorBox, Note, RefreshButton, ScreenHead, SkeletonList, Slab, SlabBack, SlabTop } from '@/components/shell';
+import { Empty, ErrorBox, HomeButton, Note, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
 import { useFixedBottom } from '@/lib/layout';
 import { savedScroll } from '@/lib/hash';
 import { readCache, writeCache } from '@/lib/cache';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
-import { customersWord, daysWord, fmtAmount, fmtDate, invoicesWord, norm, round2, initials } from '@/lib/format';
+import { chequeWord, customersWord, daysWord, fmtAmount, fmtDate, invoicesWord, norm, round2, initials } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { isShared, markShared, sharedStyle } from '@/lib/motion';
-import { ChequeCard, LIST_BOX, LateMark } from '@/features/cheques/ui';
+import { ChequeRow } from '@/features/cheques/ui';
 import type { ChequesData } from '@/features/cheques/types';
 import { Block, KV } from '@/features/cheques/pickers';
 import { goTo } from '@/lib/hash';
-import { can, HOME } from '@/lib/places';
+import { can } from '@/lib/places';
 
 const STALE_MS = 5 * 60_000;
 const PAGE = 40;
@@ -52,6 +52,14 @@ const isOld = (c: Cust) => c.late === null || c.late > 90;
 // الاسم الظاهر لرمز المندوب (من حسابه في التطبيق)، وإلا الرمز نفسه. يُحدَّث مع كل بيانات تصل للمدير
 let REP_NAMES: Record<string, string> = {};
 const repText = (code: string): React.ReactNode => (REP_NAMES[code] ? REP_NAMES[code] : <Ltr>{code}</Ltr>);
+
+// ثلاث مجموعات بترتيب العمل: القديم والافتتاحي أولاً، ثم المتأخر، ثم ما لم يحن موعده. وداخل المجموعة الأكبر مبلغاً أولاً
+const GROUPS = [
+  { title: 'ابدأ بهؤلاء', key: 'فوق 90 يوماً', color: 'bg-brand', has: isOld },
+  { title: 'متأخرون', key: 'متأخر', color: 'bg-foreground', has: (c: Cust) => !isOld(c) && (c.late || 0) > 0 },
+  { title: 'لم يحن موعدهم', key: 'لم يحن موعده', color: 'bg-on-dark-muted', has: (c: Cust) => c.late === 0 },
+];
+const groupOf = (c: Cust) => GROUPS.findIndex((g) => g.has(c));
 
 const total = (list: Cust[]) => round2(list.reduce((t, c) => t + c.balance, 0));
 const lateText = (c: Cust) => (c.late === null ? 'رصيد افتتاحي' : c.late > 0 ? `متأخر ${daysWord(c.late)}` : 'لم يحن موعدها');
@@ -142,10 +150,9 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   const list = data.customers;
   const inCatV = (c: Cust, v: string) => !v || (v === 'old' ? isOld(c) : catOf(c) === v);
   const match = (c: Cust) => !q || norm(c.name).includes(q) || c.invoices.some((i) => norm(i.number).includes(q));
-  const items = list.filter((c) => inCatV(c, cat) && match(c));
+  const items = list.filter((c) => inCatV(c, cat) && match(c)).sort((a, b) => groupOf(a) - groupOf(b) || b.balance - a.balance);
   const shown = items.slice(0, limit);
   const more = items.length - shown.length;
-  const old = list.filter(isOld);
   const who = data.is_admin ? (rep ? (rep === '-' ? 'الزبائن بلا مندوب' : null) : 'كل الزبائن') : 'زبائنك';
   // الفئات في اللوحة السفلية: كل فئة بعدد عملائها ومجموعها، والفارغة تُخفى
   const catList = CATS.map(([v, t]) => ({ v, t, of: list.filter((c) => inCatV(c, v)) }))
@@ -157,19 +164,28 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      {/* الرأس نفسه كباقي الأقسام (29/12/2026): لوح أسود فيه الاسم ووقت التحديث والرقم الواحد، ثم القديم منه */}
-      <Slab>
-        <div className="flex min-h-11 items-center gap-3">
-          <SlabBack onClick={() => goTo(HOME)} />
-          <h1 className="m-0 min-w-0 flex-1 text-2xl font-bold leading-tight">{title}</h1>
-        </div>
-        <div className="mt-3 flex min-h-11 items-center justify-between gap-3">
-          <span className="min-w-0 text-base text-on-dark-muted" aria-live="polite">{who || <>زبائن {repText(rep)}</>}{list.length ? <>: {customersWord(list.length)}</> : null}</span>
-          <RefreshButton onRed busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
-        </div>
-        <BigAmount value={total(list)} className="whitespace-nowrap text-right text-4xl leading-tight max-[360px]:text-3xl" />
-        <div className="mt-1 text-sm text-on-dark-muted">{old.length ? <>منها <Amount value={total(old)} className="font-semibold text-white" /> تجاوزت 90 يوماً</> : list.length ? 'لا شيء تجاوز 90 يوماً' : 'لا رصيد مفتوح'}</div>
-      </Slab>
+      <ScreenHead title={title} up="home" />
+      <div className="mt-6 flex min-h-11 items-center justify-between gap-3">
+        <span className="min-w-0 text-base text-muted" aria-live="polite">{who || <>زبائن {repText(rep)}</>}{list.length ? <>: {customersWord(list.length)}</> : null}</span>
+        <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
+      </div>
+      <Money big value={total(list)} />
+      {/* المبلغ مقسوماً حسب التأخر: شريط واحد، ومفتاحه تحته بالأرقام */}
+      {total(list) > 0 ? (
+        <>
+          <div aria-hidden className="mt-4 flex h-3 gap-0.5">
+            {GROUPS.map((g) => { const v = total(list.filter(g.has)); return v > 0 ? <span key={g.key} className={g.color} style={{ flexGrow: v, flexBasis: 4 }} /> : null; })}
+          </div>
+          <dl className="m-0 mt-3 grid grid-cols-3 gap-3">
+            {GROUPS.map((g) => (
+              <div key={g.key} className="min-w-0">
+                <dt className="flex items-center gap-1.5 text-sm text-muted"><span aria-hidden className={cn('size-2.5 flex-none', g.color)} />{g.key}</dt>
+                <dd className="m-0"><Money value={total(list.filter(g.has))} className="text-base max-[380px]:text-sm" /></dd>
+              </div>
+            ))}
+          </dl>
+        </>
+      ) : <p className="m-0 mt-1 text-sm text-muted">لا رصيد مفتوح</p>}
 
       {/* شريط الأدوات الموحّد في صف واحد (6/12/2026): المندوب (للمدير) والفئة في لوحتين سفليتين، ثم العدسة.
           «أكثر من 90 يوماً» في لوحة الفئة بعددها */}
@@ -178,19 +194,19 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
         <FilterButton className="cat-btn" label="الفئة حسب التأخر" value={catLabel} active={!!cat} onClick={() => setSheet('cat')} />
       </ListTools>
 
-      <section className="mt-4">
-        <div className="mb-2 flex items-center justify-between gap-3 border-b border-line-strong pb-2">
-          <h2 className="m-0 flex items-center gap-2 text-lg font-bold"><span>{cat ? catLabel : 'كل المدينين'}</span>
-            <span className="num min-w-[22px] bg-foreground px-2 py-1 text-center text-sm font-semibold leading-none text-background">{items.length}</span></h2>
-          <Amount value={total(items)} className="text-sm text-muted" />
-        </div>
-        {cat ? <p className="mb-2 mt-0 text-sm text-muted">{CAT_NOTE[cat]}</p> : null}
-        {items.length ? (
-          <ul className={LIST_BOX}>
-            {shown.map((c) => <CustomerItem key={c.id} c={c} d={data} rep={rep} />)}
-          </ul>
-        ) : <Empty>{q ? 'لا زبون يطابق البحث.' : list.length ? 'لا زبائن في هذه الفئة.'
-          : data.is_admin ? 'لا أرصدة مفتوحة لهذا الاختيار.' : 'لا رصيد مفتوح على زبائنك. إن كان هذا غير صحيح، تأكد مع الإدارة أن حقل «Owner» على زبائنك في زوهو يحمل رمزك.'}</Empty>}
+      <section>
+        {cat ? <p className="mb-0 mt-3 text-sm text-muted">{CAT_NOTE[cat]}</p> : null}
+        {items.length ? GROUPS.map((g, i) => {
+          const of = shown.filter((c) => groupOf(c) === i);
+          const all = items.filter((c) => groupOf(c) === i);
+          return of.length ? (
+            <section key={g.title} className="mt-6">
+              <PlainHead title={cat ? catLabel : g.title}>{customersWord(all.length)}{q || cat ? <Money value={total(all)} className="text-base text-foreground" /> : null}</PlainHead>
+              <PlainList>{of.map((c) => <CustomerItem key={c.id} c={c} d={data} rep={rep} />)}</PlainList>
+            </section>
+          ) : null;
+        }) : <div className="mt-6"><Empty>{q ? 'لا زبون يطابق البحث.' : list.length ? 'لا زبائن في هذه الفئة.'
+          : data.is_admin ? 'لا أرصدة مفتوحة لهذا الاختيار.' : 'لا رصيد مفتوح على زبائنك. إن كان هذا غير صحيح، تأكد مع الإدارة أن حقل «Owner» على زبائنك في زوهو يحمل رمزك.'}</Empty></div>}
         {more > 0 ? <Button className="mt-2 w-full py-3" onClick={() => setLimit(limit + PAGE)}>عرض {customersWord(more)} آخرين</Button> : null}
       </section>
 
@@ -225,24 +241,23 @@ function CustomerItem({ c, d, rep }: { c: Cust; d: CollData; rep: string }) {
   return (
     <li ref={ref} role="link" tabIndex={0} aria-label={`${c.name}، ${fmtAmount(c.balance)}، ${lateText(c)}`}
       onClick={open} onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } }}
-      className="item flex min-h-[60px] cursor-pointer items-center gap-3 bg-surface px-3 py-2 active:bg-surface-alt">
-      {/* مربع بالحروف الأولى: أحمر بعد 90 يوماً (أو الافتتاحي)، وأسود بعد 30، ورمادي قبلها */}
-      <span aria-hidden className={cn('cut-xs num grid size-10 flex-none place-items-center text-sm font-semibold',
-        isOld(c) ? 'bg-brand text-white' : (c.late || 0) > 30 ? 'bg-foreground text-background' : 'bg-chip-off text-foreground')}>{initials(c.name)}</span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      className={cn('item cursor-pointer', PLAIN_LI)}>
+      <div className={PLAIN_ROW}>
+      <Tile>{initials(c.name)}</Tile>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex items-start justify-between gap-3">
           <span data-vt="cust" style={sharedStyle(shared, 'cust')} className="min-w-0"><Ltr className="text-base font-semibold leading-snug [overflow-wrap:anywhere]">{c.name}</Ltr></span>
-          <span data-vt="amt" style={sharedStyle(shared, 'amt')}><Amount value={c.balance} className="whitespace-nowrap font-display text-base font-semibold" /></span>
+          <span data-vt="amt" style={sharedStyle(shared, 'amt')}><Money value={c.balance} className="text-base leading-snug" /></span>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1 text-sm text-muted">
-            <span>{lateText(c)}</span>
+            <span className={cn(isOld(c) && 'font-semibold text-danger')}>{lateText(c)}</span>
             {c.invoices.length > 1 ? <><Dot /><span>{invoicesWord(c.invoices.length)}</span></> : null}
             {d.is_admin && !rep ? <><Dot />{c.owner ? repText(c.owner) : <span>بلا مندوب</span>}</> : null}
           </div>
           {creditOf(c) ? <span className="order-last basis-full text-sm font-semibold text-warning">له <Amount value={creditOf(c)} /> لم تُربط بدينه</span> : null}
-          {isOld(c) ? <span className="ms-auto"><LateMark days={99} text={c.late === null ? 'افتتاحي' : <><Ltr>+90</Ltr> يوماً</>} /></span> : null}
         </div>
+      </div>
       </div>
     </li>
   );
@@ -252,8 +267,7 @@ function CustomerItem({ c, d, rep }: { c: Cust; d: CollData; rep: string }) {
 function CustomerPage({ data, id, me, onBack }: { data: CollData | null; id: string; me: Me; onBack: () => void }) {
   const c = data?.customers.find((x) => x.id === id);
   useFixedBottom(80, !!c);
-  // رأس الصفحة: لوح أحمر ملاصق للشريط العلوي، كما في صفحة الشيك
-  const top = <Slab><SlabTop onBack={onBack} /><h1 className="m-0 text-lg font-bold">رصيد الزبون</h1></Slab>;
+  const top = <PlainTop title="رصيد الزبون" onBack={onBack} end={<HomeButton />} />;
   if (!data) return <>{top}<SkeletonList rows={3} /></>;
   if (!c) return <>{top}<div className="mt-4"><Empty>لم يعد لهذا الزبون رصيد مفتوح، أو ليس من زبائنك.</Empty></div></>;
 
@@ -263,25 +277,19 @@ function CustomerPage({ data, id, me, onBack }: { data: CollData | null; id: str
     : `السلام عليكم، معك ${me.user.display_name} من ELONAC. نتصل بخصوص رصيدك عندنا، ${fmtAmount(net).replace(' DA', '')} دج. متى يناسبك أن نسوّيه؟`;
   return (
     <>
-      <Slab>
-        <SlabTop onBack={onBack} />
-        <h1 className="m-0" style={sharedStyle(isShared(c.id), 'cust')}><Ltr className="block text-lg font-bold leading-snug [overflow-wrap:anywhere]">{c.name}</Ltr></h1>
-        <Amount value={c.balance} style={sharedStyle(isShared(c.id), 'amt')} className="mt-1 block font-display text-3xl font-semibold leading-tight max-[360px]:text-2xl" />
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Badge tone={isOld(c) ? 'dark' : 'inverse'}>{lateText(c)}</Badge>
-          {c.invoices.length ? <Badge tone="inverse">{invoicesWord(c.invoices.length)}</Badge> : null}
-          {data.is_admin ? <Badge tone="inverse">{c.owner ? repText(c.owner) : 'بلا مندوب'}</Badge> : null}
-        </div>
-      </Slab>
-      <div className="mt-4 flex flex-col gap-3">
+      {top}
+      <h2 className="m-0 mt-6 text-right text-xl font-bold" style={sharedStyle(isShared(c.id), 'cust')}><Ltr className="block text-right [overflow-wrap:anywhere]">{c.name}</Ltr></h2>
+      <div className="mt-1" style={sharedStyle(isShared(c.id), 'amt')}><Money big value={c.balance} /></div>
+      <p className={cn('m-0 mt-1 text-base', isOld(c) ? 'font-semibold text-danger' : 'text-muted')}>{lateText(c)}{c.invoices.length ? <span className="font-normal text-muted">، {invoicesWord(c.invoices.length)} لم تُدفع</span> : null}</p>
+      <div className="mt-6 flex flex-col gap-7">
         <Block title="الرصيد">
           <dl className="m-0 flex flex-col">
-            <KV label="الرصيد في زوهو"><Amount value={c.balance} /></KV>
-            {c.invoices.length ? <KV label="في الفواتير"><Amount value={round2(c.balance - c.opening)} /></KV> : null}
+            {c.invoices.length && c.opening > 0 ? <KV label="في الفواتير"><Amount value={round2(c.balance - c.opening)} /></KV> : null}
             {c.opening > 0 ? <KV label="رصيد افتتاحي"><Amount value={c.opening} /></KV> : null}
             {creditOf(c) ? <KV label="له، لم يُربط بدينه"><Amount value={creditOf(c)} className="text-warning" /></KV> : null}
             {creditOf(c) ? <KV label="الباقي عليه"><Amount value={Math.max(0, net)} /></KV> : null}
-            {c.invoices.length ? <KV label="أقدم استحقاق" after={c.invoices[0].late ? `متأخرة ${daysWord(c.invoices[0].late)}` : undefined}><Num>{fmtDate(c.invoices[0].due)}</Num></KV> : null}
+            {c.invoices.length ? <KV label="أقدم استحقاق"><Num>{fmtDate(c.invoices[0].due)}</Num></KV> : null}
+            {data.is_admin ? <KV label="المندوب">{c.owner ? repText(c.owner) : 'بلا مندوب'}</KV> : null}
             <KV label="الهاتف">{c.phone ? <Num>{localPhone(c.phone)}</Num> : <span className="font-normal text-muted">لا رقم في زوهو</span>}</KV>
           </dl>
         </Block>
@@ -305,7 +313,7 @@ function CustomerPage({ data, id, me, onBack }: { data: CollData | null; id: str
         ) : null}
       </div>
 
-      <div className="detailbar fixed inset-x-0 bottom-0 z-20 flex gap-2 bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 [&>*]:flex-1">
+      <div className="detailbar fixed inset-x-0 bottom-0 z-20 flex gap-2 border-t border-line bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2 [&>*]:flex-1">
         {c.phone ? <Button asChild variant="primary" size="lg"><a href={'tel:+' + c.phone}>اتصال</a></Button>
           : <Button variant="primary" blocked size="lg" onClick={() => toast('لا رقم هاتف لهذا الزبون في زوهو.', 'warn')}>اتصال</Button>}
         {c.phone ? <Button asChild size="lg"><a href={`https://wa.me/${c.phone}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noopener">واتساب</a></Button>
@@ -331,14 +339,11 @@ function CustomerCheques({ me, id }: { me: Me; id: string }) {
   const inHand = mine.filter((x) => x.status === 'في الحوزة');
   const shown = all ? mine : mine.slice(0, CUST_CHEQUES);
   return (
-    // دون إطار «Block»: القائمة نفسها لها إطارها، كما في شاشات الشيكات
     <section>
-      <h2 className="mb-2 mt-0 text-sm font-semibold text-muted">شيكاته{mine.length ? <span className="font-normal"> ({mine.length}{inHand.length ? ` · في الحوزة ${inHand.length}` : ''})</span> : null}</h2>
+      <PlainHead title="شيكاته">{mine.length ? <>{chequeWord(mine.length)}{inHand.length ? `، ${inHand.length} في الحوزة` : ''}</> : null}</PlainHead>
       {mine.length ? (
         <>
-          <ul className={LIST_BOX}>
-            {shown.map((x) => <ChequeCard key={x.id} c={x} o={{ link: true, showStatus: true, ageInHandOnly: true, lateOnly: true }} />)}
-          </ul>
+          <PlainList>{shown.map((x) => <ChequeRow key={x.id} c={x} status where />)}</PlainList>
           {mine.length > shown.length ? <Button className="mt-2 w-full" onClick={() => setAll(true)}>عرض {mine.length - shown.length} أخرى</Button> : null}
         </>
       ) : <Note plain>لا شيكات مسجّلة لهذا الزبون.</Note>}

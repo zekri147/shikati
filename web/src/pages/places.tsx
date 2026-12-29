@@ -1,8 +1,8 @@
 // الرئيسية وشاشات الأقسام (26/12/2026، بطلب ZEKRI): الرئيسية تعرض الأقسام وحدها بعدد ما ينتظر في كل قسم،
 // والقسم يعرض عملياته. الخريطة نفسها في lib/places.ts، والأعداد في lib/counts.ts.
 import { ChevronLeft, Moon, Sun } from 'lucide-react';
-import { Money, Plain, PLAIN_LI, PlainList } from '@/components/plain';
-import { Note, ScreenHead } from '@/components/shell';
+import { Money, PLAIN_LI, PlainList, PLAIN_ROW, TOP_TOOL } from '@/components/plain';
+import { Logo, Note, ScreenHead } from '@/components/shell';
 import type { Me } from '@/lib/api';
 import { placeCount, useCounts } from '@/lib/counts';
 import { useGlance } from '@/lib/glance';
@@ -22,11 +22,10 @@ export function HomeScreen({ me }: { me: Me }) {
   const dark = useTheme() === 'dark';
   const ThemeIcon = dark ? Sun : Moon;
   return (
-    <Plain>
+    <>
       <div className="flex min-h-11 items-center justify-between gap-3">
-        {/* الهوية: الشعار الأبيض على الداكن، والأحمر على الأبيض */}
-        <img className="block h-[18px] w-auto" src={dark ? '/img/logo-white.svg' : '/img/logo-red.svg'} alt="إيلوناك" />
-        <button type="button" onClick={toggleTheme} aria-label={dark ? 'الوضع الفاتح' : 'الوضع الداكن'} className="-me-2 flex size-11 items-center justify-center text-foreground active:bg-surface-alt">
+        <Logo />
+        <button type="button" onClick={toggleTheme} aria-label={dark ? 'الوضع الفاتح' : 'الوضع الداكن'} className={cn(TOP_TOOL, '-me-2')}>
           <ThemeIcon aria-hidden className="size-6" strokeWidth={1.7} />
         </button>
       </div>
@@ -61,22 +60,22 @@ export function HomeScreen({ me }: { me: Me }) {
       </nav>
       {/* لم يفتح له المدير أي قسم */}
       {placesOf(me).length === 1 ? <Note className="mt-4">لا أقسام مفتوحة لك بعد. اطلب من المدير فتح ما تحتاجه.</Note> : null}
-    </Plain>
+    </>
   );
 }
 
 export function PlaceScreen({ place, me, onAct }: { place: Place; me: Me; onAct: (a: AccountAct) => void }) {
   const { n: counts } = useCounts(me);
   const theme = useTheme();
-  const row = 'op-row flex min-h-[72px] w-full items-center gap-4 bg-surface px-4 py-3 text-start text-foreground no-underline active:bg-surface-alt';
+  const row = cn('op-row w-full text-start', PLAIN_ROW);
   const inner = (o: Op) => {
     const n = o.count ? counts[o.count] : 0;
     const sub = o.act === 'theme' ? (theme === 'dark' ? 'داكن الآن، المس للفاتح' : 'فاتح الآن، المس للداكن') : o.sub;
     return (
       <>
-        <o.Icon aria-hidden className={cn('size-6 flex-none', o.danger && 'text-danger')} strokeWidth={1.7} />
+        <span className="grid size-11 flex-none place-items-center bg-tile"><o.Icon aria-hidden className={cn('size-5.5', o.danger && 'text-danger')} strokeWidth={1.7} /></span>
         <span className="flex min-w-0 flex-1 flex-col leading-snug">
-          <span className={cn('text-base font-bold', o.danger && 'text-danger')}>{o.title}</span>
+          <span className={cn('text-base font-semibold', o.danger && 'text-danger')}>{o.title}</span>
           {sub ? <span className="text-sm text-muted">{sub}</span> : null}
         </span>
         {n ? <Count n={n} /> : null}
@@ -87,14 +86,14 @@ export function PlaceScreen({ place, me, onAct }: { place: Place; me: Me; onAct:
   return (
     <>
       <ScreenHead title={place.title} up="home" />
-      <ul className="m-0 mt-4 flex list-none flex-col gap-2 p-0">
+      <div className="mt-4"><PlainList>
         {opsOf(place, me).map((o) => (
-          <li key={o.id}>
+          <li key={o.id} className={PLAIN_LI}>
             {o.act ? <button type="button" className={row} onClick={() => onAct(o.act!)}>{inner(o)}</button>
               : <a href={o.href} data-op={o.id} className={row}>{inner(o)}</a>}
           </li>
         ))}
-      </ul>
+      </PlainList></div>
     </>
   );
 }

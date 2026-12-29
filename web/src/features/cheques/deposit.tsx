@@ -30,7 +30,7 @@ export function SlideConfirm({ label, disabled, onConfirm, onBlocked }: { label:
   const [dx, setDx] = useState(0);
   const [drag, setDrag] = useState(false);
   const start = useRef(0);
-  const max = () => Math.max(1, (track.current?.clientWidth || 300) - 64);
+  const max = () => Math.max(1, (track.current?.clientWidth || 300) - 72);
 
   const down = (e: React.PointerEvent) => {
     if (disabled) { onBlocked?.(); return; }
@@ -49,13 +49,13 @@ export function SlideConfirm({ label, disabled, onConfirm, onBlocked }: { label:
   };
   const pct = dx / max();
   return (
-    <div ref={track} className={cn('slide cut-md relative flex h-16 select-none items-center bg-bar px-1 dark:outline dark:outline-1 dark:outline-line-strong', disabled && 'opacity-55')}>
-      <span aria-hidden className="pointer-events-none absolute inset-y-0 start-0 bg-press-on-dark" style={{ width: dx + 60 }} />
-      <span aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center ps-16 pe-4 text-center text-base font-semibold text-on-dark-muted" style={{ opacity: 1 - pct * 1.4 }}>{label}</span>
+    <div ref={track} className={cn('slide cut-md relative flex h-16 select-none items-center bg-tile', disabled && 'opacity-55')}>
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 start-0 bg-chip-off" style={{ width: dx + 36 }} />
+      <span aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center ps-20 pe-4 text-center text-base font-semibold text-foreground" style={{ opacity: 1 - pct * 1.4 }}>{label}</span>
       <button type="button" role="button" aria-label={label} aria-disabled={disabled || undefined}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { setDrag(false); setDx(0); }}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (disabled) onBlocked?.(); else onConfirm(); } }}
-        className={cn('cut-sm relative z-10 flex size-14 flex-none touch-none items-center justify-center bg-brand text-white', !drag && 'transition-transform duration-200')}
+        className={cn('relative z-10 flex h-16 w-18 flex-none touch-none items-center justify-center bg-brand text-white', !drag && 'transition-transform duration-200')}
         style={{ transform: `translateX(${-dx}px)` }}>
         <ArrowLeft aria-hidden className="size-6" strokeWidth={2} />
       </button>

@@ -10,7 +10,7 @@ import { clearCaches } from '@/lib/cache';
 export function AuthCard({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
-      {/* ميداني 2.0: الشعار والعنوان على لوح أسود بزاوية مقطوعة، ثم النموذج مباشرة على الصفحة دون صندوق */}
+      {/* الشعار والعنوان، ثم النموذج مباشرة على الصفحة دون صندوق */}
       <PageTop bare title={title} sub={sub} />
       <main className="mx-auto w-[calc(100%-32px)] max-w-[400px] flex-1 pt-6">
         {children}

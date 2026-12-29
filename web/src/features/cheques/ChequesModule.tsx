@@ -10,10 +10,10 @@ import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/datefield';
 import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
-import { Amount, BigAmount, Num } from '@/components/ltr';
+import { Amount, Num } from '@/components/ltr';
 import { haptic } from '@/lib/motion';
 import { PullToRefresh } from '@/components/pull';
-import { PlainList } from '@/components/plain';
+import { Money, PlainHead, PlainList } from '@/components/plain';
 import { Empty, ErrorBox, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
@@ -22,11 +22,11 @@ import { cameFrom, goTo, replaceHash, savedScroll } from '@/lib/hash';
 import { placeHash, placeTitle, type PlaceId } from '@/lib/places';
 import { navigate } from '@/lib/back';
 import { readCache, writeCache } from '@/lib/cache';
-import { setLate } from './late';
+import { LATE_DAYS, setLate } from './late';
 import { load as loadKey, save as saveKey } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { chequeWord, fmtAmount, fmtDate, itemsWord, longDate, norm, sum, todayIso } from '@/lib/format';
-import { CardList, ChequeCard, ChequeRow, outHash, SectionHead, weekGroups } from './ui';
+import { ChequeRow, outHash, weekGroups, type RowOpts } from './ui';
 import { OutPage } from './outlist';
 import { inHandOf, savedOr } from './alerts';
 import { ChequesHome, holderKey, NO_HOLDER } from './home';
@@ -324,14 +324,13 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   }
 
   // ——— الشاشات ———
-  // زر التحديث بوقته: في اللوح الأحمر في شاشة الإيداع، وفي سطر الحالة في غيرها
-  const refresh = (onRed: boolean) => <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} onRed={onRed} />;
+  const refresh = <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />;
   const onDeposit = route.view === 'deposit';
   // ما في البنك بانتظار التحصيل، شيكاً أو تحويلاً: المدير يحدده ثم «حصّلت المحدد»
-  const collectOpts = (c: Cheque) => ({
-    mineOnly: !isAdmin, selectable: !c.clock, link: !!c.clock, selected: selected.has(c.id), leaving: leaving.has(c.id), onToggle: toggle,
-    note: c.clock === 'unknown' ? 'تحصيل لم تُعرف نتيجته: تحقق في زوهو، ثم احسمه في «الإدارة»، ثم «التحقق».' : c.clock ? 'تحصيله قيد التنفيذ.'
-      : c.bank_seen ? `ذكره إشعار البنك يوم ${fmtDate(c.bank_seen)} فتأكد منه ثم حصّله.` : undefined,
+  const collectOpts = (c: Cheque): RowOpts => ({
+    where: true, pick: toggle, off: !!c.clock, on: selected.has(c.id), leaving: leaving.has(c.id),
+    reasons: c.clock === 'unknown' ? [{ tone: 'alert', text: 'تحصيل لم تُعرف نتيجته: تحقق في زوهو، ثم احسمه في «الإدارة»، ثم «التحقق».' }]
+      : c.clock ? [{ tone: 'info', text: 'تحصيله قيد التنفيذ.' }] : c.bank_seen ? [{ tone: 'info', text: `ذكره إشعار البنك يوم ${fmtDate(c.bank_seen)} فتأكد منه ثم حصّله.` }] : undefined,
   });
   let summary: React.ReactNode = null;
   let statusText: React.ReactNode = null;
@@ -346,7 +345,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     const today = todayIso();
     const doneToday = pick(data.all.filter((c) => !c.transfer && c.deposit_date && c.deposit_date.slice(0, 10) === today));
     const main = dest === 'rost' ? rost : agb;
-    const lateCount = main.filter((c) => c.days > 7).length;
+    const lateCount = main.filter((c) => c.days > LATE_DAYS).length;
     // يُحدَّد ما في عهدتي (وللمدير أي شيك)، دون قفل ولا تسليم معلّق. تسليم الرستمية لحاملها وحده، والخادم يرفض غيره
     const may = (c: Cheque) => !c.lock && canPick(c, isAdmin);
     const pickable = main.filter(may);
@@ -363,43 +362,40 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     summary = (
       <>
         <ScreenHead title={title} up="cheques" />
-          <Segmented label="الوجهة" className="mt-4" value={dest} onChange={pickDest}
-            options={[{ value: '' as const, label: 'بنك AGB' }, { value: 'rost' as const, label: <>الرستمية{rost.length ? <> <Num>{String(rost.length)}</Num></> : null}</> }]} />
-        <section aria-live="polite" className="mt-4 flex flex-col">
+        <Segmented label="الوجهة" className="mt-4" value={dest} onChange={pickDest}
+          options={[{ value: '' as const, label: 'بنك AGB' }, { value: 'rost' as const, label: <>الرستمية{rost.length ? <> <Num>{String(rost.length)}</Num></> : null}</> }]} />
+        <section aria-live="polite" className="mt-6 flex flex-col">
           <div className="flex items-center justify-between gap-3">
             <span className="min-w-0 text-sm text-muted">{sel.length
               ? <>{verb} {depDate === today ? 'اليوم' : longDate(depDate)}: {chequeWord(sel.length)}</>
               : <>{dest === 'rost' ? 'للرستمية' : 'لبنك AGB'}{tools && loc ? `، ${loc}` : ''}: {main.length ? chequeWord(main.length) : 'لا شيكات'}</>}</span>
-            {refresh(false)}
+            {refresh}
           </div>
-          <BigAmount value={sel.length ? sum(sel) : sum(main.filter((c) => !leaving.has(c.id)))}
-            className={cn('text-right text-4xl max-[360px]:text-3xl', !sel.length && 'text-muted')} unitClassName="text-muted opacity-100" />
+          <Money big value={sel.length ? sum(sel) : sum(main.filter((c) => !leaving.has(c.id)))} className={cn(!sel.length && 'text-muted')} />
           <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted">
-            {lateCount ? <span className="font-semibold text-warning"><Num>{String(lateCount)}</Num> متأخرة</span> : null}
+            {lateCount ? <span className="font-semibold text-danger">{chequeWord(lateCount)} {lateCount === 1 ? 'متأخر' : lateCount === 2 ? 'متأخران' : 'متأخرة'}</span> : null}
             <span>{doneToday.length ? <>أُودع اليوم <span className="font-semibold text-foreground">{doneToday.length}</span> · <Amount value={sum(doneToday)} /></> : 'لم يُودَع شيء اليوم بعد'}</span>
           </div>
         </section>
       </>
     );
-    const opts = { selected: false, onToggle: toggle, link: true };
     const heldTitle = !isAdmin ? 'المس ما أودعته' : custody === 'mine' ? 'في عهدتك' : custody === 'others' ? 'عند غيرك' : custody === 'none' ? 'عهدتها غير محددة' : 'في الحوزة';
     body = (
       <>
-        <section className="mt-4">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <h2 className="m-0 flex items-center gap-2 text-base font-bold">{heldTitle}
-              <span className="num min-w-[22px] bg-foreground px-2 py-1 text-center text-sm font-semibold leading-none text-background">{main.length}</span></h2>
-            {pickable.length > 1 ? <Button variant="ghost" className="-me-2 px-2 text-sm font-bold text-danger" onClick={selAll}>{allOn ? 'ألغِ التحديد' : 'حدّد الكل'}</Button>
-              : main.length > 1 ? <span className="text-sm text-muted">الأقدم أولاً</span> : null}
+        <section className="mt-6">
+          <div className="flex min-h-11 items-center justify-between gap-3">
+            <h2 className="m-0 text-xl font-bold">{heldTitle}</h2>
+            {pickable.length > 1 ? <Button variant="ghost" className="-me-2 px-2 text-sm font-semibold text-danger" onClick={selAll}>{allOn ? 'ألغِ التحديد' : 'حدّد الكل'}</Button> : null}
           </div>
           {main.length ? (
-            <CardList>
+            <PlainList>
               {main.map((c) => {
                 const ok = canPick(c, isAdmin);
-                return <ChequeCard key={c.id} c={c} o={{ ...opts, selectable: ok, link: !ok, selected: selected.has(c.id), leaving: leaving.has(c.id),
-                  note: !ok ? whyNotHeld(c) : undefined }} />;
+                const why = ok ? '' : whyNotHeld(c);
+                return <ChequeRow key={c.id} c={c} pick={toggle} off={!ok || !!c.lock} on={selected.has(c.id)} leaving={leaving.has(c.id)} holder={isAdmin}
+                  reasons={why ? [{ tone: 'info', text: why }] : undefined} />;
               })}
-            </CardList>
+            </PlainList>
           ) : <Empty>{tools && (q || loc) ? 'لا شيك يطابق البحث أو الموقع.'
             : !isAdmin ? (dest === 'rost' ? 'لا شيكات للرستمية معك.' : 'لا شيكات لبنك AGB معك. الشيك الذي في يدك ولا يظهر هنا: ابحث عنه في «من الزبائن»، وافتحه، ثم المس «هو في عهدتي».')
             : dest === 'rost' ? 'لا شيكات للرستمية في الحوزة بهذا الاختيار.'
@@ -419,7 +415,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       <>
         {items.length ? weekGroups(shown).map((g) => (
           <section key={g.title}>
-            <h2 className="mb-2 mt-4 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{itemsWord(g.items)}</span></h2>
+            <h2 className="mb-0 mt-5 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{itemsWord(g.items)}</span></h2>
             <PlainList>{g.items.map((c) => <ChequeRow key={c.id} c={c} status where />)}</PlainList>
           </section>
         )) : <div className="mt-3"><Empty>لا شيك ولا تحويل يطابق البحث أو التصفية.</Empty></div>}
@@ -439,16 +435,16 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       <>
         <UnsettledTransfers party="customer" />
         {waiting.length ? (
-          <section className="mt-4">
-            <div className="mb-2 border-b border-line-strong pb-2"><SectionHead title="في البنك بانتظار التحصيل" count={waiting.length} total={sum(waiting)} primary /></div>
-            <p className="mb-2 mt-0 text-sm text-muted">{isAdmin ? 'المس ما تأكدت من وصوله في كشف البنك، ثم «حصّلت المحدد».' : 'يحصّلها المدير بعد أن يراها في كشف البنك.'}</p>
-            <CardList>{waiting.map((c) => <ChequeCard key={c.id} c={c} o={isAdmin ? collectOpts(c) : { link: true }} />)}</CardList>
+          <section className="mt-6">
+            <PlainHead title="في البنك بانتظار التحصيل">{waiting.length > 1 ? <Money value={sum(waiting)} className="text-base text-foreground" /> : null}</PlainHead>
+            <p className="mb-1 mt-0 text-sm text-muted">{isAdmin ? 'المس ما تأكدت من وصوله في كشف البنك، ثم «حصّلت المحدد».' : 'يحصّلها المدير بعد أن يراها في كشف البنك.'}</p>
+            <PlainList>{waiting.map((c) => <ChequeRow key={c.id} c={c} {...(isAdmin ? collectOpts(c) : { where: true })} />)}</PlainList>
           </section>
         ) : null}
         {weekGroups(shown).map((g) => (
           <section key={g.title}>
-            <h2 className="mb-2 mt-4 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{itemsWord(g.items)}</span></h2>
-            <CardList>{g.items.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true, showStatus: true, noAge: true }} />)}</CardList>
+            <h2 className="mb-0 mt-5 flex justify-between gap-3 text-sm font-semibold text-muted"><span>{g.title}</span><span>{itemsWord(g.items)}</span></h2>
+            <PlainList>{g.items.map((c) => <ChequeRow key={c.id} c={c} status where />)}</PlainList>
           </section>
         ))}
         {!found.length ? <div className="mt-3"><Empty>{q || loc ? 'لا تحويل يطابق البحث أو الموقع.' : 'لا تحويلات بنكية من الزبائن بعد.'}</Empty></div> : null}
@@ -462,14 +458,14 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     statusText = mine.length ? <><span className="font-semibold text-foreground">{chequeWord(mine.length)}</span> · <Amount value={sum(mine)} /></> : 'لا شيكات معك';
     body = (
       <section className="mt-4">
-        <div className="mb-2"><SectionHead title={handTitle} count={mine.length} meta="الأقدم أولاً" primary /></div>
+        <PlainHead title={handTitle} />
         {mine.length ? (
           <>
-            <p className="mb-2 mt-0 text-sm text-muted">ثم اختر الزميل في الأسفل. تبقى في عهدتك حتى يؤكد استلامها.</p>
-            <CardList>{mine.map((c) => {
+            <p className="mb-1 mt-0 text-sm text-muted">ثم اختر الزميل في الأسفل. تبقى في عهدتك حتى يؤكد استلامها.</p>
+            <PlainList>{mine.map((c) => {
               const ok = !c.lock && canPick(c, isAdmin);
-              return <ChequeCard key={c.id} c={c} o={{ mineOnly: !isAdmin, selectable: ok, link: !ok, selected: selected.has(c.id), onToggle: toggle }} />;
-            })}</CardList>
+              return <ChequeRow key={c.id} c={c} pick={toggle} off={!ok} on={selected.has(c.id)} holder={isAdmin} />;
+            })}</PlainList>
           </>
         ) : <Empty>{tools && (q || loc) ? 'لا شيك يطابق البحث أو الموقع.' : 'لا شيكات لتسلّمها. الشيك الذي تسجّله يدخل عهدتك، وكذلك ما تؤكد استلامه.'}</Empty>}
       </section>
@@ -485,7 +481,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       <section className="mt-2">
         {route.view === 'nodest' ? <p className="mb-2 mt-0 text-sm text-muted">افتح الشيك، ثم «المزيد» في أعلى صفحته، ثم «تعديل الشيك»، واختر وجهته. لا يُودَع قبل ذلك.</p>
           : key === NO_HOLDER ? <p className="mb-2 mt-0 text-sm text-muted">سُجّلت قبل العهدة أو من خارج التطبيق. من معه أحدها يفتحه ويضغط «هو في عهدتي».</p> : null}
-        <CardList>{items.map((c) => <ChequeCard key={c.id} c={c} o={{ link: true }} />)}</CardList>
+        <PlainList>{items.map((c) => <ChequeRow key={c.id} c={c} where holder={route.view === 'nodest'} />)}</PlainList>
       </section>
     ) : <div className="mt-2"><Empty>{route.view === 'nodest' ? 'كل الشيكات لها وجهة.' : 'لا شيكات في هذه العهدة الآن.'}</Empty></div>;
   } else if (data && route.view === 'bank') {
@@ -496,7 +492,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     body = items.length ? (
       <section className="mt-2">
         <p className="mb-2 mt-0 text-sm text-muted">المس ما تأكدت من تحصيله في كشف البنك، ثم «حصّلت المحدد».</p>
-        <CardList>{items.map((c) => <ChequeCard key={c.id} c={c} o={collectOpts(c)} />)}</CardList>
+        <PlainList>{items.map((c) => <ChequeRow key={c.id} c={c} {...collectOpts(c)} />)}</PlainList>
       </section>
     ) : <div className="mt-2"><Empty>{q || loc ? 'لا شيك يطابق البحث أو الموقع.' : 'لا شيك في بنك AGB ينتظر التحصيل.'}</Empty></div>;
   }
@@ -527,9 +523,9 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
           {summary || <ScreenHead title={title} up="cheques" />}
           {/* سطر الحالة: معلومة قصيرة يميناً، وزر التحديث بوقته يساراً. في الإيداع صار في الملخص */}
           {!onDeposit ? (
-            <div className={'mt-2 flex min-h-11 items-center justify-between gap-3'}>
+            <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
               <div className="min-w-0 text-sm text-muted" aria-live="polite">{data ? statusText : null}</div>
-              {refresh(false)}
+              {refresh}
             </div>
           ) : null}
           {/* شريط الأدوات الموحّد: الموقع، والعهدة للمدير، ثم العدسة */}
@@ -570,15 +566,15 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       {/* شريط السحب أسفل الشاشة (ميداني 2.0): التاريخ، ومكان الرستمية، ثم السحب للتأكيد.
           للتحصيل: المحدد وزر «حصّلت المحدد» */}
       {barShown ? (
-        <div className="actionbar fixed inset-x-4 z-[21] mx-auto flex max-w-[728px] animate-bar-in flex-col gap-2 bg-hero p-3 text-white cut [&_:focus-visible]:outline-white bottom-[calc(16px+env(safe-area-inset-bottom))]">
+        <div className="actionbar fixed inset-x-0 bottom-0 z-[21] mx-auto flex max-w-[760px] animate-bar-in flex-col gap-2 border-t border-line bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2">
           {selCollect ? (
             <>
               <div className="flex items-center justify-between gap-2">
-                <div className="flex flex-wrap items-baseline gap-x-2 text-sm leading-snug">
+                <div className="flex flex-wrap items-baseline gap-x-2 text-base leading-snug">
                   <span className="font-semibold">للتحصيل: {itemsWord(selItems)}</span>
-                  <Amount value={sum(selItems)} className="font-display text-base font-semibold" />
+                  <Money value={sum(selItems)} className="text-base" />
                 </div>
-                <Button variant="ghost" className="-me-2 px-2 text-sm text-on-dark-muted hover:bg-press-on-dark active:bg-press-on-dark" onClick={() => setSelected(new Map())}>إلغاء</Button>
+                <Button variant="ghost" className="-me-2 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
               </div>
               <Button variant="primary" className="w-full" blocked={!fresh} onClick={() => {
                 if (!fresh) { toast(busy ? 'انتظر لحظة حتى يكتمل التحديث، ثم حصّل.' : 'البيانات قديمة. حدّث الشاشة أولاً، ثم حصّل.', 'warn'); return; }
@@ -588,11 +584,11 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
           ) : onCustody ? (
             <>
               <div className="flex items-center justify-between gap-2">
-                <div className="flex flex-wrap items-baseline gap-x-2 text-sm leading-snug">
+                <div className="flex flex-wrap items-baseline gap-x-2 text-base leading-snug">
                   <span className="font-semibold">للتسليم: {chequeWord(selItems.length)}</span>
-                  <Amount value={sum(selItems)} className="font-display text-base font-semibold" />
+                  <Money value={sum(selItems)} className="text-base" />
                 </div>
-                <Button variant="ghost" className="-me-2 px-2 text-sm text-on-dark-muted hover:bg-press-on-dark active:bg-press-on-dark" onClick={() => setSelected(new Map())}>إلغاء</Button>
+                <Button variant="ghost" className="-me-2 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
               </div>
               {/* في قاعدة التطبيق وحدها: يؤكده المستلم، وقبل ذلك لا يُودَع الشيك */}
               <Button variant="primary" className="w-full" blocked={!fresh} onClick={() => {
@@ -605,19 +601,19 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
               <div className="flex items-center gap-1">
                 {data?.can_deposit ? (
                   <button type="button" onClick={() => setDateSheet(true)}
-                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-start text-sm active:bg-press-on-dark"
+                    className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-start text-base active:bg-surface-alt"
                     aria-label={`تاريخ ${selRost ? 'التسليم' : 'الإيداع'}: ${depDate === todayIso() ? 'اليوم' : longDate(depDate)}. المس لتغييره`}>
-                    <span className="text-on-dark-muted">{selRost ? 'سُلّم' : 'أُودع'}</span>
-                    <span className="truncate font-semibold underline decoration-line-on-dark underline-offset-4">{depDate === todayIso() ? 'اليوم' : longDate(depDate)}</span>
+                    <span className="text-muted">{selRost ? 'سُلّم' : 'أُودع'}</span>
+                    <span className="truncate font-semibold underline decoration-line-strong underline-offset-4">{depDate === todayIso() ? 'اليوم' : longDate(depDate)}</span>
                   </button>
                 ) : <span className="min-w-0 flex-1 text-sm">المحدد: <span className="font-semibold">{itemsWord(selItems)}</span></span>}
-                <Button variant="ghost" className="-me-1 px-2 text-sm text-on-dark-muted hover:bg-press-on-dark active:bg-press-on-dark" onClick={() => setSelected(new Map())}>إلغاء</Button>
+                <Button variant="ghost" className="-me-1 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
               </div>
               {data?.can_deposit && selRost ? (
                 <div role="radiogroup" aria-label="مكان التسليم" className="grid grid-cols-2 gap-2">
                   {RECIPIENTS.map((r) => (
                     <button key={r.value} type="button" role="radio" aria-checked={rostTo === r.value} onClick={() => { haptic(); setRostTo(r.value); }}
-                      className={cn('cut-sm min-h-11 text-base font-semibold', rostTo === r.value ? 'bg-white text-ink-black' : 'bg-hero-raised text-white active:bg-press-on-dark')}>
+                      className={cn('min-h-11 text-base font-semibold', rostTo === r.value ? 'cut-xs bg-selected text-selected-ink' : 'bg-tile text-foreground active:bg-chip-off')}>
                       سُلّم في {r.label}
                     </button>
                   ))}

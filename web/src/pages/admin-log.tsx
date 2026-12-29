@@ -8,11 +8,10 @@ import { FilterButton } from '@/components/search';
 import { Empty, ErrorBox, SkeletonList } from '@/components/shell';
 import { Ltr, Num } from '@/components/ltr';
 import { toast } from '@/components/toast';
-import { LIST_BOX } from '@/features/cheques/ui';
+import { LINES } from '@/components/plain';
 import { api, errText } from '@/lib/api';
 import { actionText } from '@/lib/actions';
 import { fmtDateTime, isoAddDays, longDate, todayIso } from '@/lib/format';
-import { cn } from '@/lib/utils';
 
 type Entry = { id: number; at: string; username: string | null; display_name: string | null; action: string; result: string; details: string | null };
 
@@ -52,15 +51,15 @@ export function AuditTab({ users }: { users: { id: number; display_name: string 
 
   return (
     <>
-      <FilterButton label="اختيار الموظف" value={who ? users?.find((u) => u.id === who)?.display_name || '—' : 'كل الموظفين'} active={!!who} onClick={() => setSheet(true)} />
+      <FilterButton className="mt-4 w-full" label="اختيار الموظف" value={who ? users?.find((u) => u.id === who)?.display_name || '—' : 'كل الموظفين'} active={!!who} onClick={() => setSheet(true)} />
       {error ? <ErrorBox>{error}</ErrorBox> : !rows ? <SkeletonList rows={8} /> : !rows.length ? <div className="mt-4"><Empty>لا عمليات مسجّلة.</Empty></div> : days.map(({ day, list }) => (
-        <section key={day} className="mt-4">
-          <h2 className="m-0 mb-2 text-base font-bold">{day === today ? 'اليوم' : day === isoAddDays(today, -1) ? 'أمس' : longDate(day)}</h2>
-          <ul className={cn(LIST_BOX, 'gap-0.5')}>
+        <section key={day} className="mt-6">
+          <h2 className="m-0 mb-1 text-xl font-bold">{day === today ? 'اليوم' : day === isoAddDays(today, -1) ? 'أمس' : longDate(day)}</h2>
+          <ul className={LINES}>
             {list.map((a) => {
               const d = readable(a.details);
               return (
-                <li key={a.id} data-action={a.action} className="flex min-h-[60px] items-start justify-between gap-3 px-4 py-2">
+                <li key={a.id} data-action={a.action} className="flex min-h-15 items-start justify-between gap-3 py-3">
                   <span className="flex min-w-0 flex-col gap-0.5 leading-snug">
                     <span className="text-base font-semibold">{actionText(a.action)}</span>
                     <span className="text-sm text-muted"><bdi>{a.display_name || a.username || 'التطبيق نفسه'}</bdi></span>

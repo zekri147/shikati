@@ -5,7 +5,7 @@
 // البحث (#cheques/all) من الشاشة نفسها: خانته لا تتغير، ويظهر تحتها كل ما وصل بدل الأقسام.
 import { useState } from 'react';
 import { ArrowDownToLine, ArrowRightLeft, CircleHelp, Landmark, ReceiptText } from 'lucide-react';
-import { IconActs, Money, Plain, PLAIN_LI, PLAIN_ROW, PlainList, PlainTop, Tile, type IconAct } from '@/components/plain';
+import { ASK_BOX, IconActs, Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, PlainTop, Tile, type IconAct } from '@/components/plain';
 import { SearchLine } from '@/components/search';
 import { Empty, ErrorBox, RefreshButton, SkeletonList } from '@/components/shell';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import { goTo } from '@/lib/hash';
 import type { Me, SectionId } from '@/lib/api';
 import { can, HOME, placeTitle } from '@/lib/places';
 import { chequeWord, fmtAmount, initials, sum, transferWord } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { inHandOf, isLate, needsOf, type Reason } from './alerts';
 import { heldByMe, IncomingSection } from './custody';
 import { UnsettledTransfers } from './transfer';
@@ -35,11 +36,7 @@ export const byHash = (key: string) => '#cheques/by/' + encodeURIComponent(key);
 // total: مجموع القائمة بجانب عددها، فيعرف من يذهب إلى البنك كم سيودع. لشيك واحد يكفي مبلغه تحته
 function Heading({ title, count, total, word = chequeWord }: { title: string; count?: number; total?: number; word?: (n: number) => string }) {
   return (
-    <div className="mb-1 flex items-baseline justify-between gap-3">
-      <h2 className="m-0 text-xl font-bold">{title}</h2>
-      {count ? <span className="flex flex-wrap items-baseline justify-end gap-x-2 text-sm text-muted"><span className="whitespace-nowrap">{word(count)}</span>
-        {total && count > 1 ? <Money value={total} className="text-base text-foreground" /> : null}</span> : null}
-    </div>
+    <PlainHead title={title}>{count ? <><span className="whitespace-nowrap">{word(count)}</span>{total && count > 1 ? <Money value={total} className="text-base text-foreground" /> : null}</> : null}</PlainHead>
   );
 }
 
@@ -92,7 +89,7 @@ export function ChequesHome({ me, data, transfers, isAdmin, gone, error, busy, a
   // اللمس أو الكتابة يفتح البحث، والرجوع يغلقه. لا يفتحه المرور بلوحة المفاتيح
   const openSearch = () => { if (!searching) location.hash = '#cheques/all'; };
   return (
-    <Plain>
+    <>
       {searching ? null : (
         <div key="head">
           <PlainTop title={placeTitle('cheques')} onBack={() => goTo(HOME)} end={<RefreshButton busy={busy} loadedAt={at} onClick={onRefresh} />} />
@@ -113,7 +110,7 @@ export function ChequesHome({ me, data, transfers, isAdmin, gone, error, busy, a
               {hasTransfers ? <LatestTransfers items={transfers.filter((c) => !gone.has(c.id))} /> : null}
             </div>
           )}
-    </Plain>
+    </>
   );
 }
 
@@ -184,7 +181,7 @@ function Manager({ data, inHand, gone, onChanged }: { data: ChequesData; inHand:
       {noDest.length ? (
         <section className="mt-8">
           <Heading title="يحتاج قرارك" />
-          <div className="mt-2 bg-tile px-4 py-4">
+          <div className={cn('mt-2', ASK_BOX)}>
             <div className="flex items-start justify-between gap-3">
               <span className="text-base font-semibold leading-snug">{noDest.length === 1 ? 'شيك دون وجهة' : `${chequeWord(noDest.length)} دون وجهة`}</span>
               <Money value={sum(noDest)} className="text-base" />
@@ -207,8 +204,8 @@ function Manager({ data, inHand, gone, onChanged }: { data: ChequesData; inHand:
         <section className="mt-8">
           <Heading title="في البنك بانتظار التحصيل" />
           <PlainList>
-            {bank.length ? <Row href="#cheques/bank" icon={<Landmark className="size-5.5" strokeWidth={1.8} />} title="شيكات بنك AGB" sub={chequeWord(bank.length)} items={bank} late={slow(bank)} lateText={['تحصيله متأخر', 'تحصيلها متأخر']} /> : null}
-            {wires.length ? <Row href="#cheques/transfers" icon={<ArrowDownToLine className="size-5.5" strokeWidth={1.8} />} title="تحويلات بنكية" sub={transferWord(wires.length)} items={wires} late={slow(wires)} lateText={['تحصيله متأخر', 'تحصيلها متأخر']} /> : null}
+            {bank.length ? <Row href="#cheques/bank" icon={<Landmark className="size-5.5" strokeWidth={1.8} />} title="شيكات بنك AGB" sub={chequeWord(bank.length)} items={bank} late={slow(bank)} lateText={['تأخر تحصيله', 'تأخر تحصيلها']} /> : null}
+            {wires.length ? <Row href="#cheques/transfers" icon={<ArrowDownToLine className="size-5.5" strokeWidth={1.8} />} title="تحويلات بنكية" sub={transferWord(wires.length)} items={wires} late={slow(wires)} lateText={['تأخر تحصيله', 'تأخر تحصيلها']} /> : null}
           </PlainList>
         </section>
       ) : null}

@@ -1,13 +1,13 @@
 // صفحة تفاصيل الشيك: كل ما في زوهو عن الشيك دون فتح زوهو. وفي أسفلها شريط العمليات:
 // العمل الأنسب لحالة الشيك، ثم «تعديل»، ثم «المزيد» (التراجع ببطاقة تأكيد).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronRight, MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdown';
-import { Badge } from '@/components/ui/badge';
-import { Amount, BigAmount, Num } from '@/components/ltr';
-import { ErrorBox, FormError, Note, SkeletonList, Slab, SlabTop } from '@/components/shell';
+import { Amount, Num } from '@/components/ltr';
+import { Money, PlainTop, TOP_TOOL } from '@/components/plain';
+import { ErrorBox, FormError, HomeButton, Note, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff } from '@/lib/api';
 import { navigate } from '@/lib/back';
@@ -15,7 +15,7 @@ import { useFixedBottom } from '@/lib/layout';
 import { daysText, fmtDate, fmtDateTime, todayIso } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { haptic, sharedStyle } from '@/lib/motion';
-import { DEST_LABELS, StatusBadge, statusText } from './ui';
+import { DEST_LABELS } from './ui';
 import { ChequeImage } from './media';
 import { AllocList, Block, KV, PartyPicker, type Party } from './pickers';
 import { EditPanel } from './edit';
@@ -74,16 +74,14 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
   const hasBar = !!d && !editing && (d.can_endorse || !!depositable || !!collectOne);
   useFixedBottom(84, hasBar);
 
-  // رأس الصفحة (ميداني 2.0): لوح أسود فيه الرجوع والعنوان و«المزيد»، ثم بطاقة الشيك الحمراء
+  // رأس الصفحة: الرجوع والعنوان و«المزيد» و«الرئيسية»، ثم ورقة الشيك
   const titleOf = (c: { transfer?: string | null; cheque_number?: string }) => (c.transfer ? <>تحويل إلى {c.transfer}</> : c.cheque_number ? <>شيك <Num>{c.cheque_number}</Num></> : 'تفاصيل الشيك');
-  if (error && !d) return <><Slab><SlabTop onBack={onBack} extra="تفاصيل الشيك" /></Slab><ErrorBox>{error}</ErrorBox></>;
+  if (error && !d) return <><PlainTop title="تفاصيل الشيك" onBack={onBack} end={<HomeButton />} /><ErrorBox>{error}</ErrorBox></>;
   if (!d) {
     return (
       <>
-        <Slab>
-          <SlabTop onBack={onBack} extra={preview ? titleOf(preview) : 'تفاصيل الشيك'} />
-          {preview ? <ChequeFace c={preview} /> : null}
-        </Slab>
+        <PlainTop title={preview ? titleOf(preview) : 'تفاصيل الشيك'} onBack={onBack} end={<HomeButton />} />
+        {preview ? <ChequeFace c={preview} /> : null}
         <SkeletonList rows={4} />
       </>
     );
@@ -99,12 +97,11 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
 
   return (
     <>
-      <Slab>
-        <SlabTop onBack={onBack} extra={titleOf(d)} end={d.edit || u || td ? (
+      <PlainTop title={titleOf(d)} onBack={onBack} end={<>{d.edit || u || td ? (
           <Menu dir="rtl">
             <MenuTrigger asChild>
-              <button type="button" aria-label="المزيد: تعديل أو تراجع" className="flex size-11 flex-none items-center justify-center bg-hero-raised text-white active:bg-press-on-dark">
-                <MoreHorizontal aria-hidden className="size-5.5" />
+              <button type="button" aria-label="المزيد: تعديل أو تراجع" className={TOP_TOOL}>
+                <MoreHorizontal aria-hidden className="size-6" />
               </button>
             </MenuTrigger>
             <MenuContent align="end" className="min-w-[280px]">
@@ -136,11 +133,10 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
               ) : null}
             </MenuContent>
           </Menu>
-        ) : undefined} />
-        {/* زر «الصورة» حُذف (6/12/2026): الصورة نفسها تحت البطاقة مباشرة */}
-        <ChequeFace c={d} />
-      </Slab>
-      <div className="mt-4 flex flex-col gap-3" aria-live="polite">
+        ) : null}<HomeButton /></>} />
+      <ChequeFace c={d} />
+      <ChequePath d={d} />
+      <div className="mt-6 flex flex-col gap-7" aria-live="polite">
         {editing && d.edit ? <EditPanel d={d} onSaved={reload} onCancel={() => setEditing(false)} /> : null}
         {en && en.state === 'unknown' ? <Note tone="alert">بانتظار التحقق: انقطع الرد بعد إرسال دفعة المورد لهذا الشيك. تحقق في زوهو قبل أي محاولة جديدة.</Note> : null}
         {d.can_endorse ? <EndorsePanel d={d} reload={reload} innerRef={endorseRef} /> : null}
@@ -154,10 +150,8 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
             <ChequeImage id={d.id} hasImage v={d.edit ? d.edit.version : ''} size="big" />
             <figcaption className="mt-1 text-sm text-muted">اضغط الصورة لتكبيرها{d.captured_at ? <> · صُوّرت <Num>{d.captured_at}</Num></> : null}</figcaption>
           </figure>
-        ) : d.drive_url ? <a className="flex min-h-11 items-center justify-center bg-surface-alt p-2 text-center text-sm font-semibold text-danger no-underline" href={d.drive_url} target="_blank" rel="noopener noreferrer">الصورة في غوغل درايف</a>
-          : <div className="flex min-h-11 items-center justify-center bg-surface-alt p-2 text-center text-sm text-soft">{tr ? 'لا توجد صورة لهذا التحويل' : 'لا توجد صورة لهذا الشيك'}</div>}
-
-        <ChequePath d={d} />
+        ) : d.drive_url ? <a className="flex min-h-11 items-center justify-center bg-tile p-2 text-center text-sm font-semibold text-danger no-underline" href={d.drive_url} target="_blank" rel="noopener noreferrer">الصورة في غوغل درايف</a>
+          : <div className="flex min-h-11 items-center justify-center bg-tile p-2 text-center text-sm text-muted">{tr ? 'لا توجد صورة لهذا التحويل' : 'لا توجد صورة لهذا الشيك'}</div>}
 
         {/* العهدة للشيك في الحوزة: من يحمله، والتسليم والاستلام */}
         {d.custody ? <CustodyBlock id={d.id} k={d.custody}
@@ -246,7 +240,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
 
       {/* العمل الرئيسي لحالة الشيك، ثابتاً في الأسفل قريباً من الإبهام */}
       {hasBar ? (
-        <div className="detailbar fixed inset-x-0 bottom-0 z-20 bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2">
+        <div className="detailbar fixed inset-x-0 bottom-0 z-20 border-t border-line bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-2">
           {depositable && !d.can_endorse ? (
             <Button variant="primary" size="lg" className="cut-md w-full" onClick={() => onDeposit?.(depositable)}>
               {depositable.destination === 'ROSTOMIA' ? 'سلّم هذا الشيك للرستمية' : 'أودِع هذا الشيك'}
@@ -275,18 +269,27 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
   );
 }
 
-// بطاقة الشيك الحمراء في رأس الصفحة: الوجهة والموقع والحالة، والعميل، والمبلغ كبيراً، ثم الرقم وتاريخ الاستلام
-// dateWord: فعل التاريخ، مثل «سُلّم» لشيك الشركة الصادر
-export function ChequeFace({ c, dateWord }: { dateWord?: string; c: { customer: string; amount: number; cheque_number?: string; status?: string; destination?: string | null; location?: string; date?: string; transfer?: string | null } }) {
-  const where = [c.transfer ? 'تحويل بنكي' : c.destination ? DEST_LABELS[c.destination] || c.destination : 'الوجهة غير محددة', c.location].filter(Boolean).join(' · ');
+// ورقة الشيك في رأس الصفحة، بترتيب الشيك الورقي: صاحبه والبنك الذي يذهب إليه، ثم المبلغ كبيراً، ثم رقمه وتاريخه.
+// بيضاء في الوضعين. from: كلمة صاحب الاسم، و dateWord: فعل التاريخ، مثل «سُلّم» لشيك الشركة الصادر
+export function ChequeFace({ c, dateWord, from = 'من', bankWord = 'الوجهة' }: { from?: string; bankWord?: string; dateWord?: string; c: { customer: string; amount: number; cheque_number?: string; status?: string; destination?: string | null; location?: string; date?: string; transfer?: string | null } }) {
+  const cells: [string, React.ReactNode][] = [
+    c.transfer ? ['البنك', c.transfer] : ['رقم الشيك', c.cheque_number ? <Num className="tracking-[0.12em]">{c.cheque_number}</Num> : '—'],
+    [dateWord || (c.transfer ? 'حُوّل' : 'استُلم'), c.date ? <Num>{fmtDate(c.date)}</Num> : '—'],
+  ];
+  const label = 'block text-sm text-muted';
   return (
-    <div className="cut mt-5 flex min-h-[176px] animate-rise flex-col bg-brand px-5 pb-3 pt-4 text-white">
-      <div className="text-sm">{where}{c.status ? <> · <span className="font-semibold">{statusText(c.status)}</span></> : null}</div>
-      <h1 className="m-0 mt-2 text-base font-semibold leading-snug [overflow-wrap:anywhere]" style={sharedStyle(true, 'cust')}>{c.customer}</h1>
-      <BigAmount value={c.amount} className="text-right text-4xl max-[360px]:text-3xl" unitClassName="opacity-100" style={sharedStyle(true, 'amt')} />
-      <div className="mt-auto flex justify-between gap-3 border-t border-dashed border-line-on-dark pt-2 text-sm">
-        <span>{c.cheque_number && !c.transfer ? <Num className="tracking-[0.18em]">{'N° ' + c.cheque_number}</Num> : null}</span>
-        {c.date ? <span>{dateWord || (c.transfer ? 'حُوّل' : 'استُلم')} <Num>{fmtDate(c.date).slice(0, 5)}</Num></span> : null}
+    <div className="cut mt-4 animate-rise bg-line p-px dark:bg-transparent">
+      <div className="cut paper px-5 pb-4 pt-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0"><span className={label}>{from}</span>
+            <div className="text-lg font-semibold leading-snug [overflow-wrap:anywhere]" style={sharedStyle(true, 'cust')}>{c.customer}</div></div>
+          <div className="flex-none text-end"><span className={label}>{c.transfer ? 'تحويل بنكي' : bankWord}</span>
+            <span className="text-base font-semibold">{c.transfer ? c.location : c.destination ? DEST_LABELS[c.destination] || c.destination : 'غير محددة'}</span></div>
+        </div>
+        <div className="my-5" style={sharedStyle(true, 'amt')}><Money big value={c.amount} /></div>
+        <div className="flex justify-between gap-4 border-t border-dashed border-line-strong pt-3">
+          {cells.map(([k, v], i) => <div key={k} className={cn('min-w-0', i && 'text-end')}><span className={label}>{k}</span><span className="text-base font-semibold">{v}</span></div>)}
+        </div>
       </div>
     </div>
   );
@@ -313,7 +316,7 @@ function ChequePath({ d }: { d: Detail }) {
   type Step = { label: string; when: string; state: 'done' | 'now' | 'todo'; alert?: boolean };
   const st: string = d.status || '';
   const days = d.date ? Math.max(0, Math.round((Date.parse(todayIso()) - Date.parse(String(d.date).slice(0, 10))) / 86_400_000)) : 0;
-  const short = (iso?: string) => (iso ? fmtDate(iso).slice(0, 5) : '—');
+  const short = (iso?: string) => (iso ? fmtDate(iso).slice(0, 5) : '');
   const deposited = !!d.deposit_date || st === 'مودع في البنك' || st === 'محصّل' || st === 'مرفوض';
   // التحويل: سُجّل، ثم في البنك من يوم إيداعه (أو وصوله للتحويل القديم)، ثم حُصّل
   if (d.transfer) {
@@ -321,16 +324,16 @@ function ChequePath({ d }: { d: Detail }) {
     // تحويل قديم سُجّل في زوهو في الحوزة، دون حالة ولا إيداع: لا نقول إنه في البنك
     const notYet = !st && !d.deposits.length && d.account === 'Cheques in Hand';
     const tSteps: Step[] = [
-      { label: 'سُجّل' + (d.created_by ? ' · ' + d.created_by : ''), when: '', state: 'done' },
-      { label: `في ${d.transfer}` + (inBank ? ' · ' + daysText(days) : ''), when: notYet ? '' : short(d.deposit_date || d.date), state: notYet ? 'todo' : inBank ? 'now' : 'done' },
+      { label: 'سُجّل', when: '', state: 'done' },
+      { label: `في ${d.transfer}`, when: notYet ? '' : inBank ? daysText(days) : short(d.deposit_date || d.date), state: notYet ? 'todo' : inBank ? 'now' : 'done' },
       { label: 'حُصّل', when: '', state: st === 'محصّل' ? 'now' : 'todo' },
     ];
     return <PathList title="مسار التحويل" steps={tSteps} />;
   }
   const steps: Step[] = [
-    { label: 'سُجّل' + (d.created_by ? ' · ' + d.created_by : ''), when: short(d.date), state: 'done' },
+    { label: 'سُجّل', when: short(d.date), state: 'done' },
     st === 'في الحوزة'
-      ? { label: 'في الحوزة · ' + daysText(days), when: 'الآن', state: 'now' }
+      ? { label: 'في الحوزة', when: daysText(days), state: 'now' }
       : { label: 'في الحوزة', when: '', state: 'done' },
   ];
   if (st === 'مظهّر لمورد') steps.push({ label: 'ظُهّر لمورد', when: 'الآن', state: 'now' });
@@ -344,25 +347,18 @@ function ChequePath({ d }: { d: Detail }) {
 }
 
 type PathStep = { label: string; when: string; state: 'done' | 'now' | 'todo'; alert?: boolean };
+// المراحل في صف واحد: خط أسود لما تم، وأحمر للحالية، ورمادي للقادمة
 function PathList({ title, steps }: { title: string; steps: PathStep[] }) {
   return (
-    <Block title={title}>
-      <ol className="m-0 list-none p-0">
-        {steps.map((s, i) => (
-          <li key={i} className="flex items-stretch gap-3" aria-current={s.state === 'now' ? 'step' : undefined}>
-            <div className="flex w-4 flex-none flex-col items-center">
-              <span aria-hidden className={cn('cut-xs mt-1 size-4 flex-none',
-                s.state === 'done' ? 'bg-foreground' : s.state === 'now' ? 'bg-brand' : 'bg-line-strong')} />
-              {i < steps.length - 1 ? <span aria-hidden className={cn('w-0.5 flex-1', s.state === 'done' ? 'bg-foreground' : 'bg-line')} /> : null}
-            </div>
-            <div className="flex flex-1 justify-between gap-2 pb-2">
-              <span className={cn(s.state === 'todo' ? 'text-muted' : 'font-semibold', s.alert && 'text-danger')}>{s.label}</span>
-              {s.when ? <span className="text-sm text-muted">{s.when}</span> : null}
-            </div>
-          </li>
-        ))}
-      </ol>
-    </Block>
+    <ol aria-label={title} className="m-0 mt-4 flex list-none gap-2 p-0">
+      {steps.map((s, i) => (
+        <li key={i} aria-current={s.state === 'now' ? 'step' : undefined}
+          className={cn('min-w-0 flex-1 border-t-4 pt-2 text-sm leading-snug', s.state === 'done' ? 'border-foreground' : s.state === 'now' ? 'border-brand' : 'border-line')}>
+          <span className={cn('block', s.state === 'todo' ? 'text-muted' : 'font-semibold', s.alert && 'text-danger')}>{s.label}</span>
+          {s.when ? <span className="block text-muted">{s.when}</span> : null}
+        </li>
+      ))}
+    </ol>
   );
 }
 

@@ -10,7 +10,8 @@ import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdown';
 import { Segmented } from '@/components/ui/segmented';
 import { Amount, Ltr, Num } from '@/components/ltr';
-import { ErrorBox, FormError, Note, SkeletonList, Slab, SlabTop } from '@/components/shell';
+import { PlainTop, TOP_TOOL } from '@/components/plain';
+import { ErrorBox, FormError, HomeButton, Note, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff, type Me } from '@/lib/api';
 import { navigate } from '@/lib/back';
@@ -64,14 +65,15 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
   useEffect(() => { reload(); }, [reload]);
 
   const face = (o: { vendor: string; amount: number; cheque_number: string; date: string; location: string }, bank: string, transfer: boolean) => (
-    <ChequeFace dateWord={transfer ? 'حُوّل' : 'سُلّم'} c={{ transfer: transfer ? bank : null, customer: o.vendor, amount: o.amount, cheque_number: o.cheque_number, date: o.date, location: o.location, destination: bank }} />
+    <ChequeFace from="إلى" bankWord="من" dateWord={transfer ? 'حُوّل' : 'سُلّم'} c={{ transfer: transfer ? bank : null, customer: o.vendor, amount: o.amount, cheque_number: o.cheque_number, date: o.date, location: o.location, destination: bank }} />
   );
   const title = (n?: string, transferBank?: string) => (transferBank ? <>تحويل من {transferBank}</> : n ? <>شيك صادر <Num>{n}</Num></> : 'شيك صادر');
 
   if (!d) {
     return (
       <>
-        <Slab><SlabTop onBack={onBack} extra={preview ? title(preview.cheque_number, preview.kind === 'transfer' ? preview.bank || 'البنك' : undefined) : 'دفعة صادرة'} />{preview && !error ? face(preview, preview.bank, preview.kind === 'transfer') : null}</Slab>
+        <PlainTop title={preview ? title(preview.cheque_number, preview.kind === 'transfer' ? preview.bank || 'البنك' : undefined) : 'دفعة صادرة'} onBack={onBack} end={<HomeButton />} />
+        {preview && !error ? face(preview, preview.bank, preview.kind === 'transfer') : null}
         {error ? <><ErrorBox>{error}</ErrorBox><Button className="mt-3 w-full" onClick={() => { setError(''); reload(); }}>أعد المحاولة</Button></> : <SkeletonList rows={4} />}
       </>
     );
@@ -81,12 +83,11 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
   const guard = (run: () => void) => () => { if (d.blocker) toast(d.blocker, 'warn'); else run(); };
   return (
     <>
-      <Slab>
-        <SlabTop onBack={onBack} extra={title(d.cheque_number, d.transfer ? d.bank_label || 'البنك' : undefined)} end={(
+      <PlainTop title={title(d.cheque_number, d.transfer ? d.bank_label || 'البنك' : undefined)} onBack={onBack} end={<>
           <Menu dir="rtl">
             <MenuTrigger asChild>
-              <button type="button" aria-label={d.transfer ? 'المزيد: حذف' : 'المزيد: تعديل أو حذف'} className="flex size-11 flex-none items-center justify-center bg-hero-raised text-white active:bg-press-on-dark">
-                <MoreHorizontal aria-hidden className="size-5.5" />
+              <button type="button" aria-label={d.transfer ? 'المزيد: حذف' : 'المزيد: تعديل أو حذف'} className={TOP_TOOL}>
+                <MoreHorizontal aria-hidden className="size-6" />
               </button>
             </MenuTrigger>
             <MenuContent align="end" className="min-w-[280px]">
@@ -100,10 +101,9 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
               </MenuItem>
             </MenuContent>
           </Menu>
-        )} />
-        {face(d, d.bank_label, d.transfer)}
-      </Slab>
-      <div className="mt-4 flex flex-col gap-3" aria-live="polite">
+          <HomeButton /></>} />
+      {face(d, d.bank_label, d.transfer)}
+      <div className="mt-6 flex flex-col gap-7" aria-live="polite">
         {editing ? <OutEditPanel d={d} onSaved={reload} onCancel={() => setEditing(false)} /> : null}
         {d.unsettled ? <Note tone="alert">بانتظار التحقق: انقطع الرد أثناء عملية على هذا الشيك. {isAdmin ? 'تحقق في زوهو، ثم احسمها في «الإدارة»، ثم «التحقق».' : 'أخبر المدير ليتحقق منها.'}</Note> : null}
 
@@ -112,7 +112,7 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
             <ChequeImage out id={d.id} hasImage v={d.version} size="big" />
             <figcaption className="mt-1 text-sm text-muted">اضغط الصورة لتكبيرها</figcaption>
           </figure>
-        ) : <div className="flex min-h-11 items-center justify-center bg-surface-alt p-2 text-center text-sm text-soft">{d.transfer ? 'لا توجد صورة لهذا التحويل' : 'لا توجد صورة لهذا الشيك'}</div>}
+        ) : <div className="flex min-h-11 items-center justify-center bg-tile p-2 text-center text-sm text-muted">{d.transfer ? 'لا توجد صورة لهذا التحويل' : 'لا توجد صورة لهذا الشيك'}</div>}
 
         <Block title={d.transfer ? 'بيانات التحويل' : 'بيانات الشيك'}>
           <dl className="m-0 flex flex-col">
@@ -249,7 +249,7 @@ function OutEditPanel({ d, onSaved, onCancel }: { d: OutDetail; onSaved: () => v
   }
 
   return (
-    <Block strong title="تعديل الشيك" innerRef={box}>
+    <Block title="تعديل الشيك" innerRef={box}>
       <div className="flex flex-col gap-4 py-2">
         <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
           <BigInput label="المبلغ (دج)" inputMode="decimal" value={amount} onChange={(x) => setAmount(x.target.value)} className="text-2xl" />
