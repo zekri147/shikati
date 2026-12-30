@@ -22,10 +22,10 @@ const PHOTO_SIDE = 1400;
 
 type Pick = { id: string; title: string };
 type Kind = Pick & { hint: string | null; cars: Pick[] | null };
-type Options = { available: number; held: number; limit: number; photo_from: number; note_min: number; kinds: Kind[] };
+type Options = { available: number; held: number; limit: number | null; photo_from: number; note_min: number; kinds: Kind[] };
 type Preview = { label: string; approval: boolean; repeated: number; after: number };
 
-export function ExpenseForm() {
+export function ExpenseForm({ isAdmin }: { isAdmin: boolean }) {
   const [data, setData] = useState<Options | null>(null);
   const [kind, setKind] = useState<Kind | null>(null);
   const [car, setCar] = useState<Pick | null>(null);
@@ -55,7 +55,7 @@ export function ExpenseForm() {
   async function submit() {
     setError('');
     if (missing.length) { setLoud(true); return; }
-    if (locked.current) { setError('المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.'); return; }
+    if (locked.current) { setError(`المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة${isAdmin ? ' قبل أن تحسمها من «التحقق».' : '، وأخبر المدير ليتحقق.'}`); return; }
     setChecking(true);
     try { setConfirm(await api<Preview>('/api/m/box/expense/preview', { method: 'POST', body })); }
     catch (e) { setError(errText(e)); } finally { setChecking(false); }
@@ -68,12 +68,12 @@ export function ExpenseForm() {
         {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-foreground" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
       </div>}>
       <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={data?.kinds || []} empty={error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
-        foot="السحب الشخصي والأجور والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. إن لم تجد النوع فاسأل المدير."
+        foot={isAdmin ? 'السحب الشخصي والأجور والإيجار المسبق تحويل لا مصروف: سجّلها من «سلّمت». وما لا تجد نوعه سجّله في زوهو.' : 'السحب الشخصي والأجور والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. إن لم تجد النوع فاسأل المدير.'}
         meta={(k) => k.hint} onChange={(k) => { setKind(k); if (car && !k.cars?.some((c) => c.id === car.id)) setCar(null); }} />
       {kind?.cars ? <PickField label="السيارة" placeholder="لأي سيارة؟" value={car} options={kind.cars} onChange={setCar} /> : null}
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>
-        : data && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
+        : data?.limit && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
       <label className="flex flex-col gap-0.5 text-sm text-muted">الوصف: ماذا دفعت ولمن
         <input dir="auto" autoComplete="off" maxLength={150} value={note} onChange={(e) => setNote(e.target.value)}
           className="h-12 w-full border-0 border-b-2 border-foreground bg-transparent px-0 text-base text-foreground outline-offset-4" />
@@ -82,7 +82,7 @@ export function ExpenseForm() {
       {error ? <FormError>{error}</FormError> : null}
       <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ قراءة الرصيد…" label="سجّل المصروف" amount={value} onSubmit={submit} />
       {confirm && value ? (
-        <ExpenseConfirm requestId={requestId} body={{ ...body, image: image || undefined }} amount={value} note={note.trim()} image={image} p={confirm} onClose={(done, cut) => {
+        <ExpenseConfirm isAdmin={isAdmin} requestId={requestId} body={{ ...body, image: image || undefined }} amount={value} note={note.trim()} image={image} p={confirm} onClose={(done, cut) => {
           setConfirm(null);
           if (cut) locked.current = true;
           if (done) {
@@ -124,8 +124,8 @@ function ReceiptShot({ image, must, from, onImage, onError }: { image: string; m
 
 type Saved = { state: string; warning: string | null };
 
-function ExpenseConfirm({ requestId, body, amount, note, image, p, onClose }: {
-  requestId: React.MutableRefObject<string>; body: object; amount: number; note: string; image: string; p: Preview; onClose: (done: Saved | null, cut: boolean) => void;
+function ExpenseConfirm({ isAdmin, requestId, body, amount, note, image, p, onClose }: {
+  isAdmin: boolean; requestId: React.MutableRefObject<string>; body: object; amount: number; note: string; image: string; p: Preview; onClose: (done: Saved | null, cut: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
@@ -158,7 +158,7 @@ function ExpenseConfirm({ requestId, body, amount, note, image, p, onClose }: {
       </dl>
       <p className="text-sm text-muted">{p.approval
         ? 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
-        : 'يخرج المبلغ من صندوقك الآن، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.'}</p>
+        : isAdmin ? 'يخرج المبلغ من صندوقك الآن، دون انتظار موافقة. وتستطيع حذفه من حركات صندوقك.' : 'يخرج المبلغ من صندوقك الآن، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.'}</p>
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
         {!cut ? <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التسجيل…' : p.approval ? 'أرسله للموافقة' : p.repeated ? 'سجّله مرة ثانية' : 'سجّل المصروف'}</Button> : null}

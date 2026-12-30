@@ -75,7 +75,7 @@ export async function linkedBox(env: Env, user: User): Promise<string> {
 // صندوق المستخدم للكتابة فيه
 export async function boxOf(env: Env, user: User): Promise<Box> {
   const id = await linkedBox(env, user);
-  if (!id) throw new HttpError(409, 'لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».');
+  if (!id) throw new HttpError(409, user.role === 'admin' ? 'اربط صندوقك بحسابك أولاً، من «الإدارة»، ثم «المستخدمون».' : 'لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».');
   const box = (await listBoxes(env)).data.find((b) => b.id === id);
   if (!box || !isStaffBox(box)) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
   return box;
@@ -106,8 +106,10 @@ const isOpen = (x: { state: string }) => ['waiting', 'pending', 'unknown'].inclu
 async function handleList(env: Env, user: User, refresh: boolean): Promise<Response> {
   // حالة إقفال كل صندوق أولاً: تقرأ الأرصدة والحركات معاً، فتكون القائمة بعدها بالأرصدة نفسها
   const closes = await closeStates(env, refresh);
-  const [s, who, handovers, expenses, gaps] = await Promise.all([listBoxes(env, refresh), holders(env), handoverRows(env, user), expenseRows(env, user), gapRows(env)]);
+  const [mine, s, who, handovers, expenses, gaps] = await Promise.all([linkedBox(env, user), listBoxes(env, refresh), holders(env), handoverRows(env, user), expenseRows(env, user), gapRows(env)]);
   return json({
+    // صندوق المدير نفسه إن رُبط بحسابه: عملياته في أعلى الشاشة
+    mine: s.data.some((b) => b.id === mine && isStaffBox(b)) ? mine : '',
     at: s.at, today: todayAlgiers(), handovers: handovers.filter(isOpen), expenses: expenses.filter(isOpen), gaps,
     boxes: s.data.map((b) => ({ id: b.id, title: b.name, balance: b.balance, close: closes.find((c) => c.box === b.id)?.close || null, group: b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
       // السالب أولاً، ثم الأكبر رصيداً

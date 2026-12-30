@@ -14,6 +14,7 @@ import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } fro
 // الصندوق من ربط المدير، والتاريخ يوم التسجيل، والموقع من الصندوق: لا يختار الموظف شيئاً منها.
 // حتى LIMIT يُسجَّل فوراً. وفوقه ينتظر موافقة المدير: لا شيء في زوهو، والمبلغ محجوز من المتاح في الصندوق.
 // الموظف يحذف مصروفه في يومه، والمدير متى شاء.
+// ومنذ 30/12/2026 (بموافقة ZEKRI): المدير يصرف من صندوقه هو أيضاً، دون انتظار موافقة لأنه من يوافق.
 // القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
 
 export const LIMIT = 20_000;       // حد ZEKRI
@@ -81,18 +82,13 @@ interface Row {
 const COLS = 'request_id, state, user_id, display_name, box, box_name, account_id, kind, amount, note, date, again, photo, decided_by, expense_id, message, created_at';
 const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cash_expenses WHERE request_id = ?`).bind(id).first<Row>();
 
-function repOnly(user: User) {
-  if (user.role === 'admin') throw new HttpError(403, 'المصروف يسجّله الموظف من صندوقه.');
-}
-
 // ——— ما يحتاجه النموذج: الأنواع والسيارات والمتاح ———
 
 export async function expenseOptions(env: Env, user: User): Promise<Response> {
-  repOnly(user);
   const box = await boxOf(env, user);
   const held = await heldOf(env, box.id);
   return json({
-    available: round2(box.balance - held), held, limit: LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN,
+    available: round2(box.balance - held), held, limit: user.role === 'admin' ? null : LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN,
     kinds: KINDS.map((k) => ({ id: k.id, title: k.title, hint: k.hint || null, cars: k.account ? null : VEHICLES.map((v) => ({ id: v.id, title: v.title })) })),
   });
 }
@@ -111,7 +107,6 @@ async function sameToday(env: Env, box: string, amount: number, date: string): P
 }
 
 async function readPlan(env: Env, user: User, b: Body) {
-  repOnly(user);
   const amount = round2(Number(b.amount));
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
   const kind = KINDS.find((k) => k.id === str(b.kind));
@@ -129,7 +124,7 @@ async function readPlan(env: Env, user: User, b: Body) {
   const available = round2(box.balance - held);
   if (available < amount) throw short(held);
   const date = todayAlgiers();
-  return { amount, account, label, note, box, boxName: box.name, held, available, date, approval: amount > LIMIT, repeated: await sameToday(env, box.id, amount, date) };
+  return { amount, account, label, note, box, boxName: box.name, held, available, date, approval: amount > LIMIT && user.role !== 'admin', repeated: await sameToday(env, box.id, amount, date) };
 }
 const short = (held: number) => new HttpError(409, held > 0
   ? 'المبلغ أكبر من المتاح في صندوقك: جزء من رصيده في تسليم أو مصروف لم ينتهِ بعد.' : 'المبلغ أكبر من رصيد صندوقك. لا يُسجَّل مصروف بنقد ليس فيه.');
@@ -141,7 +136,6 @@ export async function handleExpensePreview(req: Request, env: Env, user: User): 
 
 export async function handleExpense(req: Request, env: Env, user: User): Promise<Response> {
   const b = await readJson<Body>(req);
-  repOnly(user);
   const id = str(b.request_id);
   if (!REQUEST_RE.test(id)) throw new HttpError(400, 'طلب غير صالح. أعد فتح الشاشة.');
   const again = await getRow(env, id);

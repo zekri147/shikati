@@ -185,6 +185,29 @@ ok('ويُحذف فيعود المبلغ', moved?.remove && (await boss('/api/m/
 ok('ومن بنك إلى الخزنة', (await pay({ from: CPA, to: SAFE, amount: 50000 })).s === 200 && (await safeNow()) === s0 + 50000);
 ok('المنقطع لا يُعاد، ويظهر في «التحقق»', (await pay({ amount: 4444 })).s === 504 && (await pay({ amount: 4444 })).s === 409 && (await log('FUND')) === f0 + 3 && JSON.stringify((await boss('/api/admin/stuck')).d).includes('Drawings – Zakaria'));
 
+// ——— صندوق المدير نفسه ———
+const OWN = '7418406000002900904';
+const bid = users.find((u) => u.role === 'admin').id;
+const link = (account) => boss(`/api/admin/users/${bid}/box`, { account });
+const spend = (o = {}) => boss('/api/m/box/expense', { request_id: randomUUID(), kind: 'goods', amount: 4000, note: 'نقل بضاعة', ...o });
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const own = async () => (await boss('/api/m/box/list')).d.boxes.find((b) => b.id === OWN).balance;
+let posts = await writes();
+ok('المدير بلا صندوق مربوط: لا قبض ولا مصروف', (await boss('/api/m/box/list')).d.mine === '' && (await spend()).s === 409 && (await writes()) === posts);
+await link(OWN);
+ok('وبعد الربط يظهر صندوقه', (await boss('/api/m/box/list')).d.mine === OWN && (await boss('/api/m/box/expense/options')).d.limit === null);
+await pay({ from: SAFE, to: OWN, amount: 100000 });
+posts = await writes();
+ok('مصروفه لا يتجاوز رصيده، والوصل إجباري فوق 5,000', (await spend({ amount: 100001, image: PNG })).s === 409 && (await spend({ amount: 6000 })).s === 400 && (await writes()) === posts);
+const once = { request_id: randomUUID(), amount: 30000, image: PNG };
+r = await Promise.all([spend(once), spend(once), spend(once)]);
+ok('فوق 20,000 يُسجَّل فوراً، ومرة واحدة', r.some((x) => x.d?.state === 'done') && (await own()) === 70000, r);
+ok('والموظف ينتظر الموافقة كما كان', (await amine('/api/m/box/expense/preview', { kind: 'goods', amount: 30000, note: 'نقل بضاعة' })).d?.approval === true);
+r = await boss('/api/m/box/receipt', { request_id: randomUUID(), customer_id: '7418400000100001', amount: 1500, location: 'EL EULMA' });
+ok('ويقبض في صندوقه', r.s === 200 && (await own()) === 71500, r);
+ok('ويحذف القبض والمصروف', (await boss('/api/m/box/receipts/undo', { payment_id: r.d.payment_id })).s === 200 && (await boss('/api/m/box/expenses/undo', { id: once.request_id })).s === 200 && (await own()) === 100000);
+await pay({ from: OWN, to: SAFE, amount: 100000 }); await link('');
+
 // ——— المطابقة في زوهو ———
 const recs = async (b = BOX) => (await fetch(`${Z}/__recs/${b}`)).json();
 const next = (how) => fetch(`${Z}/__rec/${how}`);
@@ -194,18 +217,18 @@ const zs = async () => (await state()).zoho.state;
 // ما انقطع رده: يُعامل كأنه مضت عليه دقائق
 const older = () => d1('execute', 'shikati', '--command', "UPDATE box_reconciliations SET started_at = datetime('now', '-10 minutes') WHERE state IN ('pending', 'unknown')");
 const old = (await recs())[0];
-ok('لا مطابقة مع فرق ولا طلب إعادة عدّ', (await sync()).d.zoho.state === null && (await log('REC')) === 0);
+ok('لا مطابقة مع فرق ولا طلب إعادة عدّ', (await sync()).d.zoho.state === null && (await log('REC ')) === 0);
 await shut(187500);
 ok('العدّ المطابق ينتظر مطابقته', (await zs()) === 'todo');
 await Promise.all([sync(), sync(), sync()]);
 r = await recs();
-ok('ثلاثة طلبات: مطابقة واحدة مكتملة حتى اليوم', (await log('REC')) === 2 && r.length === 2 && r[0].status === 'reconciled' && r[0].end_date === today && r[0].closing === 187500 && r[0].start_date > old.end_date && r[0].ids === 4 && (await zs()) === 'done', r);
+ok('ثلاثة طلبات: مطابقة واحدة مكتملة حتى اليوم', (await log('REC ')) === 2 && r.length === 2 && r[0].status === 'reconciled' && r[0].end_date === today && r[0].closing === 187500 && r[0].start_date > old.end_date && r[0].ids === 4 && (await zs()) === 'done', r);
 await tick('13'); await sync(); await sync(boss, BOX);
-ok('ولا تتكرر من المهمة ولا من المدير', (await log('REC')) === 2);
+ok('ولا تتكرر من المهمة ولا من المدير', (await log('REC ')) === 2);
 r = await boss('/api/m/box/handovers/undo', { id: ho.id });
 ok('حركة مطابَقة لا تُحذف', r.s === 409 && /المطابقة/.test(r.d.error), r);
 await shut(187500); await sync();
-ok('عدّ ثانٍ بالمبلغ نفسه: لا كتابة', (await log('REC')) === 2 && (await zs()) === 'covered');
+ok('عدّ ثانٍ بالمبلغ نفسه: لا كتابة', (await log('REC ')) === 2 && (await zs()) === 'covered');
 await shut(187000, { reason: 'نقصت فكة', seen: -500 });
 r = await recs();
 ok('عدّ جديد بفرق يلغي مطابقة يومه', r.length === 1 && r[0].reconciliation_id === old.reconciliation_id && (await state()).zoho.live === null, r);
@@ -216,11 +239,11 @@ ok('رفض الإقفال: لا تبقى مسودة', (await recs()).length === 
 await next('scope'); r = (await sync(boss, BOX)).d; await next('off');
 ok('رمز دون الصلاحية: يقوله للمدير', r.zoho.state === 'failed' && /تجديد/.test(r.zoho.message), r);
 await next('cut-put'); await sync(boss, BOX);
-const w2 = await log('REC');
+const w2 = await log('REC ');
 await sync(boss, BOX); await tick('13');
-ok('انقطع الرد: بانتظار التحقق ولا يُعاد', (await zs()) === 'unknown' && (await log('REC')) === w2 && (await boss('/api/admin/stuck')).d.items.some((x) => x.kind === 'box_reconcile'));
+ok('انقطع الرد: بانتظار التحقق ولا يُعاد', (await zs()) === 'unknown' && (await log('REC ')) === w2 && (await boss('/api/admin/stuck')).d.items.some((x) => x.kind === 'box_reconcile'));
 older(); await tick('13');
-ok('ثم يعرف بالقراءة أنها تمّت', (await zs()) === 'done' && (await log('REC')) === w2, [(await state()).zoho, w2, await log('REC')]);
+ok('ثم يعرف بالقراءة أنها تمّت', (await zs()) === 'done' && (await log('REC ')) === w2, [(await state()).zoho, w2, await log('REC ')]);
 ok('التراجع للمدير وحده', (await undoRec(amine)).s === 403 && (await recs()).length === 2);
 await next('cut-delete');
 ok('تراجع انقطع رده: لا يُعاد', (await undoRec()).s === 504 && (await undoRec()).s === 409);
