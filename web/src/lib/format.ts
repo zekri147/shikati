@@ -133,3 +133,6 @@ export const initials = (name: string) => {
 
 export const newRequestId = () =>
   crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+
+// اسم من زوهو داخل جملة عربية: معزول الاتجاه، وإلا انقلب القوس في آخره
+export const iso = (t: string) => `\u2068${t}\u2069`;

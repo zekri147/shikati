@@ -140,7 +140,7 @@ function AllBoxes({ me }: { me: Me }) {
               </section>
             ) : null;
           })}
-          {data.boxes.length ? <Button asChild className="mt-4 w-full py-3"><a href="#box/give" data-op="give">سلّم من خزنة أو إليها</a></Button> : <Empty>لا صناديق نشطة في زوهو.</Empty>}
+          {data.boxes.length ? <Button asChild className="mt-4 w-full py-3"><a href="#box/give" data-op="give">سلّم أو حوّل نقداً</a></Button> : <Empty>لا صناديق نشطة في زوهو.</Empty>}
         </>
       )}
       {picked ? <EntryCard e={picked.e} refuse={picked.refuse} isAdmin onClose={(changed) => { setPicked(null); if (changed) load(true); }} /> : null}

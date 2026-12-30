@@ -122,7 +122,7 @@ export async function notifyCash(env: Env, actor: User, kind: 'give' | 'accept' 
       accept: ['أُكّد استلام النقد', `أكّد ${actor.display_name} استلام ${m}، فخرج المبلغ من صندوقك.`],
       refuse: ['رُفض استلام النقد', `رفض ${actor.display_name} استلام ${m}، فبقي المبلغ في صندوقك.`],
       cancel: ['أُلغي تسليم النقد', `ألغى ${actor.display_name} تسليم ${m}، فبقي المبلغ في صندوقك.`],
-      direct: ['نقد سجّله المدير', `نقل ${actor.display_name} ${m} من ${r.from_name} إلى ${r.to_name}.`],
+      direct: ['نقد سجّله المدير', `نقل ${actor.display_name} ${m} من \u2068${r.from_name}\u2069 إلى \u2068${r.to_name}\u2069.`],
     };
     await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: CASH_URL, tag: kind === 'give' ? 'cash-in' : 'cash-out', chime: true });
   } catch (e) {

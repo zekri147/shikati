@@ -1,5 +1,6 @@
 // تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): من يسلّم يختار المستلم والمبلغ، والمستلم يؤكد أو يرفض من شاشة الصندوق.
 // لا شيء في زوهو قبل التأكيد. والمدير يسلّم من الخزنتين وإليهما مباشرة، ويحذف المسجّل.
+// ومنذ 30/12/2026 (بموافقة ZEKRI): المدير يحوّل أيضاً بين صندوق أو خزنة وحساب آخر في زوهو (الشركاء والأجور والبنوك…)، من الشاشة نفسها.
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ التحويل.
 import { useEffect, useRef, useState } from 'react';
 import { Amount, Num } from '@/components/ltr';
@@ -8,7 +9,7 @@ import { toast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { api, errText, isCutOff, isRefused, type Me } from '@/lib/api';
-import { fmtDate, newRequestId, parseAmount } from '@/lib/format';
+import { fmtDate, iso, newRequestId, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
 import { placeHash } from '@/lib/places';
@@ -16,11 +17,13 @@ import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell } from '@/features/cheques/regkit';
 import { PickField } from './pick';
 
-type Option = { id: string; title: string; confirmer?: string | null; safe?: boolean; mine?: boolean; balance?: number };
-type Boxes = { from: { id: string; balance: number; held: number; available: number } | null; boxes: Option[] };
-type Preview = { from: string; to: string; direct: boolean; confirmer: string | null; held: number; balance: number; after: number; to_after: number | null };
+type Option = { id: string; title: string; confirmer?: string | null; safe?: boolean; mine?: boolean; balance?: number; group?: string; account?: boolean };
+type Boxes = { from: { id: string; balance: number; held: number; available: number } | null; boxes: Option[]; accounts?: Option[] };
+type Preview = { from: string; to: string; direct: boolean; account: boolean; confirmer: string | null; held: number; balance: number | null; after: number | null; to_after: number | null };
 
-const boxMeta = (o: Option) => (o.balance !== undefined ? <Amount value={o.balance} /> : o.confirmer ? null : 'يؤكده المدير');
+const boxMeta = (o: Option) => (o.account ? null : o.balance !== undefined ? <Amount value={o.balance} /> : o.confirmer ? null : 'يؤكده المدير');
+// للمدير: أحد الطرفين خزنة، أو يسلّم من صندوقه هو إلى موظف، أو صندوق وحساب آخر
+const canPair = (from: Option, to: Option) => from.id !== to.id && (from.account ? !to.account : !!(to.account || from.safe || from.mine || to.safe));
 const NO_BOX = 'لا صندوق آخر يُسلَّم إليه.';
 
 export function HandoverForm({ me }: { me: Me }) {
@@ -36,7 +39,7 @@ export function HandoverForm({ me }: { me: Me }) {
   const [confirm, setConfirm] = useState<Preview | null>(null);
   const requestId = useRef(newRequestId());
   const locked = useRef(false);
-  useEffect(() => { document.title = isAdmin ? 'تسليم نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then(setData).catch((e) => setError(errText(e))); }, []);
+  useEffect(() => { document.title = isAdmin ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then(setData).catch((e) => setError(errText(e))); }, []);
   useFixedBottom(112, true);
 
   const value = parseAmount(amount);
@@ -46,8 +49,8 @@ export function HandoverForm({ me }: { me: Me }) {
   if (!value) missing.push('المبلغ');
   const body = { from: from?.id, to: to?.id, amount: value, note };
 
-  // للمدير: أحد الطرفين خزنة، أو يسلّم من صندوقه هو إلى موظف
-  const targets = (data?.boxes || []).filter((b) => !isAdmin || (b.id !== from?.id && (!from || from.safe || from.mine || b.safe)));
+  const all = [...(data?.boxes || []).map((b) => (isAdmin ? { ...b, group: b.safe ? 'الخزنتان' : 'الصناديق' } : b)), ...(data?.accounts || [])];
+  const targets = all.filter((b) => !isAdmin || !from || canPair(from, b));
 
   async function submit() {
     setError('');
@@ -60,29 +63,29 @@ export function HandoverForm({ me }: { me: Me }) {
 
   const mine = data?.from;
   return (
-    <RegisterShell title={isAdmin ? 'تسليم نقد' : 'سلّمت نقداً'} onClose={() => goTo(placeHash('box'))}
+    <RegisterShell title={isAdmin ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'} onClose={() => goTo(placeHash('box'))}
       top={<div className="mb-0 mt-4 text-base text-muted">
-        {isAdmin ? <p className="m-0">من خزنة أو إليها. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
+        {isAdmin ? <p className="m-0">بين خزنة وصندوق، أو بينهما وبين حساب آخر. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
           <>
             <p className="m-0">يبقى المبلغ في صندوقك حتى يؤكد المستلم أنه وصله.</p>
             {mine ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={mine.available} className="font-semibold text-foreground" />{mine.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={mine.held} /></span> : null}</p> : null}
           </>
         )}
       </div>}>
-      {isAdmin ? <PickField meta={boxMeta} empty={NO_BOX} label="من" placeholder="اختر الخزنة أو الصندوق" value={from} options={data?.boxes || []} onChange={(o) => { setFrom(o); if (to && (to.id === o.id || !(o.safe || o.mine || to.safe))) setTo(null); }} /> : null}
-      <PickField meta={boxMeta} empty={NO_BOX} label={isAdmin ? 'إلى' : 'المستلم'} placeholder={isAdmin ? 'اختر الخزنة أو الصندوق' : 'اختر لمن سلّمت النقد'} value={to} options={targets} onChange={setTo} />
+      {isAdmin ? <PickField meta={boxMeta} empty={NO_BOX} label="من" placeholder="اختر الصندوق أو الحساب" value={from} options={all} onChange={(o) => { setFrom(o); if (to && !canPair(o, to)) setTo(null); }} /> : null}
+      <PickField meta={boxMeta} empty={NO_BOX} label={isAdmin ? 'إلى' : 'المستلم'} placeholder={isAdmin ? 'اختر الصندوق أو الحساب' : 'اختر لمن سلّمت النقد'} value={to} options={targets} onChange={setTo} />
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       <label className="flex flex-col gap-0.5 text-sm text-muted">ملاحظة (اختيارية)
         <input dir="auto" autoComplete="off" maxLength={100} value={note} onChange={(e) => setNote(e.target.value)}
           className="h-12 w-full border-0 border-b-2 border-foreground bg-transparent px-0 text-base text-foreground outline-offset-4" />
       </label>
       {error ? <FormError>{error}</FormError> : null}
-      <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ قراءة الرصيد…" label="سلّم النقد" amount={value} onSubmit={submit} />
+      <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ قراءة الرصيد…" label={from?.account || to?.account ? 'سجّل التحويل' : 'سلّم النقد'} amount={value} onSubmit={submit} />
       {confirm && value ? (
         <HandoverConfirm requestId={requestId} body={body} amount={value} note={note.trim()} p={confirm} onClose={(done, cut) => {
           setConfirm(null);
           if (cut) locked.current = true;
-          if (done) { toast(confirm.direct ? 'سُجّل التسليم في زوهو' : `سُلّم، وينتظر تأكيد ${confirm.confirmer || 'المدير'}`); goTo('#box'); }
+          if (done) { toast(confirm.account ? 'سُجّل التحويل في زوهو' : confirm.direct ? 'سُجّل التسليم في زوهو' : `سُلّم، وينتظر تأكيد ${confirm.confirmer || 'المدير'}`); goTo('#box'); }
         }} />
       ) : null}
     </RegisterShell>
@@ -112,21 +115,21 @@ function HandoverConfirm({ requestId, body, amount, note, p, onClose }: {
     }
   }
   return (
-    <Modal open={open} onClose={() => finish(false)} busy={busy} title="تأكيد تسليم نقد">
+    <Modal open={open} onClose={() => finish(false)} busy={busy} title={p.account ? 'تأكيد تحويل نقد' : 'تأكيد تسليم نقد'}>
       <dl className="m-0 mt-2 flex flex-col">
         <KV label="المبلغ"><Amount value={amount} className="font-display text-lg" /></KV>
         <KV label="من"><bdi>{p.from}</bdi></KV>
         <KV label="إلى"><bdi>{p.to}</bdi></KV>
         {note ? <KV label="ملاحظة"><bdi>{note}</bdi></KV> : null}
-        <KV label={p.direct ? 'يبقى في الأول' : 'يبقى لك بعده'}><Amount value={p.after} /></KV>
-        {p.to_after !== null ? <KV label="يصير في الثاني"><Amount value={p.to_after} /></KV> : null}
+        {p.after !== null ? <KV label={p.account ? 'يبقى في الصندوق' : p.direct ? 'يبقى في الأول' : 'يبقى لك بعده'}><Amount value={p.after} /></KV> : null}
+        {p.to_after !== null ? <KV label={p.account ? 'يصير في الصندوق' : 'يصير في الثاني'}><Amount value={p.to_after} /></KV> : null}
       </dl>
       <p className="text-sm text-muted">{p.direct
         ? 'يُسجَّل تحويل واحد في زوهو بتاريخ اليوم، دون انتظار تأكيد.'
         : `عُدّ النقد مع المستلم. يصل إشعار إلى ${p.confirmer || 'المدير'} ليؤكد، وتستطيع إلغاءه قبل ذلك.`}</p>
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
-        {!cut ? <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التسجيل…' : 'سلّم النقد'}</Button> : null}
+        {!cut ? <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التسجيل…' : p.account ? 'سجّل التحويل' : 'سلّم النقد'}</Button> : null}
         <Button disabled={busy} onClick={() => finish(false)}>{cut ? 'إغلاق' : 'رجوع للتعديل'}</Button>
       </ModalActions>
     </Modal>
@@ -134,6 +137,7 @@ function HandoverConfirm({ requestId, body, amount, note, p, onClose }: {
 }
 
 export type Handover = {
+  account?: boolean;
   id: string; txn: string | null; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; from: string; to: string; dir: 'in' | 'out' | ''; amount: number; note: string | null;
   by: string | null; confirmer: string; confirmed_by: string | null; at: string; date: string | null; accept: boolean; cancel: boolean; remove: boolean; message: string | null; blocker: string | null;
 };
@@ -159,16 +163,16 @@ export function HandoverCard({ h, start = '', onClose }: { h: Handover; start?: 
       finish(true);
     } catch (e) { setFailed(errText(e)); setBusy(''); }
   }
-  const TITLES = { '': h.accept ? 'هل وصلك هذا النقد؟' : 'تسليم نقد', refuse: 'رفض الاستلام', cancel: 'إلغاء التسليم', delete: 'حذف التسليم' };
+  const TITLES = { '': h.accept ? 'هل وصلك هذا النقد؟' : h.account ? 'تحويل نقد' : 'تسليم نقد', refuse: 'رفض الاستلام', cancel: 'إلغاء التسليم', delete: h.account ? 'حذف التحويل' : 'حذف التسليم' };
   const ASK = {
-    refuse: { text: `لم يصلك المبلغ، أو وصلك ناقصاً. يبقى في ${h.from}، ويصل إشعار إلى ${h.by || 'من سلّمه'}.`, ok: 'لم أستلمه', busy: 'جارٍ الرفض…' },
-    cancel: { text: `يبقى المبلغ في ${h.from}، ولا يُسجَّل شيء في زوهو.`, ok: 'ألغِ التسليم', busy: 'جارٍ الإلغاء…' },
-    delete: { text: `يعود المبلغ إلى ${h.from}. الحذف في زوهو نهائي، ويُسجَّل باسمك.`, ok: 'احذف التسليم', busy: 'جارٍ الحذف…' },
+    refuse: { text: `لم يصلك المبلغ، أو وصلك ناقصاً. يبقى في ${iso(h.from)}، ويصل إشعار إلى ${h.by || 'من سلّمه'}.`, ok: 'لم أستلمه', busy: 'جارٍ الرفض…' },
+    cancel: { text: `يبقى المبلغ في ${iso(h.from)}، ولا يُسجَّل شيء في زوهو.`, ok: 'ألغِ التسليم', busy: 'جارٍ الإلغاء…' },
+    delete: { text: `يعود المبلغ إلى ${iso(h.from)}. الحذف في زوهو نهائي، ويُسجَّل باسمك.`, ok: h.account ? 'احذف التحويل' : 'احذف التسليم', busy: 'جارٍ الحذف…' },
   };
   const ask = asking ? ASK[asking] : null;
   const notes: Record<Handover['state'], string | null> = {
     waiting: h.accept ? null : `ينتظر أن يؤكده ${h.confirmer}.`, pending: 'يُسجَّل الآن في زوهو. حدّث القائمة بعد قليل.', done: h.blocker,
-    refused: `رفضه ${h.confirmed_by || 'المستلم'}، فبقي المبلغ في ${h.from}.`, failed: 'لم يُسجَّل في زوهو، فبقي المبلغ في الصندوق الأول.',
+    refused: `رفضه ${h.confirmed_by || 'المستلم'}، فبقي المبلغ في ${iso(h.from)}.`, failed: 'لم يُسجَّل في زوهو، فلم يتغيّر شيء.',
     unknown: 'لم تُعرف نتيجته. يتحقق منه المدير في زوهو، ثم يحسمه من «الإدارة»، ثم «التحقق». لا تسلّمه مرة ثانية.',
   };
   return (
@@ -177,7 +181,7 @@ export function HandoverCard({ h, start = '', onClose }: { h: Handover; start?: 
         <KV label="المبلغ"><Amount value={h.amount} className="font-display text-lg" /></KV>
         <KV label="من"><bdi>{h.from}</bdi></KV>
         <KV label="إلى"><bdi>{h.to}</bdi></KV>
-        <KV label="سلّمه">{h.by}</KV>
+        <KV label={h.account ? 'سجّله' : 'سلّمه'}>{h.by}</KV>
         {h.state === 'done' && h.confirmed_by !== h.by ? <KV label="أكّده">{h.confirmed_by}</KV> : null}
         {h.state === 'done' && h.date ? <KV label="تاريخه في زوهو"><Num>{fmtDate(h.date)}</Num></KV> : null}
         {h.note ? <KV label="ملاحظة"><bdi>{h.note}</bdi></KV> : null}
@@ -201,7 +205,7 @@ export function HandoverCard({ h, start = '', onClose }: { h: Handover; start?: 
         </ModalActions>
       ) : (
         <ModalActions>
-          <Button variant="danger" onClick={() => setAsking(h.cancel ? 'cancel' : 'delete')}>{h.cancel ? 'إلغاء التسليم…' : 'حذف التسليم…'}</Button>
+          <Button variant="danger" onClick={() => setAsking(h.cancel ? 'cancel' : 'delete')}>{h.cancel ? 'إلغاء التسليم…' : h.account ? 'حذف التحويل…' : 'حذف التسليم…'}</Button>
           <Button onClick={() => finish(false)} autoFocus>إغلاق</Button>
         </ModalActions>
       )}
