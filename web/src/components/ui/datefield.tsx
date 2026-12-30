@@ -4,7 +4,7 @@ import { toast } from '@/components/toast';
 import { isoAddDays, longDate, shortDate, todayIso } from '@/lib/format';
 
 // حقل التاريخ: زرّا «اليوم» و«أمس» لأغلب الحالات، و«تاريخ آخر» يفتح تقويم الهاتف.
-// التاريخ المختار يُكتب تحتها بالعربية («السبت 7 نوفمبر»)، لأن تقويم الهاتف يتبع لغته
+// التاريخ المختار يُكتب فوقها بالعربية («السبت 7 نوفمبر»)، لأن تقويم الهاتف يتبع لغته
 // وقد يعرض الشهر قبل اليوم، فيُقرأ 11/07 جويلية بدل نوفمبر.
 export function DateField({ label, value, onChange, min, max, disabled, hint, className }: {
   label: string; value: string; onChange: (iso: string) => void; min?: string; max?: string;
@@ -25,8 +25,12 @@ export function DateField({ label, value, onChange, min, max, disabled, hint, cl
   }
 
   return (
-    <fieldset className={cn('m-0 min-w-0 border-0 p-0 py-2', className)} disabled={disabled}>
-      <legend className="mb-2 p-0 text-base font-semibold">{label}</legend>
+    <fieldset className={cn('m-0 min-w-0 border-0 p-0', className)} disabled={disabled}>
+      <legend className="sr-only">{label}</legend>
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3">
+        <span aria-hidden className="text-sm font-bold">{label}</span>
+        <span className="text-base font-semibold" aria-live="polite">{longDate(value)}</span>
+      </div>
       <div className="flex bg-chip p-1">
         <button type="button" className={cn(chip, value === today && on)} aria-pressed={value === today} onClick={() => pick(today)}>اليوم</button>
         <button type="button" className={cn(chip, value === yesterday && on, min && yesterday < min && 'opacity-55')} aria-pressed={value === yesterday} onClick={() => pick(yesterday)}>أمس</button>
@@ -40,8 +44,7 @@ export function DateField({ label, value, onChange, min, max, disabled, hint, cl
             onChange={(e) => pick(e.target.value)} />
         </span>
       </div>
-      <div className="mt-2 text-base font-semibold" aria-live="polite">{longDate(value)}</div>
-      {hint ? <div className="text-sm text-muted">{hint}</div> : null}
+      {hint ? <div className="mt-1 text-sm text-muted">{hint}</div> : null}
     </fieldset>
   );
 }

@@ -3,9 +3,9 @@
 // المدير: ما لم يُودَع بعد، والأزرار نفسها، ثم ما يحتاج قراره، ثم من يحمل الشيكات، ثم ما في البنك، ثم آخر التحويلات.
 // من فُتح له أحد النوعين وحده (شيكات أو تحويلات) لا يرى من الآخر شيئاً، والخادم يحذفه من البيانات.
 // البحث (#cheques/all) من الشاشة نفسها: خانته لا تتغير، ويظهر تحتها كل ما وصل بدل الأقسام.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ArrowDownToLine, ArrowRightLeft, CircleHelp, Landmark, ReceiptText } from 'lucide-react';
-import { ASK_BOX, IconActs, Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, PlainTop, Tile, type IconAct } from '@/components/plain';
+import { ASK_BOX, Hero, IconActs, Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, PlainTop, Tile, type IconAct } from '@/components/plain';
 import { SearchLine } from '@/components/search';
 import { Empty, ErrorBox, RefreshButton, SkeletonList } from '@/components/shell';
 import { Button } from '@/components/ui/button';
@@ -91,13 +91,13 @@ export function ChequesHome({ me, data, transfers, isAdmin, gone, error, busy, a
   return (
     <>
       {searching ? null : (
-        <div key="head">
-          <PlainTop title={placeTitle('cheques')} onBack={() => goTo(HOME)} end={<RefreshButton busy={busy} loadedAt={at} onClick={onRefresh} />} />
-          {hasCheques ? <p className="m-0 mt-5 min-h-6 text-base text-muted">{!data ? '' : isAdmin ? (head.length ? `لم يُودَع بعد: ${chequeWord(head.length)}` : 'لا شيكات تنتظر الإيداع')
-              : head.length ? `معك ${chequeWord(head.length)}` : 'لا شيكات معك الآن'}</p> : null}
-          {data && hasCheques ? <Money big value={sum(head)} /> : null}
+        <Fragment key="head">
+          <PlainTop title={placeTitle('cheques')} onBack={() => goTo(HOME)} />
+          <Hero value={!hasCheques ? null : data ? sum(head) : error ? null : undefined} end={<RefreshButton busy={busy} loadedAt={at} onClick={onRefresh} />}
+            label={!hasCheques ? 'تحويلات الزبائن' : !data ? 'الشيكات' : isAdmin ? (head.length ? `لم يُودَع بعد: ${chequeWord(head.length)}` : 'لا شيكات تنتظر الإيداع')
+              : head.length ? `معك ${chequeWord(head.length)}` : 'لا شيكات معك الآن'} />
           <IconActs items={ACTS.filter((a) => can(me, a.needs))} />
-        </div>
+        </Fragment>
       )}
       <SearchLine key="search" className={searching ? 'border-foreground' : 'mt-6 border-line-strong'} label="ابحث في كل ما وصل من الزبائن" placeholder="ابحث باسم الزبون أو الرقم"
         value={text} onChange={onText} onOpen={openSearch} onClose={searching ? () => goTo('#cheques') : undefined} />

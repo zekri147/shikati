@@ -133,6 +133,21 @@
   --radius-lg: 0;
 }
 
+/* رأس الشاشة الثابت (plain.tsx): تحت منطقة الهاتف الآمنة وشريط نسخة التجربة، وخطه السفلي يظهر حين تتحرك الصفحة تحته.
+   الخلفية تمتد فوقه حتى لا يظهر المحتوى خلف ساعة الهاتف. المتصفح الذي لا يعرف حركة التمرير لا يرسم الخط */
+@utility top-bar {
+  top: var(--top-inset, env(safe-area-inset-top));
+  border-bottom: 1px solid transparent;
+  box-shadow: 0 -60px 0 60px var(--background);
+  clip-path: inset(-60px 0 0 0);
+}
+html[data-trial] { --top-inset: calc(28px + env(safe-area-inset-top)); }
+html { scroll-padding-top: calc(64px + var(--top-inset, env(safe-area-inset-top))); }
+@supports (animation-timeline: scroll()) {
+  .top-bar { animation: top-line linear both; animation-timeline: scroll(root); animation-range: 8px 40px; }
+}
+@keyframes top-line { to { border-bottom-color: var(--line); } }
+
 /* قطع الزوايا: العلوية اليسرى والسفلية اليمنى فقط، ولا ينعكس مع اتجاه النص */
 @utility cut {
   clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);

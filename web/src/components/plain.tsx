@@ -15,27 +15,43 @@ export function Money({ value, className, big }: { value: number; className?: st
   );
 }
 
-// رأس الشاشة: الرجوع يميناً، والاسم في الوسط، وأداة أو أداتان يساراً. الاسم الطويل يُقصّ
+// الرقم الكبير في رأس القسم (30/12/2026): سطر يقول ما هو ومعه زر التحديث (end)، ثم الرقم، ثم سطر أو سطران تحته.
+// واحد لكل الأقسام، فيبقى كل شيء في مكانه بين شاشة وأخرى. value: ‏undefined أثناء أول تحميل (مكانه محجوز)، وnull حين لا رقم يفيد
+export function Hero({ label, end, value, className, children }: { label: React.ReactNode; end?: React.ReactNode; value: number | null | undefined; className?: string; children?: React.ReactNode }) {
+  return (
+    <div className="mt-2">
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <span className="min-w-0 text-base leading-snug text-muted" aria-live="polite">{label}</span>
+        {end}
+      </div>
+      {value === undefined ? <span aria-hidden className="my-1 block h-10 w-3/5 bg-tile motion-safe:animate-pulse" /> : value === null ? null : <Money big value={value} className={className} />}
+      {children}
+    </div>
+  );
+}
+
+// رأس الشاشة: الرجوع يميناً، والاسم في الوسط، وأداة أو أداتان يساراً. الاسم الطويل يُقصّ.
+// ثابت في الأعلى منذ 30/12/2026، فالرجوع قريب في القائمة الطويلة. والخط تحته يظهر مع التمرير (top-bar في index.css)
 export function PlainTop({ title, onBack, backLabel = 'رجوع', end }: { title: React.ReactNode; onBack: () => void; backLabel?: string; end?: React.ReactNode }) {
   return (
-    <div className="-mx-2 grid min-h-11 grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center gap-2">
+    <header className="top-bar sticky z-20 -mx-4 grid min-h-13 grid-cols-[minmax(max-content,1fr)_minmax(0,max-content)_minmax(max-content,1fr)] items-center gap-2 bg-background px-2">
       <button type="button" onClick={onBack} aria-label={backLabel} className="flex size-11 items-center justify-center text-foreground active:bg-surface-alt">
         <svg aria-hidden="true" viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m9 5 7 7-7 7" /></svg>
       </button>
       <h1 className="m-0 truncate text-lg font-semibold">{title}</h1>
       <span className="flex justify-end">{end}</span>
-    </div>
+    </header>
   );
 }
 
 export type IconAct = { id: string; href: string; label: string; Icon: LucideIcon };
-// العمليات: مربع لكل عملية واسمها تحته. الأولى هي الأكثر استعمالاً، فهي الحمراء
+// العمليات: خانة لكل عملية بعرض عمودها واسمها تحتها. الأولى هي الأكثر استعمالاً، فهي الحمراء
 export function IconActs({ items }: { items: IconAct[] }) {
   return (
-    <nav aria-label="سجّل عملية" className={cn('mt-6 grid gap-2', items.length === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
+    <nav aria-label="سجّل عملية" className={cn('mt-5 grid gap-2', items.length === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
       {items.map((a, i) => (
         <a key={a.id} href={a.href} data-op={a.id} className="group flex flex-col items-center gap-2 text-center text-sm font-semibold leading-snug text-foreground no-underline">
-          <span className={cn('grid size-15 place-items-center', i ? 'bg-tile group-active:bg-chip-off' : 'cut-sm bg-brand text-white group-active:bg-brand-pressed')}>
+          <span className={cn('grid h-14 w-full place-items-center transition-colors duration-150', i ? 'bg-tile group-active:bg-chip-off' : 'cut-sm bg-brand text-white group-active:bg-brand-pressed')}>
             <a.Icon aria-hidden className="size-6" strokeWidth={1.8} />
           </span>
           {a.label}

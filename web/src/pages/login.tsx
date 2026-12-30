@@ -58,7 +58,7 @@ export function LoginPage() {
   }
 
   return (
-    <AuthCard title="ميداني" sub="شيكات الزبائن وتحصيلهم، لمندوبي إيلوناك.">
+    <AuthCard title="ميداني" sub="الشيكات والديون والصندوق، لفريق إيلوناك.">
       {bio ? (
         <>
           <Button variant="primary" size="lg" className="mb-2" disabled={bioBusy} onClick={bioLogin}>

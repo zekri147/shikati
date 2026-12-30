@@ -15,9 +15,9 @@ import { fmtDateTime, isoAddDays, longDate, todayIso } from '@/lib/format';
 
 type Entry = { id: number; at: string; username: string | null; display_name: string | null; action: string; result: string; details: string | null };
 
-// ما كُتب في السجل للمدير جملة عربية. الأرقام الطويلة معرّفات زوهو، وما هو إنجليزي كله للمطوّر
+// ما كُتب في السجل للمدير جملة عربية. الأرقام الطويلة معرّفات زوهو، والحالة في أوله (done: وfailed:) وما هو إنجليزي كله للمطوّر
 const readable = (d: string | null) => {
-  const t = (d || '').replace(/^unknown: ?/, '').replace(/\d{15,}( \/ )?/g, '').trim();
+  const t = (d || '').replace(/^([a-z_]+: ?)+/, '').replace(/\d{15,}( \/ )?/g, '').trim();
   return /[\u0600-\u06ff]/.test(t) ? t : '';
 };
 const dayOf = (utc: string) => fmtDateTime(utc).slice(0, 10).split('/').reverse().join('-');
@@ -51,7 +51,7 @@ export function AuditTab({ users }: { users: { id: number; display_name: string 
 
   return (
     <>
-      <FilterButton className="mt-4 w-full" label="اختيار الموظف" value={who ? users?.find((u) => u.id === who)?.display_name || '—' : 'كل الموظفين'} active={!!who} onClick={() => setSheet(true)} />
+      <FilterButton className="w-full" label="اختيار الموظف" value={who ? users?.find((u) => u.id === who)?.display_name || '—' : 'كل الموظفين'} active={!!who} onClick={() => setSheet(true)} />
       {error ? <ErrorBox>{error}</ErrorBox> : !rows ? <SkeletonList rows={8} /> : !rows.length ? <div className="mt-4"><Empty>لا عمليات مسجّلة.</Empty></div> : days.map(({ day, list }) => (
         <section key={day} className="mt-6">
           <h2 className="m-0 mb-1 text-xl font-bold">{day === today ? 'اليوم' : day === isoAddDays(today, -1) ? 'أمس' : longDate(day)}</h2>
@@ -63,7 +63,7 @@ export function AuditTab({ users }: { users: { id: number; display_name: string 
                   <span className="flex min-w-0 flex-col gap-0.5 leading-snug">
                     <span className="text-base font-semibold">{actionText(a.action)}</span>
                     <span className="text-sm text-muted"><bdi>{a.display_name || a.username || 'التطبيق نفسه'}</bdi></span>
-                    {d ? <span className="text-sm text-muted [overflow-wrap:anywhere]"><bdi>{d}</bdi></span>
+                    {d ? <span className="text-sm text-muted [overflow-wrap:anywhere]"><bdi dir="rtl">{d}</bdi></span>
                       : a.action === 'client.error' && a.details ? <Ltr className="text-sm text-muted [overflow-wrap:anywhere]">{a.details}</Ltr> : null}
                   </span>
                   <span className="flex flex-none flex-col items-end gap-1 text-sm text-muted">

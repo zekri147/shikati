@@ -157,14 +157,11 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
         {d.custody ? <CustodyBlock id={d.id} k={d.custody}
           cheque={{ id: d.id, customer: d.customer, cheque_number: d.cheque_number, amount: d.amount, has_image: !!d.has_image, v: d.edit ? d.edit.version : '' }} onChanged={() => { reload(); onDeposited?.(); }} /> : null}
 
-        {/* بيانات الشيك: سطور «عنوان وقيمة» في مجموعة واحدة، لا مربع لكل معلومة */}
+        {/* ما ليس على ورقة الشيك في الرأس: الرقم والتاريخ والوجهة هناك، فلا تُكرَّر هنا (30/12/2026) */}
         <Block title={tr ? 'بيانات التحويل' : 'بيانات الشيك'}>
           <dl className="m-0 flex flex-col">
-            {tr ? <KV label="البنك">{tr === 'البنك' ? 'غير محدد في زوهو' : tr}</KV> : <KV label="رقم الشيك">{d.cheque_number ? <Num>{d.cheque_number}</Num> : ''}</KV>}
-            <KV label={tr ? 'تاريخ التحويل' : 'تاريخ الاستلام'}><Num>{fmtDate(d.date)}</Num></KV>
             {d.deposit_date && !tr ? <KV label="تاريخ الإيداع"><Num>{fmtDate(d.deposit_date)}</Num></KV> : null}
-            {tr ? null : <KV label="الوجهة">{d.destination ? DEST_LABELS[d.destination] || d.destination : 'غير محددة'}</KV>}
-            <KV label="الموقع">{d.location}</KV>
+            {tr ? null : <KV label="الموقع">{d.location}</KV>}
             <KV label="مندوب الزبون">{d.rep || 'غير محدد في زوهو'}</KV>
             <KV label="سجّله">{d.created_by}</KV>
           </dl>
@@ -189,7 +186,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
             <ul className="m-0 list-none p-0">
               {d.invoices.map((i: any) => (
                 <li key={i.number} className="border-b border-line py-2 text-base last:border-b-0">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2"><Num className="font-semibold">{i.number}</Num><Amount value={i.applied} className="font-semibold" /></div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2"><Num className="font-semibold">{i.number}</Num><Money value={i.applied} className="text-base" /></div>
                   <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-muted">
                     <span>بتاريخ <Num>{fmtDate(i.date)}</Num></span>
                     {i.balance > 0 ? <span>الباقي <Amount value={i.balance} /></span> : <span>سُدّدت كاملة</span>}
@@ -336,9 +333,9 @@ function ChequePath({ d }: { d: Detail }) {
       ? { label: 'في الحوزة', when: daysText(days), state: 'now' }
       : { label: 'في الحوزة', when: '', state: 'done' },
   ];
-  if (st === 'مظهّر لمورد') steps.push({ label: 'ظُهّر لمورد', when: 'الآن', state: 'now' });
-  else if (st === 'مرفوض') steps.push({ label: 'أُودع', when: short(d.deposit_date), state: 'done' }, { label: 'مرفوض', when: 'الآن', state: 'now', alert: true });
-  else if (st && !['في الحوزة', 'مودع في البنك', 'محصّل'].includes(st)) steps.push({ label: st, when: 'الآن', state: 'now' });
+  if (st === 'مظهّر لمورد') steps.push({ label: 'أُعطي لمورد', when: '', state: 'now' });
+  else if (st === 'مرفوض') steps.push({ label: 'أُودع', when: short(d.deposit_date), state: 'done' }, { label: 'مرفوض', when: '', state: 'now', alert: true });
+  else if (st && !['في الحوزة', 'مودع في البنك', 'محصّل'].includes(st)) steps.push({ label: st, when: '', state: 'now' });
   else {
     steps.push({ label: 'أُودع في البنك', when: short(d.deposit_date), state: st === 'مودع في البنك' ? 'now' : deposited ? 'done' : 'todo' });
     steps.push({ label: 'حُصّل', when: '', state: st === 'محصّل' ? 'now' : 'todo' });

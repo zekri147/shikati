@@ -74,7 +74,7 @@ export function ExpenseForm() {
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>
         : data && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
-      <label className="flex flex-col gap-0.5 text-sm text-muted">الوصف: ماذا دفعت ولمن
+      <label data-field="الوصف" className="flex flex-col gap-0.5 text-sm text-muted">الوصف: ماذا دفعت ولمن
         <input dir="auto" autoComplete="off" maxLength={150} value={note} onChange={(e) => setNote(e.target.value)}
           className="h-12 w-full border-0 border-b-2 border-foreground bg-transparent px-0 text-base text-foreground outline-offset-4" />
       </label>
@@ -108,7 +108,7 @@ function ReceiptShot({ image, must, from, onImage, onError }: { image: string; m
     try { onImage(await shrink(f, PHOTO_SIDE)); } catch (x) { onError(errText(x)); } finally { setBusy(false); }
   };
   return (
-    <div>
+    <div data-field="صورة الوصل">
       <span className="block text-sm text-muted">صورة الوصل {must ? '(إجبارية)' : <>(إجبارية فوق <Amount value={from} />)</>}</span>
       <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
       <input ref={gal} type="file" accept="image/*" hidden data-receipt-file onChange={pick} />

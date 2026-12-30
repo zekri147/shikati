@@ -53,7 +53,7 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
     );
   }
   return (
-    <div>
+    <div data-field={isVendor ? 'المورد' : 'الزبون'}>
       {/* الاسم للقارئ الصوتي: العنوان فوق الحقل نص منفصل، والنص التوضيحي ليس عنواناً */}
       <Input ref={input} type="search" autoComplete="off" enterKeyHint="search" autoFocus={autoFocus}
         aria-label={isVendor ? 'المورد' : 'الزبون'} aria-invalid={error ? true : undefined} aria-describedby={error ? errId : undefined}

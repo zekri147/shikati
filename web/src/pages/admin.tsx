@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { CLOSE_MS, Modal, ModalActions, Sheet } from '@/components/ui/dialog';
-import { LINES, PlainHead } from '@/components/plain';
+import { LINES, Money, PlainHead } from '@/components/plain';
 import { afterOverlay } from '@/lib/back';
 import { Amount, Ltr, Num } from '@/components/ltr';
 import { ErrorBox, FormError, Note, ScreenHead } from '@/components/shell';
@@ -22,7 +22,7 @@ import { BankSection } from './admin-bank';
 import { bankNeeds, type BankData } from '@/lib/bankneeds';
 import { replaceHash } from '@/lib/hash';
 import { PLACES, placeHash } from '@/lib/places';
-import { Segmented } from '@/components/ui/segmented';
+import { Switch } from '@/components/ui/switch';
 
 // دوران فقط منذ 7/11/2026: كل مستخدم غير المدير مندوب، يرى كل الشيكات ويسجّل ويودع
 const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
@@ -120,9 +120,7 @@ function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void
             return (
               <li key={s} data-section={s} className="flex min-h-[60px] items-center justify-between gap-3 border-b border-line py-2 last:border-b-0">
                 <span className="min-w-0"><span className="block font-semibold">{SECTION_TEXT[s].title}</span><span className="block text-sm text-muted">{SECTION_TEXT[s].desc}</span></span>
-                <Segmented label={'قسم ' + SECTION_TEXT[s].title} className="w-[156px] flex-none" value={on ? 'on' : 'off'}
-                  onChange={(v) => { if (!busy && (v === 'on') !== on) change(s, v === 'on'); }}
-                  options={[{ value: 'on', label: 'مفتوح' }, { value: 'off', label: 'مغلق' }]} />
+                <Switch label={'قسم ' + SECTION_TEXT[s].title} on={on} disabled={busy} onChange={(v) => change(s, v)} words={['مفتوح', 'مغلق']} />
               </li>
             );
           })}
@@ -151,7 +149,7 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
       <Button onClick={() => setAsk({ title: 'رمز المندوب لـ ' + u.display_name,
         text: u.role === 'rep' ? 'اكتبه كما في حقل «Owner» على الزبون في زوهو. يرى المندوب في «ديون الزبائن» زبائن هذا الرمز فقط.' : 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون زبائنه. اتركه فارغاً لإزالته.',
         okText: 'حفظ الرمز', field: { label: 'رمز المندوب', value: u.rep_code || '', placeholder: 'AMINE' },
-        run: async (code) => { await post('rep', { rep_code: code }); toast('حُفظ رمز المندوب'); await refresh(); } })}>رمز المندوب{u.rep_code ? <> (<Ltr>{u.rep_code}</Ltr>)</> : null}</Button>
+        run: async (code) => { await post('rep', { rep_code: code }); toast('حُفظ رمز المندوب'); await refresh(); } })}><span>رمز المندوب{u.rep_code ? <> (<Ltr>{u.rep_code}</Ltr>)</> : null}</span></Button>
       {/* ربط الصندوق: المدير يختاره من صناديق زوهو، ولا يُستنتج من الاسم */}
       <Button onClick={async () => {
         try {
@@ -282,7 +280,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
     <li key={key} className="py-3">
       <span className="flex items-baseline justify-between gap-3">
         <span className="min-w-0 text-base font-semibold [overflow-wrap:anywhere]"><bdi>{title}</bdi></span>
-        {amount != null ? <Amount className="flex-none whitespace-nowrap font-semibold" value={amount} /> : null}
+        {amount != null ? <Money className="flex-none text-base" value={amount} /> : null}
       </span>
       <span className="flex flex-wrap gap-x-2 text-sm text-muted">{meta}</span>
       {note}
@@ -334,7 +332,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
 
         {tab === 'reconcile' ? <Section title="مطابقة الأسبوع" meta="آخر 7 أيام">
           <p className="mb-3 mt-0 text-sm text-muted">تقرأ من زوهو فقط ولا تغيّر شيئاً. شغّلها مرة كل يوم خلال أسبوع التشغيل المتوازي.</p>
-          <Button size="lg" disabled={recBusy} onClick={runReconcile}>{recBusy ? 'جارٍ المطابقة…' : 'تشغيل المطابقة'}</Button>
+          <Button variant={rec ? 'plain' : 'primary'} size="lg" disabled={recBusy} onClick={runReconcile}>{recBusy ? 'جارٍ المطابقة…' : 'تشغيل المطابقة'}</Button>
           {recError ? <ErrorBox>{recError}</ErrorBox> : null}
           {rec ? (
             <div>

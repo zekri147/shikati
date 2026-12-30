@@ -5,7 +5,7 @@ import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, Textarea } from '@/components/ui/input';
 import { Modal, ModalActions } from '@/components/ui/dialog';
-import { Segmented } from '@/components/ui/segmented';
+import { Switch } from '@/components/ui/switch';
 import { Block } from '@/features/cheques/pickers';
 import { FormError, Note } from '@/components/shell';
 import { Num } from '@/components/ltr';
@@ -106,13 +106,12 @@ export function NotifyTab() {
       <Block title="ما يُرسل">
         <ul className="m-0 list-none p-0">
           {TYPES.map((t) => (
-            <li key={t.key} className="flex items-center justify-between gap-3 border-line py-3 [&:not(:first-child)]:border-t">
+            <li key={t.key} className="flex items-start justify-between gap-4 border-line py-3 [&:not(:first-child)]:border-t">
               <span className="min-w-0">
                 <span className="block font-semibold">{t.title}</span>
                 <span className="block text-sm text-muted">{t.desc}</span>
               </span>
-              <Segmented label={t.title} className="w-[168px] flex-none" value={s[t.key] ? 'on' : 'off'} onChange={(v) => set(t.key, (v === 'on') as never)}
-                options={[{ value: 'on', label: 'يعمل' }, { value: 'off', label: 'متوقف' }]} />
+              <Switch label={t.title} on={!!s[t.key]} onChange={(on) => set(t.key, on as never)} words={['يعمل', 'متوقف']} />
             </li>
           ))}
         </ul>

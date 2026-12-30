@@ -5,7 +5,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ChevronLeft, TriangleAlert } from 'lucide-react';
 import { Amount } from '@/components/ltr';
-import { IconActs, Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, type IconAct } from '@/components/plain';
+import { Hero, IconActs, Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, type IconAct } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
 import { Empty, ErrorBox, Note, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
@@ -84,14 +84,9 @@ function Head({ title, up, label, value, at, busy, onRefresh, children }: {
     <>
       <ScreenHead title={<bdi>{title}</bdi>} up={up} />
       {value === undefined ? null : (
-        <>
-          <div className="mt-6 flex min-h-11 items-center justify-between gap-3">
-            <span className="text-base text-muted">{label}</span>
-            <RefreshButton busy={busy} loadedAt={at} onClick={onRefresh} />
-          </div>
-          <Money big value={value} />
+        <Hero label={label} value={value} end={<RefreshButton busy={busy} loadedAt={at} onClick={onRefresh} />}>
           {value < 0 ? <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-danger"><TriangleAlert aria-hidden className="size-4" />الرصيد بالسالب: خرج أكثر مما دخل. راجع التسجيل.</div> : null}
-        </>
+        </Hero>
       )}
       {children}
     </>
@@ -235,7 +230,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   const pick = (e: Entry, refuse?: boolean) => setPicked({ e, refuse });
   const c = d.close || null;
   // زر الإقفال تحت حركات اليوم: آخر ما يفعله الموظف في يومه. والنتيجة، وما طلبه المدير، وما بقي من أيام سابقة، فوق القائمة
-  const strip = !isAdmin && c ? <CloseStrip c={c} today={today} plain={asking.length > 0} onSynced={synced} /> : null;
+  const strip = !isAdmin && c ? <CloseStrip c={c} today={today} onSynced={synced} /> : null;
   const early = !!strip && (!mustClose(c) || groups[0]?.date !== today || c!.state === 'recount' || c!.state === 'changed' || (mustClose(c) && !!c!.since && c!.since < today));
   return (
     <>

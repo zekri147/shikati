@@ -16,7 +16,7 @@ export const URGENT_DAYS = 14;
 // أسماء الوجهات في الواجهة. القيمة في زوهو تبقى ELONAC، والاسم «بنك AGB» (طلب ZEKRI يوم 3/11/2026)
 export const DEST_LABELS: Record<string, string> = { ELONAC: 'بنك AGB', ROSTOMIA: 'بنك الرستمية', 'Autre Fournisseur': 'أُعطي لمورد' };
 // في النماذج يختارها الموظف عن نفسه
-export const destChoice = (d: string) => (d === 'Autre Fournisseur' ? 'أعطيته لمورد' : DEST_LABELS[d] || d);
+export const destChoice = (d: string) => (d === 'Autre Fournisseur' ? 'أعطيته لمورد' : d === 'ROSTOMIA' ? 'الرستمية' : DEST_LABELS[d] || d);
 const LOCK_LABELS: Record<string, string> = { pending: 'الإيداع قيد التنفيذ', unknown: 'بانتظار التحقق', done: 'سُجّل إيداعه' };
 const STATUS_TONE: Record<string, 'outline' | 'bank' | 'done' | 'dashed' | 'urgent' | 'neutral'> = {
   'في الحوزة': 'outline', 'مودع في البنك': 'bank', 'محصّل': 'done', 'مظهّر لمورد': 'dashed', 'مرفوض': 'urgent', 'مظهّر': 'dashed',

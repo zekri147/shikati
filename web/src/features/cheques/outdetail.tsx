@@ -10,7 +10,7 @@ import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/dropdown';
 import { Segmented } from '@/components/ui/segmented';
 import { Amount, Ltr, Num } from '@/components/ltr';
-import { PlainTop, TOP_TOOL } from '@/components/plain';
+import { Money, PlainTop, TOP_TOOL } from '@/components/plain';
 import { ErrorBox, FormError, HomeButton, Note, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, isCutOff, type Me } from '@/lib/api';
@@ -116,12 +116,9 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
 
         <Block title={d.transfer ? 'بيانات التحويل' : 'بيانات الشيك'}>
           <dl className="m-0 flex flex-col">
-            {d.transfer ? null : <KV label="رقم الشيك">{d.cheque_number ? <Num>{d.cheque_number}</Num> : ''}</KV>}
-            <KV label={d.transfer ? 'من حساب' : 'البنك'}>{d.bank_label}</KV>
             {d.reference ? <KV label="رقم المرجع"><Ltr>{d.reference}</Ltr></KV> : null}
             {d.foreign ? <KV label="المبلغ بعملة المورد"><Ltr>{fmtAmount(d.foreign.amount).replace('DA', d.foreign.currency)}</Ltr></KV> : null}
-            <KV label={d.transfer ? 'تاريخ التحويل' : 'تاريخ التسليم'}><Num>{fmtDate(d.date)}</Num></KV>
-            <KV label="الموقع">{d.location}</KV>
+            {d.transfer ? null : <KV label="الموقع">{d.location}</KV>}
             {d.transfer ? null : <KV label="الحالة">{d.status}</KV>}
             <KV label="سجّله">{d.recorded_by}</KV>
           </dl>
@@ -132,7 +129,7 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
             <ul className="m-0 list-none p-0">
               {d.bills.map((b, i) => (
                 <li key={b.number + i} className="border-b border-line py-2 text-base last:border-b-0">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2"><Num className="font-semibold">{b.number}</Num><Amount value={b.applied} className="font-semibold" /></div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2"><Num className="font-semibold">{b.number}</Num><Money value={b.applied} className="text-base" /></div>
                   <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm text-muted">
                     {b.date ? <span>بتاريخ <Num>{fmtDate(b.date)}</Num></span> : <span />}
                     {b.balance > 0 ? <span>باقي الفاتورة <Amount value={b.balance} /></span> : <span>سُدّدت كاملة</span>}

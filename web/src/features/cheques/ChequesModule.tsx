@@ -13,7 +13,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { Amount, Num } from '@/components/ltr';
 import { haptic } from '@/lib/motion';
 import { PullToRefresh } from '@/components/pull';
-import { Money, PlainHead, PlainList } from '@/components/plain';
+import { Hero, Money, PlainHead, PlainList } from '@/components/plain';
 import { Empty, ErrorBox, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me } from '@/lib/api';
@@ -334,6 +334,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   });
   let summary: React.ReactNode = null;
   let statusText: React.ReactNode = null;
+  // قائمة لها رقم واحد يفيد: رأسها كرأس الأقسام. والبحث والتحويلات بسطر حالة
+  let hero: { label: string; value: number | null } | null = null;
   let body: React.ReactNode = null;
 
   if (data && route.view === 'deposit') {
@@ -364,19 +366,15 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
         <ScreenHead title={title} up="cheques" />
         <Segmented label="الوجهة" className="mt-4" value={dest} onChange={pickDest}
           options={[{ value: '' as const, label: 'بنك AGB' }, { value: 'rost' as const, label: <>الرستمية{rost.length ? <> <Num>{String(rost.length)}</Num></> : null}</> }]} />
-        <section aria-live="polite" className="mt-6 flex flex-col">
-          <div className="flex items-center justify-between gap-3">
-            <span className="min-w-0 text-sm text-muted">{sel.length
+        <Hero end={refresh} value={sel.length ? sum(sel) : sum(main.filter((c) => !leaving.has(c.id)))} className={cn(!sel.length && 'text-muted')}
+          label={<>{sel.length
               ? <>{verb} {depDate === today ? 'اليوم' : longDate(depDate)}: {chequeWord(sel.length)}</>
-              : <>{dest === 'rost' ? 'للرستمية' : 'لبنك AGB'}{tools && loc ? `، ${loc}` : ''}: {main.length ? chequeWord(main.length) : 'لا شيكات'}</>}</span>
-            {refresh}
-          </div>
-          <Money big value={sel.length ? sum(sel) : sum(main.filter((c) => !leaving.has(c.id)))} className={cn(!sel.length && 'text-muted')} />
+              : <>{dest === 'rost' ? 'للرستمية' : 'لبنك AGB'}{tools && loc ? `، ${loc}` : ''}: {main.length ? chequeWord(main.length) : 'لا شيكات'}</>}</>}>
           <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted">
             {lateCount ? <span className="font-semibold text-danger">{chequeWord(lateCount)} {lateCount === 1 ? 'متأخر' : lateCount === 2 ? 'متأخران' : 'متأخرة'}</span> : null}
             <span>{doneToday.length ? <>أُودع اليوم <span className="font-semibold text-foreground">{doneToday.length}</span> · <Amount value={sum(doneToday)} /></> : 'لم يُودَع شيء اليوم بعد'}</span>
           </div>
-        </section>
+        </Hero>
       </>
     );
     const heldTitle = !isAdmin ? 'المس ما أودعته' : custody === 'mine' ? 'في عهدتك' : custody === 'others' ? 'عند غيرك' : custody === 'none' ? 'عهدتها غير محددة' : 'في الحوزة';
@@ -455,10 +453,10 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     // التسليم لزميل، في قاعدة التطبيق وحدها. وجواب ما سُلّم إليّ، وما سلّمته وينتظر المستلم، في شاشة القسم
     const mine = pick(inHandOf(data)).filter((c) => (isAdmin ? byCustody(c.custody, handFilter) : heldByMe(c)) && !c.custody?.to).sort((a, b) => b.days - a.days);
     const handTitle = !isAdmin ? 'المس ما سلّمته' : handFilter === 'mine' ? 'في عهدتك' : CUSTODY_FILTERS.find(([v]) => v === handFilter)?.[1] || 'في الحوزة';
-    statusText = mine.length ? <><span className="font-semibold text-foreground">{chequeWord(mine.length)}</span> · <Amount value={sum(mine)} /></> : 'لا شيكات معك';
+    hero = { label: mine.length ? isAdmin ? `${handTitle}: ${chequeWord(mine.length)}` : `معك ${chequeWord(mine.length)}` : 'لا شيكات للتسليم', value: mine.length ? sum(mine) : null };
     body = (
-      <section className="mt-4">
-        <PlainHead title={handTitle} />
+      <section className="mt-6">
+        <PlainHead title={isAdmin ? 'المس ما سلّمته' : handTitle} />
         {mine.length ? (
           <>
             <p className="mb-1 mt-0 text-sm text-muted">ثم اختر الزميل في الأسفل. تبقى في عهدتك حتى يؤكد استلامها.</p>
@@ -476,9 +474,9 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     const items = (route.view === 'nodest' ? data.no_destination.items : inHandOf(data).filter((c) => holderKey(c) === key && c.lock !== 'done')).slice().sort((a, b) => b.days - a.days);
     const name = route.view === 'nodest' ? title : items[0]?.custody?.mine ? 'الشيكات التي معك' : key === NO_HOLDER ? 'حاملها غير محدد' : <>عند <bdi>{key}</bdi></>;
     summary = <ScreenHead title={name} up="cheques" />;
-    statusText = items.length ? <><span className="font-semibold text-foreground">{chequeWord(items.length)}</span> · <Amount value={sum(items)} /></> : null;
+    hero = { label: items.length ? `${route.view === 'nodest' ? 'تنتظر قرارك' : 'لم تُودَع بعد'}: ${chequeWord(items.length)}` : 'لا شيكات', value: items.length ? sum(items) : null };
     body = items.length ? (
-      <section className="mt-2">
+      <section className="mt-4">
         {route.view === 'nodest' ? <p className="mb-2 mt-0 text-sm text-muted">افتح الشيك، ثم «المزيد» في أعلى صفحته، ثم «تعديل الشيك»، واختر وجهته. لا يُودَع قبل ذلك.</p>
           : key === NO_HOLDER ? <p className="mb-2 mt-0 text-sm text-muted">سُجّلت قبل العهدة أو من خارج التطبيق. من معه أحدها يفتحه ويضغط «هو في عهدتي».</p> : null}
         <PlainList>{items.map((c) => <ChequeRow key={c.id} c={c} where holder={route.view === 'nodest'} />)}</PlainList>
@@ -488,9 +486,9 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
     // التحصيل اليدوي للمدير (24/11/2026)، والتحويلات في قائمتها. ومنذ 6/12/2026 تُحصَّل الشيكات آلياً من إشعارات بريد AGB،
     // وما ذكره إشعار ولم يُحصَّل به (شيك للمراجعة) عليه سطر بتاريخه
     const items = pick(data.agb_pending_collection.items).filter((c) => !c.transfer && !gone.has(c.id));
-    statusText = items.length ? <><span className="font-semibold text-foreground">{chequeWord(items.length)}</span> · <Amount value={sum(items)} /></> : null;
+    hero = { label: items.length ? `تنتظر التحصيل: ${chequeWord(items.length)}` : 'لا شيء ينتظر التحصيل', value: items.length ? sum(items) : null };
     body = items.length ? (
-      <section className="mt-2">
+      <section className="mt-4">
         <p className="mb-2 mt-0 text-sm text-muted">المس ما تأكدت من تحصيله في كشف البنك، ثم «حصّلت المحدد».</p>
         <PlainList>{items.map((c) => <ChequeRow key={c.id} c={c} {...collectOpts(c)} />)}</PlainList>
       </section>
@@ -522,7 +520,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
           <PullToRefresh busy={busy} onRefresh={() => load(true)} disabled={selected.size > 0} />
           {summary || <ScreenHead title={title} up="cheques" />}
           {/* سطر الحالة: معلومة قصيرة يميناً، وزر التحديث بوقته يساراً. في الإيداع صار في الملخص */}
-          {!onDeposit ? (
+          {hero ? <Hero {...hero} end={refresh} /> : !onDeposit ? (
             <div className="mt-2 flex min-h-11 items-center justify-between gap-3">
               <div className="min-w-0 text-sm text-muted" aria-live="polite">{data ? statusText : null}</div>
               {refresh}
@@ -530,7 +528,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
           ) : null}
           {/* شريط الأدوات الموحّد: الموقع، والعهدة للمدير، ثم العدسة */}
           {tools && route.view !== 'by' && route.view !== 'nodest' ? (
-            <ListTools key={route.view} className={onDeposit ? 'mt-4' : 'mt-2'} placeholder="بحث باسم الزبون أو رقم الشيك أو الفاتورة"
+            <ListTools key={route.view} className={onDeposit || hero ? 'mt-4' : 'mt-2'} placeholder="بحث باسم الزبون أو رقم الشيك أو الفاتورة"
               onSearch={(v) => { setQ(norm(v)); setLimit(PAGE); }}>
               {segLoc}
               {isAdmin && route.view === 'deposit' ? (
@@ -574,7 +572,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
                   <span className="font-semibold">للتحصيل: {itemsWord(selItems)}</span>
                   <Money value={sum(selItems)} className="text-base" />
                 </div>
-                <Button variant="ghost" className="-me-2 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
+                <Button variant="ghost" className="-me-2 min-w-11 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
               </div>
               <Button variant="primary" className="w-full" blocked={!fresh} onClick={() => {
                 if (!fresh) { toast(busy ? 'انتظر لحظة حتى يكتمل التحديث، ثم حصّل.' : 'البيانات قديمة. حدّث الشاشة أولاً، ثم حصّل.', 'warn'); return; }
@@ -588,7 +586,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
                   <span className="font-semibold">للتسليم: {chequeWord(selItems.length)}</span>
                   <Money value={sum(selItems)} className="text-base" />
                 </div>
-                <Button variant="ghost" className="-me-2 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
+                <Button variant="ghost" className="-me-2 min-w-11 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
               </div>
               {/* في قاعدة التطبيق وحدها: يؤكده المستلم، وقبل ذلك لا يُودَع الشيك */}
               <Button variant="primary" className="w-full" blocked={!fresh} onClick={() => {
@@ -607,7 +605,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
                     <span className="truncate font-semibold underline decoration-line-strong underline-offset-4">{depDate === todayIso() ? 'اليوم' : longDate(depDate)}</span>
                   </button>
                 ) : <span className="min-w-0 flex-1 text-sm">المحدد: <span className="font-semibold">{itemsWord(selItems)}</span></span>}
-                <Button variant="ghost" className="-me-1 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
+                <Button variant="ghost" className="-me-1 min-w-11 px-2 text-sm text-muted" onClick={() => setSelected(new Map())}>إلغاء</Button>
               </div>
               {data?.can_deposit && selRost ? (
                 <div role="radiogroup" aria-label="مكان التسليم" className="grid grid-cols-2 gap-2">
