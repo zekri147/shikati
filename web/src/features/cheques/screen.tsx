@@ -40,27 +40,34 @@ export function useCheques(me: Me, still: () => boolean) {
   const [loadedAt, setLoadedAt] = useState(cached ? cached.at : 0);
   const [busy, setBusy] = useState(false);
   const [, tick] = useState(0);
-  const busyRef = useRef(false);
+  const running = useRef<Promise<boolean> | null>(null);
   const stillRef = useRef(still);
   stillRef.current = still;
 
-  const load = useCallback(async (refresh: boolean) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
+  // يعود بـ true إن وصلت بيانات جديدة. التحديث المطلوب بعد عملية لا يضيع إن كان قبله تحديث جارٍ: ينتظره ثم يقرأ
+  const load = useCallback(async (refresh: boolean): Promise<boolean> => {
+    if (running.current && !refresh) return false;
+    while (running.current) await running.current;
+    const read = (async () => {
+      try {
+        const d = await api<ChequesData>('/api/m/cheques' + (refresh ? '?refresh=1' : ''));
+        setData(d);
+        setLoadedAt(Date.now());
+        setFresh(true);
+        setError('');
+        writeCache(cacheKey, d);
+        return true;
+      } catch (e) {
+        setData((old) => { if (old) toast(errText(e), 'err'); else setError(errText(e)); return old; });
+        return false;
+      }
+    })();
+    running.current = read;
     setBusy(true);
-    try {
-      const d = await api<ChequesData>('/api/m/cheques' + (refresh ? '?refresh=1' : ''));
-      setData(d);
-      setLoadedAt(Date.now());
-      setFresh(true);
-      setError('');
-      writeCache(cacheKey, d);
-    } catch (e) {
-      setData((old) => { if (old) toast(errText(e), 'err'); else setError(errText(e)); return old; });
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
+    const ok = await read;
+    running.current = null;
+    setBusy(false);
+    return ok;
   }, [cacheKey]);
 
   useEffect(() => { load(false); }, [load]);

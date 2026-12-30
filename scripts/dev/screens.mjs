@@ -2,6 +2,7 @@
 // يمشي في التطبيق من الرئيسية ويفتح كل رابط يجده، بحساب المدير وبحساب الموظف، فتدخل أي شاشة جديدة وحدها.
 // في كل شاشة: لا خطأ في الشيفرة، ولا طلب فاشل، ولا شاشة فارغة أو معطّلة، ولا شيء يخرج عن عرض الهاتف الصغير.
 // ثم ضمانات النموذج: ما كُتب يبقى حتى يُسجَّل، وما انقطع رده لا يعود، وآخر الزبائن.
+// ثم العمليات على المحدد: الإيداع والتسليم والتحصيل.
 import { createRequire } from 'node:module';
 import { boot, counter, PW } from './boot.mjs';
 
@@ -212,12 +213,68 @@ async function forms() {
   await c.close();
 }
 
+// ——— العمليات على المحدد: الإيداع بالسحب، والتسليم لزميل، والتحصيل ———
+// ما يبقى بين الشاشات هو ما يضيع بسهولة عند تعديلها: التحديد يبقى عند فتح شيك والرجوع منه، ويسقط عند مغادرة القسم
+async function picks() {
+  // «سلّمت» تعرض ما في عهدته، فيأخذ شيكاً أولاً
+  const free = (await boss('/api/m/cheques')).d.agb_in_hand.items.find((x) => !x.lock && !x.custody?.holder && !x.id.endsWith('1'));
+  await boss('/api/m/cheques/custody', { action: 'take', payment_id: free.id });
+  const { c, p } = await open('admin1');
+  const rows = p.locator('main li[data-selectable]');
+  const bar = p.locator('.actionbar');
+  const wrote = async (re) => (await (await fetch(Z + '/__log')).json()).filter((l) => re.test(l)).length;
+  const list = async (h) => { await go(p, h); await rows.first().waitFor(); await settle(p); };
+  const idOf = async () => (await rows.first().locator('a').last().getAttribute('href')).match(/\d{10,}/)[0];
+
+  // التحديث بعد العملية بطيء عمداً: لا يعود ما أُودع إلى القائمة قبل وصوله
+  await p.route('**/api/m/cheques?refresh=1', async (r) => { await new Promise((f) => setTimeout(f, 500)); await r.continue(); });
+  await list('#cheques/deposit');
+  // الشيك الذي ينجح إيداعه في الخادم الوهمي (آخر رقم في معرّفه 1)
+  const good = await rows.filter({ has: p.locator('a[href$="1"]') }).first().locator('a').getAttribute('href');
+  const row = rows.filter({ has: p.locator(`a[href="${good}"]`) });
+  await row.click(); await bar.waitFor();
+  await row.locator('a').click();
+  await p.waitForURL(/cheques\/c\/\d+/); await settle(p);
+  await p.goBack(); await rows.first().waitFor();
+  ok('الإيداع: التحديد يبقى بعد فتح شيك والرجوع', (await row.getAttribute('aria-checked')) === 'true' && await bar.isVisible());
+  await bar.locator('.slide button').focus(); await p.keyboard.press('Enter');
+  await p.locator('.done-screen').getByRole('button', { name: 'تم', exact: true }).click();
+  await p.waitForFunction(() => location.hash === '#cheques'); await settle(p);
+  await list('#cheques/deposit');
+  const after = [await wrote(new RegExp(`^POST ${good.match(/\d{10,}/)[0]} `)), await row.count(), await bar.count()];
+  const fresh = p.waitForResponse(/cheques\?refresh=1/);
+  ok('الإيداع: كتابة واحدة، ثم يغادر القائمة قبل وصول التحديث', after.join() === '1,0,0', after);
+  await fresh; await settle(p);
+  ok('وبعد وصوله', !(await row.count()));
+
+  await rows.first().click(); await bar.waitFor();
+  await go(p, '#cheques'); await list('#cheques/deposit');
+  ok('التحديد يسقط عند العودة إلى القسم', !(await bar.count()));
+
+  await list('#cheques/give');
+  await rows.first().click(); await bar.getByRole('button', { name: 'سلّمها لزميل' }).click();
+  await p.locator('[role=dialog]').getByText('ياسين').first().click();
+  await p.locator('[role=dialog] button').filter({ hasText: /^(تأكيد|سلّم)/ }).last().click();
+  await p.waitForFunction(() => location.hash === '#cheques' && !document.querySelector('[role=dialog]')); 
+  ok('التسليم لزميل: إلى شاشة القسم', true);
+
+  await list('#cheques/bank');
+  const count = await rows.count();
+  const paid = await idOf();
+  await rows.first().click(); await bar.getByRole('button', { name: 'حصّلت المحدد' }).click();
+  await p.locator('[role=dialog]').getByRole('button', { name: /تأكيد التحصيل/ }).click();
+  await p.waitForFunction((x) => !document.querySelector('[role=dialog]') && document.querySelectorAll('main li[data-selectable]').length === x, count - 1);
+  ok('التحصيل: كتابة واحدة، ويغادر القائمة', (await wrote(new RegExp(`^PUT ${paid} `))) === 1);
+  await c.close();
+}
+
 const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, false, e.message.split('\n').slice(0, 3).join(' ')));
 await Promise.all([
   guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#coll', '#s/admin', '#s/me'])),
   guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#coll', '#s/me'])),
   guarded('المسودة', drafts()),
   guarded('النماذج', forms()),
+  guarded('المحدد', picks()),
 ]);
 await browser.close();
 end('نجح فحص الشاشات');

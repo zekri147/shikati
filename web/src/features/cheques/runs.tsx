@@ -1,6 +1,6 @@
 // تنفيذ العملية على الشيكات المحددة: الإيداع، والتسليم لزميل، والتحصيل اليدوي، ثم تحديث القائمة بعدها.
 // بطاقة التنفيذ هنا لا في شاشتها: إن ضغط الموظف الرجوع أثناء الإرسال تغيّرت الشاشة وبقيت البطاقة حتى تعرض النتيجة.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/components/toast';
 import { chequeWord, fmtAmount, itemsWord, sum } from '@/lib/format';
 import { goTo } from '@/lib/hash';
@@ -15,14 +15,18 @@ export type RunRequest = { kind: 'deposit'; items: Cheque[]; date: string; to: R
 const ids = (items: Cheque[]) => new Set(items.map((c) => c.id));
 const NONE = new Set<string>();
 
-export function useRuns(load: (refresh: boolean) => Promise<void>, clear: () => void) {
+export function useRuns(load: (refresh: boolean) => Promise<boolean>, clear: () => void, data: unknown) {
   const [run, setRun] = useState<RunRequest | null>(null);
   const [leaving, setLeaving] = useState(NONE);
   const [gone, setGone] = useState(NONE);
   // عملية مفتوحة: لا تحديث للقائمة من نفسه
   const open = useRef(false);
   const start = (r: RunRequest) => { open.current = true; setRun(r); };
-  const end = () => { open.current = false; setRun(null); };
+  // النافذة قد تُبلّغ بإغلاقها مرتين في اللمسة نفسها، والثانية تُظهر ما تمّ من جديد قبل وصول البيانات: يُقبل الإغلاق مرة واحدة
+  const end = () => { const was = open.current; open.current = false; setRun(null); return was; };
+
+  const failed = useRef(false);
+  useEffect(() => { if (failed.current) { failed.current = false; setGone(NONE); } }, [data]);
 
   // ما تمّ ينطوي ثم يُخفى، حتى تصل البيانات الجديدة
   async function refresh(done: Cheque[], folded: boolean) {
@@ -32,16 +36,17 @@ export function useRuns(load: (refresh: boolean) => Promise<void>, clear: () => 
       setLeaving(ids(done));
       hide = setTimeout(() => { setGone(ids(done)); setLeaving(NONE); }, 320);
     }
-    await load(true);
+    const fresh = await load(true);
     clearTimeout(hide); // قد يصل التحديث قبل نهاية الحركة، فلا تُخفى البطاقة بعده
     setLeaving(NONE);
-    setGone(NONE);
+    // فشل التحديث: القائمة قديمة، فيبقى ما تمّ مخفياً حتى تصل بيانات جديدة
+    failed.current = !fresh;
+    setGone(fresh ? NONE : ids(done));
   }
 
   // شاشة «تم» عرضت النتيجة، فلا رسالة نجاح هنا. إن أُودع كل المحدد فإلى شاشة القسم، وإلا بقي ما لم يُودَع في القائمة ليُتحقق منه
   function afterDeposit(r: DepositResult, asked: number) {
-    end();
-    if (!r.attempted) return;
+    if (!end() || !r.attempted) return;
     clear();
     const all = r.done.length === asked;
     void refresh(r.done, all);
@@ -49,8 +54,7 @@ export function useRuns(load: (refresh: boolean) => Promise<void>, clear: () => 
   }
 
   function afterGive(r: { done: string[]; to: string }, asked: number) {
-    end();
-    if (!r.done.length) return;
+    if (!end() || !r.done.length) return;
     clear();
     toast(r.done.length === 1 ? `سُلّم الشيك إلى ${r.to}، وينتظر تأكيده.` : `سُلّمت ${chequeWord(r.done.length)} إلى ${r.to}، وتنتظر تأكيده.`);
     // ما سُلّم كله: إلى شاشة القسم، وفيها «سلّمتها وتنتظر جواب المستلم»
@@ -59,8 +63,7 @@ export function useRuns(load: (refresh: boolean) => Promise<void>, clear: () => 
   }
 
   function afterCollect(r: { done: Cheque[]; failed: Cheque[]; attempted: boolean }) {
-    end();
-    if (!r.attempted) return;
+    if (!end() || !r.attempted) return;
     clear();
     if (r.done.length) haptic('success');
     if (r.done.length && !r.failed.length) toast(`حُصّل ${itemsWord(r.done)} · ${fmtAmount(sum(r.done))}`);

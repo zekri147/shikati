@@ -35,7 +35,7 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
   const cheques = useCheques(me, () => still.current());
   const { data, fresh, load } = cheques;
   const picks = usePicks(data, isAdmin);
-  const runs = useRuns(load, picks.clear);
+  const runs = useRuns(load, picks.clear, data);
   still.current = () => runs.open.current || picks.size > 0;
   const { keep, put } = useKeepers(isAdmin);
   // البحث في شاشة القسم: يبقى عند فتح شيك والرجوع منه، ويُمسح عند العودة إلى القسم
