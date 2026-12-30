@@ -26,7 +26,8 @@ const boxMeta = (o: Option) => (o.account ? null : o.balance !== undefined ? <Am
 const canPair = (from: Option, to: Option) => from.id !== to.id && (from.account ? !to.account : !!(to.account || from.safe || from.mine || to.safe));
 const NO_BOX = 'لا صندوق آخر يُسلَّم إليه.';
 
-export function HandoverForm({ me }: { me: Me }) {
+// own: من «صندوقي» عند المدير، فيبدأ وصندوقه مختار في «من»
+export function HandoverForm({ me, own }: { me: Me; own?: boolean }) {
   const isAdmin = me.user.role === 'admin';
   const [data, setData] = useState<Boxes | null>(null);
   const [from, setFrom] = useState<Option | null>(null);
@@ -39,7 +40,7 @@ export function HandoverForm({ me }: { me: Me }) {
   const [confirm, setConfirm] = useState<Preview | null>(null);
   const requestId = useRef(newRequestId());
   const locked = useRef(false);
-  useEffect(() => { document.title = isAdmin ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then(setData).catch((e) => setError(errText(e))); }, []);
+  useEffect(() => { document.title = isAdmin ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then((d) => { setData(d); if (own) setFrom(d.boxes.find((b) => b.mine) || null); }).catch((e) => setError(errText(e))); }, []);
   useFixedBottom(112, true);
 
   const value = parseAmount(amount);
@@ -65,7 +66,7 @@ export function HandoverForm({ me }: { me: Me }) {
   return (
     <RegisterShell title={isAdmin ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'} onClose={() => goTo(placeHash('box'))}
       top={<div className="mb-0 mt-4 text-base text-muted">
-        {isAdmin ? <p className="m-0">بين خزنة وصندوق، أو بينهما وبين حساب آخر. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
+        {own ? <p className="m-0">من صندوقك إلى خزنة أو موظف أو حساب آخر. ما تسلّمه لموظف ينتظر تأكيده، والباقي يُسجَّل في زوهو فوراً.</p> : isAdmin ? <p className="m-0">بين خزنة وصندوق، أو بينهما وبين حساب آخر. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
           <>
             <p className="m-0">يبقى المبلغ في صندوقك حتى يؤكد المستلم أنه وصله.</p>
             {mine ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={mine.available} className="font-semibold text-foreground" />{mine.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={mine.held} /></span> : null}</p> : null}

@@ -24,7 +24,7 @@ type Preview = { lines: Line[]; unused: number; debt: number; repeated: number; 
 const LOC_KEY = 'midani-box-location';
 const LOCATIONS = [{ value: 'ALGER', label: 'الجزائر' }, { value: 'EL EULMA', label: 'العلمة' }];
 
-export function ReceiptForm() {
+export function ReceiptForm({ isAdmin }: { isAdmin: boolean }) {
   const [who, setWho] = useState<Party | null>(null);
   const [amount, setAmount] = useState('');
   const [location, setLocation] = useState(() => { const v = load(LOC_KEY); return LOCATIONS.some((l) => l.value === v) ? v : ''; });
@@ -46,7 +46,7 @@ export function ReceiptForm() {
   async function submit() {
     setError('');
     if (missing.length) { setLoud(true); return; }
-    if (locked.current) { setError('محاولة التسجيل السابقة لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.'); return; }
+    if (locked.current) { setError(`محاولة التسجيل السابقة لم تُعرف نتيجتها. لا تعد المحاولة${isAdmin ? ' قبل أن تحسمها من «التحقق».' : '، وأخبر المدير ليتحقق.'}`); return; }
     setChecking(true);
     try {
       setConfirm(await api<Preview>('/api/m/box/receipt/preview', { method: 'POST', body: { customer_id: who!.id, amount: value } }));
@@ -64,7 +64,7 @@ export function ReceiptForm() {
       {error ? <FormError>{error}</FormError> : null}
       <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label="سجّل القبض" amount={value} onSubmit={submit} />
       {confirm && who && value ? (
-        <ReceiptConfirm requestId={requestId} who={who} amount={value} location={location} preview={confirm} onClose={(done, cut) => {
+        <ReceiptConfirm isAdmin={isAdmin} requestId={requestId} who={who} amount={value} location={location} preview={confirm} onClose={(done, cut) => {
           setConfirm(null);
           if (cut) locked.current = true;
           if (done) { toast(`سُجّل قبض ${who.name} في صندوقك`); goTo('#box'); }
@@ -74,8 +74,8 @@ export function ReceiptForm() {
   );
 }
 
-function ReceiptConfirm({ requestId, who, amount, location, preview, onClose }: {
-  requestId: React.MutableRefObject<string>; who: Party; amount: number; location: string; preview: Preview; onClose: (done: boolean, cut: boolean) => void;
+function ReceiptConfirm({ isAdmin, requestId, who, amount, location, preview, onClose }: {
+  isAdmin: boolean; requestId: React.MutableRefObject<string>; who: Party; amount: number; location: string; preview: Preview; onClose: (done: boolean, cut: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState('');
@@ -112,7 +112,7 @@ function ReceiptConfirm({ requestId, who, amount, location, preview, onClose }: 
       <h3 className="mb-1 mt-3 text-base">الفواتير التي تُدفع</h3>
       <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
       {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> دون فاتورة، رصيداً مسبقاً للزبون.</Note> : null}
-      <p className="text-sm text-muted">عُدّ النقد قبل التأكيد. يُسجَّل في زوهو باسمك، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.</p>
+      <p className="text-sm text-muted">عُدّ النقد قبل التأكيد. يُسجَّل في زوهو باسمك، {isAdmin ? 'وتستطيع حذفه من حركات صندوقك.' : 'وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.'}</p>
       {failed ? <FormError>{failed}</FormError> : null}
       <ModalActions>
         {!cut ? <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التسجيل…' : preview.repeated ? 'سجّله مرة ثانية' : 'سجّل القبض'}</Button> : null}
