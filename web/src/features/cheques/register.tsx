@@ -3,18 +3,18 @@
 // منذ 26/12/2026 (بطلب ZEKRI) لكل نوع شاشته في قسمه، فلا سؤال عن الطرف ولا الطريقة: شيك من عميل هنا (قسم الشيكات)،
 // وشيك المورد في outcheque.tsx، والتحويل من عميل أو إلى مورد في transfer.tsx. ودفعة المورد للمدير ولمن أذن له.
 // القراءة اقتراح فقط، ولا يُكتب شيء في زوهو قبل «تسجيل الشيك» في بطاقة التأكيد.
-import { useEffect, useRef, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { useEffect, useState } from 'react';
 import { DateField } from '@/components/ui/datefield';
-import { Modal, ModalActions } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { Amount, Num } from '@/components/ltr';
-import { Empty, ErrorBox, FormError, Note, SkeletonList } from '@/components/shell';
+import { RecordConfirm, RecordError, useKeep, useRecord, WithDraft, type FormDraft } from '@/components/record';
+import { Empty, ErrorBox, Note, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
-import { api, errText, isCutOff, isRefused } from '@/lib/api';
+import { api, errText } from '@/lib/api';
+import { rememberParty } from '@/lib/draft';
 import { useFixedBottom } from '@/lib/layout';
 import { load as loadKey } from '@/lib/storage';
-import { fmtDate, newRequestId, parseAmount, todayIso } from '@/lib/format';
+import { fmtDate, parseAmount, todayIso } from '@/lib/format';
 import { DEST_LABELS, destChoice } from './ui';
 import { rotateDataUrl, shrink } from './media';
 import { AllocList, KV, PartyPicker, type Party, type Suggest } from './pickers';
@@ -22,7 +22,7 @@ import { GroupField } from './edit';
 import { DutyForm } from './duty';
 import { OutChequeForm } from './outcheque';
 import { TransferForm } from './transfer';
-import { BigInput, FormBar, RegisterShell, ShotArea, SideRow } from './regkit';
+import { BigInput, FormBar, RegisterShell, ShotArea, SideRow, type Shell } from './regkit';
 import type { Line } from './types';
 
 export const LOC_FROM_LABEL: Record<string, string> = { 'الجزائر': 'ALGER', 'العلمة': 'EL EULMA' };
@@ -73,106 +73,84 @@ export function useChequePhoto(reader: boolean, kind: 'in' | 'out' | 'duty',
       setReading(false);
     }
   }
-  return { image, reading, readNote, onFile };
+  // setImage: صورة المسودة تعود دون قراءة ثانية، فالبيانات عادت معها
+  return { image, setImage, reading, readNote, onFile };
 }
 
+// الموقع الذي عمل فيه الموظف آخر مرة
+export const lastLocation = () => LOC_FROM_LABEL[loadKey('shikati-location')] || '';
+
+// لكل نوع نموذجه، وما كُتب في كل نموذج يُحفظ وحده حتى يُسجَّل
 export function RegisterPage({ party, method, onDone, onClose }: {
   party: 'customer' | 'vendor'; method: 'cheque' | 'transfer' | 'duty'; onDone: (pid: string) => void; onClose: () => void;
 }) {
   const [opts, setOpts] = useState<Options | null>(null);
   const [loadError, setLoadError] = useState('');
-  // المورد الذي ندفع له، غير مورد التظهير أدناه
-  const [payee, setPayee] = useState<Party | null>(null);
-  const [customer, setCustomer] = useState<Party | null>(null);
-  const [suggest, setSuggest] = useState<Suggest | null>(null);
-  const [vendor, setVendor] = useState<Party | null>(null);
-  const [amount, setAmount] = useState('');
-  const [number, setNumber] = useState('');
-  const [destination, setDestination] = useState('ELONAC');
-  const [location, setLocation] = useState(() => LOC_FROM_LABEL[loadKey('shikati-location')] || '');
-  const today = todayIso();
-  const [date, setDate] = useState(today);
-  const [error, setError] = useState('');
-  const [loud, setLoud] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [confirm, setConfirm] = useState<Preview | null>(null);
-  const requestId = useRef(newRequestId());
-  const locked = useRef(false);
-  const errRef = useRef<HTMLDivElement>(null);
-
   useEffect(() => {
     api<Options>('/api/m/cheques/register/options').then(setOpts).catch((e) => setLoadError(errText(e)));
   }, []);
-
   useFixedBottom(112, !!opts && opts.can_register);
-  const { image, reading, readNote, onFile } = useChequePhoto(!!opts?.reader, 'in', (a, n, s, d) => {
-    if (a) setAmount(a); if (n) setNumber(n); setSuggest(s);
-    // «مورد آخر» اختيار الموظف نفسه (التظهير)، فلا تغيّره القراءة
-    if (d) setDestination((cur) => (cur === 'Autre Fournisseur' ? cur : d));
-  });
 
   const title = method === 'duty' ? 'شيك ضرائب أو كناس' : `${method === 'cheque' ? 'شيك' : 'تحويل'} ${party === 'customer' ? 'من زبون' : 'لمورد'}`;
   const shell = { onClose, title };
   if (loadError) return <RegisterShell {...shell}><ErrorBox>{loadError}</ErrorBox></RegisterShell>;
   if (!opts) return <RegisterShell {...shell}><SkeletonList className="mt-0" rows={4} /></RegisterShell>;
   if (!opts.can_register) return <RegisterShell {...shell}><Empty>ليست لديك صلاحية تسجيل الشيكات.</Empty></RegisterShell>;
-
   if (party === 'vendor' && !opts.out_banks) return <RegisterShell {...shell}><Empty>دفعات الموردين يسجّلها المدير ومن أذن له بها.</Empty></RegisterShell>;
-  if (method === 'duty') return <DutyForm shell={shell} opts={opts} onDone={() => onDone('')} />;
-  if (method === 'transfer') {
-    return (
-      <TransferForm shell={shell} opts={opts} party={party} who={party === 'vendor' ? payee : customer} setWho={party === 'vendor' ? setPayee : setCustomer}
-        location={location} setLocation={setLocation} onDone={onDone} />
-    );
-  }
-  if (party === 'vendor') {
-    return (
-      <OutChequeForm shell={shell} opts={opts} vendor={payee} setVendor={setPayee} location={location} setLocation={setLocation} onDone={onDone} />
-    );
-  }
+
+  const common = { shell, opts, onDone };
+  if (method === 'duty') return <WithDraft<any> form="duty">{(draft) => <DutyForm {...common} draft={draft} />}</WithDraft>;
+  if (method === 'transfer') return <WithDraft<any> form={'transfer-' + party}>{(draft) => <TransferForm {...common} party={party} draft={draft} />}</WithDraft>;
+  if (party === 'vendor') return <WithDraft<any> form="out-cheque">{(draft) => <OutChequeForm {...common} draft={draft} />}</WithDraft>;
+  return <WithDraft<Saved> form="cheque">{(draft) => <ChequeForm {...common} draft={draft} />}</WithDraft>;
+}
+
+type Saved = {
+  customer: Party | null; vendor: Party | null; suggest: Suggest | null; amount: string; number: string; destination: string; location: string; date: string;
+};
+
+function ChequeForm({ shell, opts, draft, onDone }: { shell: Shell; opts: Options; draft: FormDraft<Saved>; onDone: (pid: string) => void }) {
+  const was = draft.start;
+  const today = todayIso();
+  const [customer, setCustomer] = useState<Party | null>(was?.customer || null);
+  const [suggest, setSuggest] = useState<Suggest | null>(was?.suggest || null);
+  const [vendor, setVendor] = useState<Party | null>(was?.vendor || null);
+  const [amount, setAmount] = useState(was?.amount || '');
+  const [number, setNumber] = useState(was?.number || '');
+  const [destination, setDestination] = useState(was && opts.destinations.includes(was.destination) ? was.destination : 'ELONAC');
+  const [location, setLocation] = useState(was?.location || lastLocation());
+  const [date, setDate] = useState(was?.date || today);
+  const { image, setImage, reading, readNote, onFile } = useChequePhoto(opts.reader, 'in', (a, n, s, d) => {
+    if (a) setAmount(a); if (n) setNumber(n); setSuggest(s);
+    // «مورد آخر» اختيار الموظف نفسه (التظهير)، فلا تغيّره القراءة
+    if (d) setDestination((cur) => (cur === 'Autre Fournisseur' ? cur : d));
+  });
+  useKeep(draft, { customer, vendor, suggest, amount, number, destination, location, date }, !!(customer || vendor || amount || number), image, setImage);
 
   const endorsed = destination === 'Autre Fournisseur';
-  const locLabels = Object.fromEntries(opts.locations.map((l) => [l.key, l.label]));
+  const amt = parseAmount(amount);
+  const num = number.replace(/\D/g, '');
   const missing: string[] = [];
   if (!customer) missing.push('الزبون');
   if (endorsed && !vendor) missing.push('المورد');
-  if (!parseAmount(amount)) missing.push('المبلغ');
-  if (number.replace(/\D/g, '').length !== 7) missing.push('رقم الشيك');
+  if (!amt) missing.push('المبلغ');
+  if (num.length !== 7) missing.push('رقم الشيك');
   if (!location) missing.push('الموقع');
   if (!date) missing.push('التاريخ');
 
-  async function submit() {
-    setError('');
-    if (missing.length) { setLoud(true); return; }
-    const amt = parseAmount(amount)!;
-    const num = number.replace(/\D/g, '');
-    const problems: string[] = [];
-    if (!/^\d{7}$/.test(num) || num === '0000000') problems.push('رقم الشيك 7 أرقام');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) problems.push('تاريخ الاستلام لا يكون بعد اليوم');
-    const show = (t: string) => { setError(t); setTimeout(() => errRef.current?.scrollIntoView({ block: 'center' }), 0); };
-    if (problems.length) { show(problems.join('، ') + '.'); return; }
-    if (locked.current) { show('محاولة التسجيل السابقة لم تُعرف نتيجتها. ابحث عنه في «من الزبائن» وتحقق قبل أي محاولة.'); return; }
-    setChecking(true);
-    try {
-      const p = await api<Preview>('/api/m/cheques/register/preview', { method: 'POST', body: {
-        customer_id: customer!.id, amount: amt, vendor_id: endorsed ? vendor!.id : undefined,
-      } });
-      setConfirm(p);
-    } catch (e) {
-      show(errText(e));
-    } finally {
-      setChecking(false);
-    }
-  }
+  const { confirm, ...rec } = useRecord<Preview>({
+    draft, missing, lockedText: 'محاولة التسجيل السابقة لم تُعرف نتيجتها. ابحث عنه في «من الزبائن» وتحقق قبل أي محاولة.',
+    check: () => {
+      const problems: string[] = [];
+      if (num === '0000000') problems.push('رقم الشيك 7 أرقام');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) problems.push('تاريخ الاستلام لا يكون بعد اليوم');
+      return problems.length ? problems.join('، ') + '.' : null;
+    },
+    preview: () => api<Preview>('/api/m/cheques/register/preview', { method: 'POST', body: { customer_id: customer!.id, amount: amt, vendor_id: endorsed ? vendor!.id : undefined } }),
+  });
 
-  const form = {
-    image, customer: customer!, vendor, amount: parseAmount(amount) || 0,
-    cheque_number: number.replace(/\D/g, ''), destination, location, locationLabel: locLabels[location] || '', date,
-  };
-
-  const amt = parseAmount(amount);
   return (
-    <RegisterShell {...shell} top={<ShotArea image={image} reading={reading} readNote={readNote} onFile={onFile} />}>
+    <RegisterShell {...shell} draft={draft} top={<ShotArea image={image} reading={reading} readNote={readNote} onFile={onFile} />}>
       {/* المبلغ والرقم كبيران بخط سفلي: يطابقهما الموظف مع الصورة فوقهما */}
       <div className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3">
         <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
@@ -191,83 +169,45 @@ export function RegisterPage({ party, method, onDone, onClose }: {
         <Segmented label="الموقع" value={location} onChange={setLocation} options={opts.locations.map((l) => ({ value: l.key, label: l.label }))} />
       </SideRow>
 
-      <div ref={errRef}>{error ? <FormError>{error}</FormError> : null}</div>
+      <RecordError rec={rec} />
+      <FormBar {...rec.bar} busyLabel="جارٍ حساب التوزيع…" label="سجّل الشيك" amount={amt} />
 
-      <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label="سجّل الشيك" amount={amt} onSubmit={submit} />
-
-      {confirm ? (
-        <RegisterConfirm requestId={requestId} form={form} preview={confirm} onClose={(res, cut) => {
-          setConfirm(null);
-          if (cut) locked.current = true;
-          if (res) { toast(res.warning || 'تم تسجيل الشيك', res.warning ? 'warn' : 'ok'); setTimeout(() => onDone(res.payment_id), 0); }
-        }} />
+      {confirm && customer && amt ? (
+        <RecordConfirm<{ payment_id: string; warning?: string }> rec={rec} title="تأكيد تسجيل الشيك" path="/api/m/cheques/register" label="تسجيل الشيك"
+          body={{
+            customer_id: customer.id, customer: customer.name, amount: amt, cheque_number: num, destination, location, image: image || undefined, date,
+            vendor_id: endorsed ? vendor!.id : undefined, vendor: endorsed ? vendor!.name : undefined,
+          }}
+          done={(r) => ({ text: r.warning || 'تم تسجيل الشيك', tone: r.warning ? 'warn' : 'ok' })}
+          onDone={(r) => { rememberParty('customer', customer); if (endorsed) rememberParty('vendor', vendor!); onDone(r.payment_id); }}>
+          <ConfirmShot image={image} />
+          <dl className="m-0 mt-2 flex flex-col">
+            <KV label="الزبون">{customer.name}</KV>
+            <KV label="المبلغ"><Amount value={amt} /></KV>
+            <KV label="رقم الشيك"><Num>{num}</Num></KV>
+            <KV label="الوجهة">{DEST_LABELS[destination]}</KV>
+            {endorsed ? <KV label="المورد">{vendor!.name}</KV> : null}
+            <KV label="الموقع">{opts.locations.find((l) => l.key === location)?.label}</KV>
+            <KV label="تاريخ الاستلام"><Num>{fmtDate(date)}</Num></KV>
+          </dl>
+          <h3 className="mb-1 mt-3 text-base">{endorsed ? 'التوزيع على فواتير الزبون' : 'التوزيع على الفواتير'}</h3>
+          <AllocList lines={confirm.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
+          {confirm.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={confirm.unused} className="font-semibold" /> رصيداً مسبقاً للزبون.</Note> : null}
+          {endorsed && confirm.vendor ? (
+            <>
+              <h3 className="mb-1 mt-3 text-base">التوزيع على فواتير المورد</h3>
+              <AllocList lines={confirm.vendor.lines} emptyText="لا فواتير غير مدفوعة لهذا المورد." />
+              {confirm.vendor.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={confirm.vendor.unused} className="font-semibold" /> رصيداً مسبقاً عند المورد.</Note> : null}
+            </>
+          ) : null}
+          <p className="text-sm text-muted">تأكد أن البيانات تطابق الشيك. سيُسجَّل في زوهو باسمك.</p>
+        </RecordConfirm>
       ) : null}
     </RegisterShell>
   );
 }
 
-function RegisterConfirm({ requestId, form, preview, onClose }: { requestId: React.MutableRefObject<string>; form: any; preview: Preview; onClose: (res: any, cut: boolean) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState('');
-  const [cut, setCut] = useState(false);
-  const [open, setOpen] = useState(true);
-  const endorsed = form.destination === 'Autre Fournisseur';
-  const finish = (res: any) => {
-    setOpen(false);
-    // الانتقال إلى صفحة الشيك بعد رجوع خطوة البطاقة في سجل المتصفح
-    setTimeout(() => onClose(res, cut), res ? 450 : 0);
-  };
-
-  async function run() {
-    setBusy(true);
-    setFailed('');
-    try {
-      const res = await api('/api/m/cheques/register', { method: 'POST', body: {
-        request_id: requestId.current, customer_id: form.customer.id, customer: form.customer.name,
-        amount: form.amount, cheque_number: form.cheque_number, destination: form.destination, location: form.location,
-        image: form.image || undefined, date: form.date,
-        vendor_id: endorsed ? form.vendor.id : undefined, vendor: endorsed ? form.vendor.name : undefined,
-      } });
-      setBusy(false);
-      finish(res);
-    } catch (e) {
-      setFailed(errText(e));
-      // لا إعادة: لا نعرف إن كان زوهو أنشأ الدفعة
-      if (isCutOff(e)) setCut(true);
-      if (isRefused(e)) requestId.current = newRequestId();
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal open={open} onClose={() => finish(null)} busy={busy} title="تأكيد تسجيل الشيك">
-      {form.image ? <img src={form.image} alt="صورة الشيك" className="mt-1 block max-h-[260px] w-full bg-surface-alt object-contain" />
-        : <div className="flex items-center justify-center bg-surface-alt p-4 text-sm text-soft">دون صورة</div>}
-      <dl className="m-0 mt-2 flex flex-col">
-        <KV label="الزبون">{form.customer.name}</KV>
-        <KV label="المبلغ"><Amount value={form.amount} /></KV>
-        <KV label="رقم الشيك"><Num>{form.cheque_number}</Num></KV>
-        <KV label="الوجهة">{DEST_LABELS[form.destination]}</KV>
-        {endorsed ? <KV label="المورد">{form.vendor.name}</KV> : null}
-        <KV label="الموقع">{form.locationLabel}</KV>
-        <KV label="تاريخ الاستلام"><Num>{fmtDate(form.date)}</Num></KV>
-      </dl>
-      <h3 className="mb-1 mt-3 text-base">{endorsed ? 'التوزيع على فواتير الزبون' : 'التوزيع على الفواتير'}</h3>
-      <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
-      {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> رصيداً مسبقاً للزبون.</Note> : null}
-      {endorsed && preview.vendor ? (
-        <>
-          <h3 className="mb-1 mt-3 text-base">التوزيع على فواتير المورد</h3>
-          <AllocList lines={preview.vendor.lines} emptyText="لا فواتير غير مدفوعة لهذا المورد." />
-          {preview.vendor.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.vendor.unused} className="font-semibold" /> رصيداً مسبقاً عند المورد.</Note> : null}
-        </>
-      ) : null}
-      <p className="text-sm text-muted">تأكد أن البيانات تطابق الشيك. سيُسجَّل في زوهو باسمك.</p>
-      {failed ? <FormError>{failed}</FormError> : null}
-      <ModalActions>
-        {!cut ? <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التسجيل…' : 'تسجيل الشيك'}</Button> : null}
-        <Button disabled={busy} onClick={() => finish(null)}>{cut ? 'إغلاق' : 'رجوع للتعديل'}</Button>
-      </ModalActions>
-    </Modal>
-  );
-}
+// صورة الشيك في أعلى بطاقة التأكيد
+export const ConfirmShot = ({ image }: { image: string }) => (image
+  ? <img src={image} alt="صورة الشيك" className="mt-1 block max-h-[260px] w-full bg-surface-alt object-contain" />
+  : <div className="flex items-center justify-center bg-surface-alt p-4 text-sm text-soft">دون صورة</div>);

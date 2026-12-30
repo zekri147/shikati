@@ -4,18 +4,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { Camera, ImageIcon } from 'lucide-react';
 import { Amount, Num } from '@/components/ltr';
+import { RecordConfirm, RecordError, useKeep, useRecord, WithDraft, type FormDraft } from '@/components/record';
 import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
-import { api, errText, isCutOff, isRefused } from '@/lib/api';
-import { fmtDate, newRequestId, parseAmount } from '@/lib/format';
+import { api, errText } from '@/lib/api';
+import { fmtDate, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
 import { placeHash } from '@/lib/places';
 import { shrink, Viewer } from '@/features/cheques/media';
 import { KV } from '@/features/cheques/pickers';
-import { BigInput, FormBar, RegisterShell } from '@/features/cheques/regkit';
+import { BigInput, FormBar, RegisterShell, TextLine } from '@/features/cheques/regkit';
 import { PickField } from './pick';
 
 const PHOTO_SIDE = 1400;
@@ -25,21 +26,21 @@ type Kind = Pick & { hint: string | null; cars: Pick[] | null };
 type Options = { available: number; held: number; limit: number; photo_from: number; note_min: number; kinds: Kind[] };
 type Preview = { label: string; approval: boolean; repeated: number; after: number };
 
-export function ExpenseForm() {
+type Saved = { kind: Kind | null; car: Pick | null; amount: string; note: string };
+
+export const ExpenseForm = () => <WithDraft<Saved> form="expense">{(draft) => <Fields draft={draft} />}</WithDraft>;
+
+function Fields({ draft }: { draft: FormDraft<Saved> }) {
+  const was = draft.start;
   const [data, setData] = useState<Options | null>(null);
-  const [kind, setKind] = useState<Kind | null>(null);
-  const [car, setCar] = useState<Pick | null>(null);
-  const [amount, setAmount] = useState('');
-  const [note, setNote] = useState('');
+  const [kind, setKind] = useState<Kind | null>(was?.kind || null);
+  const [car, setCar] = useState<Pick | null>(was?.car || null);
+  const [amount, setAmount] = useState(was?.amount || '');
+  const [note, setNote] = useState(was?.note || '');
   const [image, setImage] = useState('');
-  const [loud, setLoud] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState<Preview | null>(null);
-  const requestId = useRef(newRequestId());
-  const locked = useRef(false);
-  useEffect(() => { document.title = 'صرفت من الصندوق'; window.scrollTo(0, 0); api<Options>('/api/m/box/expense/options').then(setData).catch((e) => setError(errText(e))); }, []);
+  useEffect(() => { document.title = 'صرفت من الصندوق'; window.scrollTo(0, 0); api<Options>('/api/m/box/expense/options').then(setData).catch((e) => rec.setError(errText(e))); }, []);
   useFixedBottom(112, true);
+  useKeep(draft, { kind, car, amount, note }, !!(kind || amount || note), image, setImage);
 
   const value = parseAmount(amount);
   const mustPhoto = !!data && !!value && value > data.photo_from;
@@ -52,44 +53,46 @@ export function ExpenseForm() {
   if (mustPhoto && !image) missing.push('صورة الوصل');
   const body = { kind: kind?.id, car: car?.id, amount: value, note };
 
-  async function submit() {
-    setError('');
-    if (missing.length) { setLoud(true); return; }
-    if (locked.current) { setError('المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.'); return; }
-    setChecking(true);
-    try { setConfirm(await api<Preview>('/api/m/box/expense/preview', { method: 'POST', body })); }
-    catch (e) { setError(errText(e)); } finally { setChecking(false); }
-  }
+  const { confirm, ...rec } = useRecord<Preview>({
+    draft, missing, lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.',
+    preview: () => api<Preview>('/api/m/box/expense/preview', { method: 'POST', body }),
+  });
 
   return (
-    <RegisterShell title="صرفت من الصندوق" onClose={() => goTo(placeHash('box'))}
+    <RegisterShell title="صرفت من الصندوق" onClose={() => goTo(placeHash('box'))} draft={draft}
       top={<div className="mb-0 mt-4 text-base text-muted">
         <p className="m-0">ما دفعته نقداً من صندوقك. يُسجَّل بتاريخ اليوم.</p>
         {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-foreground" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
       </div>}>
-      <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={data?.kinds || []} empty={error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
+      <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={data?.kinds || []} empty={rec.error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
         foot="السحب الشخصي والأجور والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. إن لم تجد النوع فاسأل المدير."
         meta={(k) => k.hint} onChange={(k) => { setKind(k); if (car && !k.cars?.some((c) => c.id === car.id)) setCar(null); }} />
       {kind?.cars ? <PickField label="السيارة" placeholder="لأي سيارة؟" value={car} options={kind.cars} onChange={setCar} /> : null}
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>
         : data && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
-      <label data-field="الوصف" className="flex flex-col gap-0.5 text-sm text-muted">الوصف: ماذا دفعت ولمن
-        <input dir="auto" autoComplete="off" maxLength={150} value={note} onChange={(e) => setNote(e.target.value)}
-          className="h-12 w-full border-0 border-b-2 border-foreground bg-transparent px-0 text-base text-foreground outline-offset-4" />
-      </label>
-      <ReceiptShot image={image} must={mustPhoto} from={data?.photo_from || 5000} onImage={setImage} onError={setError} />
-      {error ? <FormError>{error}</FormError> : null}
-      <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ قراءة الرصيد…" label="سجّل المصروف" amount={value} onSubmit={submit} />
+      <TextLine label="الوصف: ماذا دفعت ولمن" field="الوصف" maxLength={150} value={note} onChange={setNote} />
+      <ReceiptShot image={image} must={mustPhoto} from={data?.photo_from || 5000} onImage={setImage} onError={rec.setError} />
+      <RecordError rec={rec} />
+      <FormBar {...rec.bar} busyLabel="جارٍ قراءة الرصيد…" label="سجّل المصروف" amount={value} />
       {confirm && value ? (
-        <ExpenseConfirm requestId={requestId} body={{ ...body, image: image || undefined }} amount={value} note={note.trim()} image={image} p={confirm} onClose={(done, cut) => {
-          setConfirm(null);
-          if (cut) locked.current = true;
-          if (done) {
-            if (done.warning) toast(done.warning, 'err'); else toast(done.state === 'waiting' ? 'أُرسل إلى المدير، وينتظر موافقته' : 'سُجّل المصروف وخرج من صندوقك');
-            goTo('#box');
-          }
-        }} />
+        // ما ينتظر الموافقة لا يكتب في زوهو: معرّفه يمنع التكرار، فتصح إعادة المحاولة بعد انقطاع الشبكة
+        <RecordConfirm<{ state: string; warning: string | null }> rec={rec} safe={confirm.approval} title={confirm.approval ? 'طلب مصروف' : 'تأكيد مصروف'} path="/api/m/box/expense"
+          label={confirm.approval ? 'أرسله للموافقة' : confirm.repeated ? 'سجّله مرة ثانية' : 'سجّل المصروف'}
+          body={{ ...body, image: image || undefined, again: confirm.repeated > 0 }}
+          done={(r) => (r.warning ? { text: r.warning, tone: 'err' } : { text: r.state === 'waiting' ? 'أُرسل إلى المدير، وينتظر موافقته' : 'سُجّل المصروف وخرج من صندوقك' })} onDone={() => goTo('#box')}>
+          {confirm.repeated ? <Note tone="warn" className="mt-2">في صندوقك اليوم مصروف بالمبلغ نفسه. أكّد فقط إن دفعت المبلغ مرة ثانية.</Note> : null}
+          <dl className="m-0 mt-2 flex flex-col">
+            <KV label="المبلغ"><Amount value={value} className="font-display text-lg" /></KV>
+            <KV label="النوع"><bdi>{confirm.label}</bdi></KV>
+            <KV label="الوصف"><bdi>{note.trim()}</bdi></KV>
+            <KV label="صورة الوصل">{image ? 'موجودة' : 'دون صورة'}</KV>
+            <KV label={confirm.approval ? 'المتاح لك بعده' : 'يبقى لك بعده'}><Amount value={confirm.after} /></KV>
+          </dl>
+          <p className="text-sm text-muted">{confirm.approval
+            ? 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
+            : 'يخرج المبلغ من صندوقك الآن، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.'}</p>
+        </RecordConfirm>
       ) : null}
     </RegisterShell>
   );
@@ -119,52 +122,6 @@ function ReceiptShot({ image, must, from, onImage, onError }: { image: string; m
       </div>
       <Viewer title="صورة الوصل" src={view ? image : null} onClose={() => setView(false)} />
     </div>
-  );
-}
-
-type Saved = { state: string; warning: string | null };
-
-function ExpenseConfirm({ requestId, body, amount, note, image, p, onClose }: {
-  requestId: React.MutableRefObject<string>; body: object; amount: number; note: string; image: string; p: Preview; onClose: (done: Saved | null, cut: boolean) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState('');
-  const [cut, setCut] = useState(false);
-  const [open, setOpen] = useState(true);
-  const finish = (done: Saved | null) => { setOpen(false); setTimeout(() => onClose(done, cut), CLOSE_MS); };
-  async function run() {
-    setBusy(true); setFailed('');
-    try {
-      const r = await api<Saved>('/api/m/box/expense', { method: 'POST', body: { ...body, request_id: requestId.current, again: p.repeated > 0 } });
-      setBusy(false);
-      finish(r);
-    } catch (e) {
-      setFailed(errText(e));
-      // الطلب المنتظر لا يكتب في زوهو: معرّفه يمنع التكرار، فتصح إعادة المحاولة بعد انقطاع الشبكة
-      if (isCutOff(e) && !p.approval) setCut(true);
-      if (isRefused(e)) requestId.current = newRequestId();
-      setBusy(false);
-    }
-  }
-  return (
-    <Modal open={open} onClose={() => finish(null)} busy={busy} title={p.approval ? 'طلب مصروف' : 'تأكيد مصروف'}>
-      {p.repeated ? <Note tone="warn" className="mt-2">في صندوقك اليوم مصروف بالمبلغ نفسه. أكّد فقط إن دفعت المبلغ مرة ثانية.</Note> : null}
-      <dl className="m-0 mt-2 flex flex-col">
-        <KV label="المبلغ"><Amount value={amount} className="font-display text-lg" /></KV>
-        <KV label="النوع"><bdi>{p.label}</bdi></KV>
-        <KV label="الوصف"><bdi>{note}</bdi></KV>
-        <KV label="صورة الوصل">{image ? 'موجودة' : 'دون صورة'}</KV>
-        <KV label={p.approval ? 'المتاح لك بعده' : 'يبقى لك بعده'}><Amount value={p.after} /></KV>
-      </dl>
-      <p className="text-sm text-muted">{p.approval
-        ? 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
-        : 'يخرج المبلغ من صندوقك الآن، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.'}</p>
-      {failed ? <FormError>{failed}</FormError> : null}
-      <ModalActions>
-        {!cut ? <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التسجيل…' : p.approval ? 'أرسله للموافقة' : p.repeated ? 'سجّله مرة ثانية' : 'سجّل المصروف'}</Button> : null}
-        <Button disabled={busy} onClick={() => finish(null)}>{cut ? 'إغلاق' : 'رجوع للتعديل'}</Button>
-      </ModalActions>
-    </Modal>
   );
 }
 

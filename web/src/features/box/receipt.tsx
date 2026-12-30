@@ -1,15 +1,17 @@
 // القبض النقدي من عميل (بموافقة ZEKRI يوم 26/12/2026): العميل والمبلغ، ثم بطاقة تأكيد فيها الفواتير التي تُدفع
 // ودين العميل بعدها، ثم دفعة نقدية في صندوق الموظف. وبطاقة القبض المسجّل، ومنها الحذف.
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ الدفعة.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Amount, Num } from '@/components/ltr';
+import { RecordConfirm, RecordError, useKeep, useRecord, WithDraft, type FormDraft } from '@/components/record';
 import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
-import { api, errText, isCutOff, isRefused } from '@/lib/api';
-import { fmtDate, newRequestId, parseAmount, round2 } from '@/lib/format';
+import { api, errText } from '@/lib/api';
+import { rememberParty } from '@/lib/draft';
+import { fmtDate, parseAmount, round2 } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
 import { placeHash } from '@/lib/places';
@@ -24,18 +26,18 @@ type Preview = { lines: Line[]; unused: number; debt: number; repeated: number; 
 const LOC_KEY = 'midani-box-location';
 const LOCATIONS = [{ value: 'ALGER', label: 'الجزائر' }, { value: 'EL EULMA', label: 'العلمة' }];
 
-export function ReceiptForm() {
-  const [who, setWho] = useState<Party | null>(null);
-  const [amount, setAmount] = useState('');
-  const [location, setLocation] = useState(() => { const v = load(LOC_KEY); return LOCATIONS.some((l) => l.value === v) ? v : ''; });
-  const [loud, setLoud] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState('');
-  const [confirm, setConfirm] = useState<Preview | null>(null);
-  const requestId = useRef(newRequestId());
-  const locked = useRef(false);
+type Saved = { who: Party | null; amount: string; location: string };
+
+export const ReceiptForm = () => <WithDraft<Saved> form="receipt">{(draft) => <Fields draft={draft} />}</WithDraft>;
+
+function Fields({ draft }: { draft: FormDraft<Saved> }) {
+  const was = draft.start;
+  const [who, setWho] = useState<Party | null>(was?.who || null);
+  const [amount, setAmount] = useState(was?.amount || '');
+  const [location, setLocation] = useState(() => { const v = was?.location || load(LOC_KEY); return LOCATIONS.some((l) => l.value === v) ? v : ''; });
   useEffect(() => { document.title = 'قبضت نقداً'; window.scrollTo(0, 0); }, []);
   useFixedBottom(112, true);
+  useKeep(draft, { who, amount, location }, !!(who || amount));
 
   const value = parseAmount(amount);
   const missing: string[] = [];
@@ -43,82 +45,41 @@ export function ReceiptForm() {
   if (!value) missing.push('المبلغ');
   if (!location) missing.push('الموقع');
 
-  async function submit() {
-    setError('');
-    if (missing.length) { setLoud(true); return; }
-    if (locked.current) { setError('محاولة التسجيل السابقة لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.'); return; }
-    setChecking(true);
-    try {
-      setConfirm(await api<Preview>('/api/m/box/receipt/preview', { method: 'POST', body: { customer_id: who!.id, amount: value } }));
-    } catch (e) { setError(errText(e)); } finally { setChecking(false); }
-  }
+  const { confirm, ...rec } = useRecord<Preview>({
+    draft, missing, lockedText: 'محاولة التسجيل السابقة لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.',
+    preview: () => api<Preview>('/api/m/box/receipt/preview', { method: 'POST', body: { customer_id: who!.id, amount: value } }),
+  });
 
   return (
-    <RegisterShell title="قبضت نقداً" onClose={() => goTo(placeHash('box'))}
+    <RegisterShell title="قبضت نقداً" onClose={() => goTo(placeHash('box'))} draft={draft}
       top={<p className="mb-0 mt-4 text-base text-muted">النقد الذي استلمته الآن من زبون. يدخل صندوقك بتاريخ اليوم، ويُدفع به أقدم فواتيره.</p>}>
       <div><span className="block text-sm text-muted">الزبون</span><PartyPicker kind="customer" value={who} onChange={setWho} searchPath="/api/m/box/receipt/customers" underline /></div>
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       <SideRow label="الموقع">
         <Segmented label="الموقع" value={location} onChange={(v) => { setLocation(v); save(LOC_KEY, v); }} options={LOCATIONS} />
       </SideRow>
-      {error ? <FormError>{error}</FormError> : null}
-      <FormBar missing={missing} loud={loud} busy={checking} busyLabel="جارٍ حساب التوزيع…" label="سجّل القبض" amount={value} onSubmit={submit} />
+      <RecordError rec={rec} />
+      <FormBar {...rec.bar} busyLabel="جارٍ حساب التوزيع…" label="سجّل القبض" amount={value} />
       {confirm && who && value ? (
-        <ReceiptConfirm requestId={requestId} who={who} amount={value} location={location} preview={confirm} onClose={(done, cut) => {
-          setConfirm(null);
-          if (cut) locked.current = true;
-          if (done) { toast(`سُجّل قبض ${who.name} في صندوقك`); goTo('#box'); }
-        }} />
+        <RecordConfirm rec={rec} title="تأكيد قبض نقدي" path="/api/m/box/receipt" label={confirm.repeated ? 'سجّله مرة ثانية' : 'سجّل القبض'}
+          body={{ customer_id: who.id, amount: value, location, again: confirm.repeated > 0 }}
+          done={() => ({ text: `سُجّل قبض ${who.name} في صندوقك` })} onDone={() => { rememberParty('customer', who); goTo('#box'); }}>
+          {confirm.repeated ? <Note tone="warn" className="mt-2">سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا الزبون. أكّد فقط إن استلمت المبلغ مرة ثانية.</Note> : null}
+          <dl className="m-0 mt-2 flex flex-col">
+            <KV label="الزبون">{who.name}</KV>
+            <KV label="المبلغ"><Amount value={value} /></KV>
+            <KV label="الموقع">{LOCATIONS.find((l) => l.value === location)?.label}</KV>
+            <KV label="دينه الآن"><Amount value={confirm.debt} /></KV>
+            <KV label="دينه بعد القبض"><Amount value={Math.max(0, round2(confirm.debt - value))} /></KV>
+            <KV label="صندوقك بعده"><Amount value={round2(confirm.box_balance + value)} /></KV>
+          </dl>
+          <h3 className="mb-1 mt-3 text-base">الفواتير التي تُدفع</h3>
+          <AllocList lines={confirm.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
+          {confirm.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={confirm.unused} className="font-semibold" /> دون فاتورة، رصيداً مسبقاً للزبون.</Note> : null}
+          <p className="text-sm text-muted">عُدّ النقد قبل التأكيد. يُسجَّل في زوهو باسمك، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.</p>
+        </RecordConfirm>
       ) : null}
     </RegisterShell>
-  );
-}
-
-function ReceiptConfirm({ requestId, who, amount, location, preview, onClose }: {
-  requestId: React.MutableRefObject<string>; who: Party; amount: number; location: string; preview: Preview; onClose: (done: boolean, cut: boolean) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState('');
-  const [cut, setCut] = useState(false);
-  const [open, setOpen] = useState(true);
-  const finish = (done: boolean) => { setOpen(false); setTimeout(() => onClose(done, cut), CLOSE_MS); };
-  const after = round2(preview.debt - amount);
-
-  async function run() {
-    setBusy(true); setFailed('');
-    try {
-      await api('/api/m/box/receipt', { method: 'POST', body: { request_id: requestId.current, customer_id: who.id, amount, location, again: preview.repeated > 0 } });
-      setBusy(false);
-      finish(true);
-    } catch (e) {
-      setFailed(errText(e));
-      if (isCutOff(e)) setCut(true);
-      if (isRefused(e)) requestId.current = newRequestId();
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal open={open} onClose={() => finish(false)} busy={busy} title="تأكيد قبض نقدي">
-      {preview.repeated ? <Note tone="warn" className="mt-2">سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا الزبون. أكّد فقط إن استلمت المبلغ مرة ثانية.</Note> : null}
-      <dl className="m-0 mt-2 flex flex-col">
-        <KV label="الزبون">{who.name}</KV>
-        <KV label="المبلغ"><Amount value={amount} /></KV>
-        <KV label="الموقع">{LOCATIONS.find((l) => l.value === location)?.label}</KV>
-        <KV label="دينه الآن"><Amount value={preview.debt} /></KV>
-        <KV label="دينه بعد القبض"><Amount value={Math.max(0, after)} /></KV>
-        <KV label="صندوقك بعده"><Amount value={round2(preview.box_balance + amount)} /></KV>
-      </dl>
-      <h3 className="mb-1 mt-3 text-base">الفواتير التي تُدفع</h3>
-      <AllocList lines={preview.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
-      {preview.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={preview.unused} className="font-semibold" /> دون فاتورة، رصيداً مسبقاً للزبون.</Note> : null}
-      <p className="text-sm text-muted">عُدّ النقد قبل التأكيد. يُسجَّل في زوهو باسمك، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.</p>
-      {failed ? <FormError>{failed}</FormError> : null}
-      <ModalActions>
-        {!cut ? <Button variant="primary" disabled={busy} onClick={run}>{busy ? 'جارٍ التسجيل…' : preview.repeated ? 'سجّله مرة ثانية' : 'سجّل القبض'}</Button> : null}
-        <Button disabled={busy} onClick={() => finish(false)}>{cut ? 'إغلاق' : 'رجوع للتعديل'}</Button>
-      </ModalActions>
-    </Modal>
   );
 }
 
