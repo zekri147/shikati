@@ -151,7 +151,7 @@ payments['7418400000000002'].deposit_details = [{ deposit_id: 'x' }];
 payments['7418400000000003'].custom_field_hash.cf_5d7197 = 'محصّل';
 
 const CONTACTS = [
-  ...CUSTOMERS.map((name, i) => ({ contact_id: `74184000001000${String(i + 1).padStart(2, '0')}`, contact_name: name, contact_type: 'customer' })),
+  ...CUSTOMERS.map((name, i) => ({ contact_id: `74184000001000${String(i + 1).padStart(2, '0')}`, contact_name: name, contact_type: 'customer', ...(i === 0 ? { mobile: '+213-0550123456', phone: '036112233' } : i === 1 ? { mobile: '', phone: '036112233' } : {}) })),
   { contact_id: '7418400000100090', contact_name: 'SARL NOUVEAU CLIENT', contact_type: 'customer' },
   // رصيد افتتاحي: الأول معه فاتورتان، والثاني دينه كله افتتاحي بلا فواتير، والثالث في موقعين دُفع بعضه (لا يُربط)
   { contact_id: '7418400000100094', contact_name: 'ANCIEN SOLDE', contact_type: 'customer', outstanding_ob_receivable_amount: 185000, opening_balances: [{ ob_invoice_id: '7418400000300094', opening_balance_amount: 200000 }] },

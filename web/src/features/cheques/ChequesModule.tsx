@@ -558,7 +558,8 @@ export function ChequesModule({ me, hash }: { me: Me; hash: string }) {
       ) : FORMS[route.view] ? (
         // بعد التسجيل تحل صفحة الشيك أو التحويل محل النموذج في السجل، فالرجوع منها إلى القسم
         <RegisterPage key={route.view} party={FORMS[route.view]!.party} method={FORMS[route.view]!.method}
-          onDone={(pid) => { load(true); replaceHash(FORMS[route.view]!.party === 'vendor' ? pid ? outHash(pid) : '#cheques/out' : '#cheques/c/' + pid); }} onClose={() => goTo(placeHash(FORMS[route.view]!.place))} />
+          onSaved={() => load(true)}
+          onDone={(pid) => { replaceHash(FORMS[route.view]!.party === 'vendor' ? pid ? outHash(pid) : '#cheques/out' : '#cheques/c/' + pid); }} onClose={() => goTo(placeHash(FORMS[route.view]!.place))} />
       ) : null}
 
       {/* شريط السحب أسفل الشاشة (ميداني 2.0): التاريخ، ومكان الرستمية، ثم السحب للتأكيد.

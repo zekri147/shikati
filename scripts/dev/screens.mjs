@@ -144,6 +144,21 @@ async function drafts() {
 
   ok('لا أسماء قبل أول تسجيل', !(await p.locator('main [aria-label="آخر الزبائن"]').count()));
   await fill(p, '4300021'); await send(p);
+  const wa = async () => { const u = new URL(await p.locator('[data-recorded] a').getAttribute('href')); return [u.host + u.pathname, u.searchParams.get('text')]; };
+  const [d, m, y] = [new Date().getDate(), new Date().getMonth() + 1, new Date().getFullYear()].map((x) => String(x).padStart(2, '0'));
+  const got = await wa();
+  ok('الوصل: رقم الزبون والنص المعتمد', got.join('|') === `wa.me/213550123456|السلام عليكم، استلمنا منكم اليوم ${d}/${m}/${y} شيكاً رقم 4300021 بمبلغ 25,000 دج. شكراً لكم. شركة إيلوناك.`, got);
+  await p.getByRole('button', { name: 'سجّل شيكاً آخر لنفس الزبون' }).click();
+  await p.waitForFunction(() => !document.querySelector('[role=dialog]') && document.querySelector('main [data-field="المبلغ"] input')?.value === '').catch(() => { /* يفشل السطر التالي */ });
+  ok('شيك آخر لنفس الزبون: زبونه وموقعه وحدهما', (await value(p)) === '/' && !(await field(p, 'الزبون').count()) && await p.locator('main section').getByText('COMINOX').isVisible()
+    && (await p.locator('.formbar').innerText()).includes('ينقص: المبلغ، رقم الشيك\n') && !(await p.locator('[data-draft]').count()), await p.locator('.formbar').innerText());
+  await field(p, 'المبلغ').fill('31000'); await field(p, 'رقم الشيك').fill('4300022');
+  const made = async () => (await (await fetch(Z + '/__log')).json()).filter((l) => /^CREATE .*أمين/.test(l)).length;
+  const n = await made();
+  await send(p); await p.locator('[data-recorded]').waitFor();
+  ok('ويُسجَّل مرة واحدة', (await made()) === n + 1);
+  // زر الرجوع في الهاتف وهو على بطاقة النجاح: إلى صفحة الشيك، لا إلى نموذج سُجّل
+  await p.goBack();
   await p.waitForURL(/cheques\/c\/\d+/);
   ok('سُجّل: يفتح صفحته', true);
   await jump(p, REG);
@@ -167,18 +182,18 @@ async function forms() {
   const pick = async (name) => { await p.locator(`[data-pick="${name}"]`).click(); await p.locator('[role=dialog] ul button, [role=dialog] [role=option], [role=dialog] button').filter({ hasNotText: 'إغلاق' }).first().click(); };
   const side = (name, n = 0) => p.locator(`main [data-field="${name}"] button`).nth(n).click();
   const shoot = async () => { await p.locator('main input[type=file]').last().setInputFiles(photo); await p.getByText('راجعها مع الصورة').waitFor(); };
-  // العملية: عنوانها، وملؤها، وما يُكتب في زوهو بالضبط (التسليم بين موظفين لا يُكتب قبل التأكيد)
+  // العملية: عنوانها، وملؤها، وما يُكتب في زوهو بالضبط (التسليم بين موظفين لا يُكتب قبل التأكيد)، وهل بعدها وصل
   const all = {
-    'وصلني شيك': ['#cheques/new', async () => { await fill(p, '4400001'); }, 'CREATE'],
+    'وصلني شيك': ['#cheques/new', async () => { await fill(p, '4400001'); }, 'CREATE', true],
     'وصلني تحويل': ['#cheques/transfer', async () => { await shoot(); await type('المبلغ', '1200'); await field(p, 'المرجع').fill('REF-1'); await party('الزبون', 'COMINOX'); await side('إلى بنك'); await side('الموقع'); }, 'CREATE POST'],
     'شيك لمورد': ['#cheques/out/new', async () => { await type('المبلغ', '1300'); await type('رقم الشيك', '4400002'); await party('المورد', 'COMINOX'); await side('الموقع'); }, 'VENDORPAY'],
     'تحويل لمورد': ['#cheques/out/transfer', async () => { await shoot(); await type('المبلغ', '1400'); await party('المورد', 'COMINOX'); await side('من بنك'); await side('الموقع'); }, 'VENDORPAY'],
     'ضرائب أو كناس': ['#cheques/out/duty', async () => { await type('المبلغ', '1500'); await type('رقم الشيك', '4400003'); await pick('النوع'); await side('البنك'); }, 'EXPENSE'],
-    'قبضت': ['#box/in', async () => { await party('الزبون', 'COMINOX'); await type('المبلغ', '1600'); await side('الموقع'); }, 'CREATE'],
+    'قبضت': ['#box/in', async () => { await party('الزبون', 'COMINOX'); await type('المبلغ', '1600'); await side('الموقع'); }, 'CREATE', true],
     'صرفت': ['#box/spend', async () => { await pick('النوع'); await type('المبلغ', '1700'); await type('الوصف', 'نقل السلعة'); }, 'EXPENSE'],
     'سلّمت نقداً': ['#box/give', async () => { await pick('المستلم'); await type('المبلغ', '1800'); }, ''],
   };
-  for (const [name, [h, run, writes]] of Object.entries(all)) {
+  for (const [name, [h, run, writes, receipt]] of Object.entries(all)) {
     let step = 'الملء';
     try {
       await go(p, h); await p.waitForSelector('main [data-field="المبلغ"] input'); await settle(p);
@@ -187,7 +202,8 @@ async function forms() {
       step = 'المعاينة'; await p.locator('.formbar button').click();
       const b = p.locator('[role=dialog] button').filter({ hasNotText: 'رجوع للتعديل' }).last();
       await b.waitFor(); await b.dblclick();
-      step = 'التسجيل'; await p.waitForFunction((x) => location.hash !== x, h); await settle(p);
+      step = 'التسجيل'; if (receipt) { step = 'الوصل'; await p.locator('[data-recorded]').getByRole('button', { name: 'تم', exact: true }).click(); }
+      await p.waitForFunction((x) => location.hash !== x, h); await settle(p);
       const made = (await wrote()).slice(before);
       step = 'النموذج بعده'; await go(p, h); await p.waitForSelector('main [data-field="المبلغ"] input'); await settle(p);
       ok(`${name}: لمستان وتسجيل واحد، والنموذج بعده فارغ`, made.join(' ') === writes && (await field(p, 'المبلغ').inputValue()) === '' && !(await p.locator('[data-draft]').count()), made);

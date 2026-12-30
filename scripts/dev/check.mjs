@@ -39,6 +39,10 @@ ok('فلا تبقى عملية معلّقة جديدة', (await boss('/api/admin
 r = await amine(REG, cheque('4100011'));
 ok('وتنجح الإعادة حين يعود', r.s === 200, r);
 
+// رقم الوصل بواتساب: المحمول بصيغة دولية، والثابت لا يُعطى
+const phoneOf = async (customer_id) => (await amine(REG + '/preview', { customer_id, amount: 1000 })).d.phone;
+ok('رقم واتساب: المحمول وحده', (await phoneOf('7418400000100001')) === '213550123456' && (await phoneOf('7418400000100002')) === '' && (await phoneOf('7418400000100090')) === '');
+
 // ——— الإيداع ———
 const om = await boss('/api/m/cheques/out/month'), ol = (await boss('/api/m/cheques/out')).d.items.filter((o) => o.date.slice(0, 7) === new Date(Date.now() + 36e5).toISOString().slice(0, 7));
 ok('«دُفع هذا الشهر» في الرئيسية يطابق شاشة «للموردين»', om.s === 200 && om.d.count === ol.length && Math.abs(om.d.total - ol.reduce((t, o) => t + o.amount, 0)) < 0.01, om);

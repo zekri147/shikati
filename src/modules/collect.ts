@@ -1,6 +1,7 @@
 import { can } from '../sections';
 import type { Env, User } from '../env';
 import { HttpError, json, nowSec } from '../http';
+import { intlPhone } from '../phone';
 import { cacheGet, cachePut, zohoGet } from '../zoho';
 import { todayAlgiers } from './constants';
 import type { AppModule } from './types';
@@ -62,16 +63,6 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 function daysLate(due: string, today: string): number {
   const ms = Date.parse(today + 'T12:00:00Z') - Date.parse(due.slice(0, 10) + 'T12:00:00Z');
   return Number.isFinite(ms) ? Math.max(0, Math.round(ms / 86_400_000)) : 0;
-}
-
-// الهاتف بصيغة دولية لروابط الاتصال وواتساب: +213-0561765718 أو 0561765718 تصبح 213561765718
-export function intlPhone(raw: string | undefined): string {
-  let d = String(raw || '').replace(/\D/g, '');
-  if (d.startsWith('00')) d = d.slice(2);
-  if (d.startsWith('2130')) d = '213' + d.slice(4);
-  else if (d.startsWith('0') && d.length === 10) d = '213' + d.slice(1);
-  else if (d.length === 9 && /^[567]/.test(d)) d = '213' + d;
-  return /^\d{11,15}$/.test(d) ? d : '';
 }
 
 export const normRep = (s: unknown) => String(s ?? '').trim().toUpperCase();

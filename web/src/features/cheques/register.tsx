@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { DateField } from '@/components/ui/datefield';
 import { Segmented } from '@/components/ui/segmented';
 import { Amount, Num } from '@/components/ltr';
+import { chequeLetter, Recorded } from '@/components/recorded';
 import { RecordConfirm, RecordError, useKeep, useRecord, WithDraft, type FormDraft } from '@/components/record';
 import { Empty, ErrorBox, Note, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
@@ -34,7 +35,7 @@ export type Options = {
   // البنوك التي تستقبل التحويلات من العملاء. direct: يُسجَّل في حساب البنك مباشرة دون إيداع (الرستمية)
   transfer_banks?: { key: string; label: string; direct?: boolean }[];
 };
-type Preview = { lines: Line[]; unused: number; vendor?: { lines: Line[]; unused: number } };
+type Preview = { lines: Line[]; unused: number; phone: string; vendor?: { lines: Line[]; unused: number } };
 
 // صورة الشيك وقراءتها بكلود: مشتركة بين شيك العميل وشيك الشركة الصادر.
 // القراءة تملأ المبلغ والرقم اقتراحاً فقط، وتقترح العميل (أو المورد في الشيك الصادر) من الاسم المكتوب على الشيك
@@ -81,8 +82,10 @@ export function useChequePhoto(reader: boolean, kind: 'in' | 'out' | 'duty',
 export const lastLocation = () => LOC_FROM_LABEL[loadKey('shikati-location')] || '';
 
 // لكل نوع نموذجه، وما كُتب في كل نموذج يُحفظ وحده حتى يُسجَّل
-export function RegisterPage({ party, method, onDone, onClose }: {
-  party: 'customer' | 'vendor'; method: 'cheque' | 'transfer' | 'duty'; onDone: (pid: string) => void; onClose: () => void;
+export function RegisterPage({ party, method, onSaved, onDone, onClose }: {
+  party: 'customer' | 'vendor'; method: 'cheque' | 'transfer' | 'duty'; onClose: () => void;
+  // onSaved: فور النجاح، لتُقرأ القوائم من جديد. وonDone حين يغادر النموذج
+  onSaved: () => void; onDone: (pid: string) => void;
 }) {
   const [opts, setOpts] = useState<Options | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -98,26 +101,27 @@ export function RegisterPage({ party, method, onDone, onClose }: {
   if (!opts.can_register) return <RegisterShell {...shell}><Empty>ليست لديك صلاحية تسجيل الشيكات.</Empty></RegisterShell>;
   if (party === 'vendor' && !opts.out_banks) return <RegisterShell {...shell}><Empty>دفعات الموردين يسجّلها المدير ومن أذن له بها.</Empty></RegisterShell>;
 
-  const common = { shell, opts, onDone };
+  const common = { shell, opts, onDone: (pid: string) => { onSaved(); onDone(pid); } };
   if (method === 'duty') return <WithDraft<any> form="duty">{(draft) => <DutyForm {...common} draft={draft} />}</WithDraft>;
   if (method === 'transfer') return <WithDraft<any> form={'transfer-' + party}>{(draft) => <TransferForm {...common} party={party} draft={draft} />}</WithDraft>;
   if (party === 'vendor') return <WithDraft<any> form="out-cheque">{(draft) => <OutChequeForm {...common} draft={draft} />}</WithDraft>;
-  return <WithDraft<Saved> form="cheque">{(draft) => <ChequeForm {...common} draft={draft} />}</WithDraft>;
+  return <WithDraft<Saved> form="cheque">{(draft) => <ChequeForm {...common} onSaved={onSaved} onDone={onDone} draft={draft} />}</WithDraft>;
 }
 
 type Saved = {
   customer: Party | null; vendor: Party | null; suggest: Suggest | null; amount: string; number: string; destination: string; location: string; date: string;
 };
 
-function ChequeForm({ shell, opts, draft, onDone }: { shell: Shell; opts: Options; draft: FormDraft<Saved>; onDone: (pid: string) => void }) {
-  const was = draft.start;
+function ChequeForm({ shell, opts, draft, onSaved, onDone }: { shell: Shell; opts: Options; draft: FormDraft<Saved>; onSaved: () => void; onDone: (pid: string) => void }) {
+  // المسودة، أو زبون الشيك السابق وموقعه («سجّل شيكاً آخر لنفس الزبون»)
+  const was: Partial<Saved> | null = draft.start || draft.seed;
   const today = todayIso();
   const [customer, setCustomer] = useState<Party | null>(was?.customer || null);
   const [suggest, setSuggest] = useState<Suggest | null>(was?.suggest || null);
   const [vendor, setVendor] = useState<Party | null>(was?.vendor || null);
   const [amount, setAmount] = useState(was?.amount || '');
   const [number, setNumber] = useState(was?.number || '');
-  const [destination, setDestination] = useState(was && opts.destinations.includes(was.destination) ? was.destination : 'ELONAC');
+  const [destination, setDestination] = useState(was?.destination && opts.destinations.includes(was.destination) ? was.destination : 'ELONAC');
   const [location, setLocation] = useState(was?.location || lastLocation());
   const [date, setDate] = useState(was?.date || today);
   const { image, setImage, reading, readNote, onFile } = useChequePhoto(opts.reader, 'in', (a, n, s, d) => {
@@ -125,7 +129,7 @@ function ChequeForm({ shell, opts, draft, onDone }: { shell: Shell; opts: Option
     // «مورد آخر» اختيار الموظف نفسه (التظهير)، فلا تغيّره القراءة
     if (d) setDestination((cur) => (cur === 'Autre Fournisseur' ? cur : d));
   });
-  useKeep(draft, { customer, vendor, suggest, amount, number, destination, location, date }, !!(customer || vendor || amount || number), image, setImage);
+  useKeep(draft, { customer, vendor, suggest, amount, number, destination, location, date }, !!((customer && customer.id !== draft.seed?.customer?.id) || vendor || amount || number), image, setImage);
 
   const endorsed = destination === 'Autre Fournisseur';
   const amt = parseAmount(amount);
@@ -179,7 +183,13 @@ function ChequeForm({ shell, opts, draft, onDone }: { shell: Shell; opts: Option
             vendor_id: endorsed ? vendor!.id : undefined, vendor: endorsed ? vendor!.name : undefined,
           }}
           done={(r) => ({ text: r.warning || 'تم تسجيل الشيك', tone: r.warning ? 'warn' : 'ok' })}
-          onDone={(r) => { rememberParty('customer', customer); if (endorsed) rememberParty('vendor', vendor!); onDone(r.payment_id); }}>
+          onSaved={() => { rememberParty('customer', customer); if (endorsed) rememberParty('vendor', vendor!); onSaved(); }}
+          after={(_, leave) => ({
+            title: 'سُجّل الشيك',
+            body: <Recorded name={customer.name} amount={amt} phone={confirm.phone} text={chequeLetter(amt, num, date)} onClose={() => leave()}
+              again={{ label: 'سجّل شيكاً آخر لنفس الزبون', onClick: () => leave(() => draft.restart({ customer, location })) }} />,
+          })}
+          onDone={(r) => onDone(r.payment_id)}>
           <ConfirmShot image={image} />
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="الزبون">{customer.name}</KV>
