@@ -25,7 +25,7 @@ const SOURCES: { kind: string; flow: Flow; table: string; party: string; ref: st
   { kind: 'vendor_transfer', flow: 'out', table: 'vendor_transfers', party: 'vendor', ref: 'NULL', place: 'bank' },
   { kind: 'duty_cheque', flow: 'out', table: 'duty_cheques', party: 'char(8296) || kind || char(8297)', ref: 'cheque_number', place: 'bank' },
   { kind: 'cash_expense', flow: 'out', table: 'cash_expenses', party: "char(8296) || kind || char(8297) || CASE WHEN note != '' THEN '، ' || note ELSE '' END", ref: 'NULL', place: 'NULL' },
-  { kind: 'cash_handover', flow: 'move', table: 'cash_handovers', party: "from_name || ' إلى ' || to_name", ref: 'NULL', place: 'NULL' },
+  { kind: 'cash_handover', flow: 'move', table: 'cash_handovers', party: "char(8296) || from_name || char(8297) || ' إلى ' || char(8296) || to_name || char(8297)", ref: 'NULL', place: 'NULL' },
 ];
 
 const addDays = (iso: string, n: number) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);

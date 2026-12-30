@@ -169,6 +169,22 @@ await boss('/api/m/box/close/decide', { id: (await boss('/api/m/box/list')).d.ga
 ok('طلب إعادة العدّ يصل الموظف', (await state()).state === 'recount' && (await amine('/api/m/box/close/count')).d.n === 1);
 ok('ولا كتابة في زوهو إلا التسليم نفسه', w1 === w0 && (await writes()) === w1 + 1, [w0, w1, await writes()]);
 
+// ——— تحويل المدير بين صندوق وحساب آخر ———
+const SAFE = '7418406000000811491', DRAW = '7418406000001453876', CPA = '7418406000000261410';
+const pay = (o, who = boss) => who('/api/m/box/handover', { request_id: randomUUID(), from: SAFE, to: DRAW, amount: 100000, ...o });
+const safeNow = async () => (await boss('/api/m/box/list')).d.boxes.find((b) => b.id === SAFE).balance;
+const f0 = await log('FUND'), s0 = await safeNow();
+ok('الحسابات الأخرى للمدير وحده', (await boss('/api/m/box/handover/boxes')).d.accounts.length === 33 && !(await amine('/api/m/box/handover/boxes')).d.accounts);
+ok('والموظف لا يحوّل إليها', (await pay({}, amine)).s === 400 && (await log('FUND')) === f0);
+ok('بين حسابين آخرين، أو إلى حساب خارج القائمة، أو فوق الرصيد: مرفوض', (await pay({ from: CPA })).s === 400 && (await pay({ to: '7418406000000000388' })).s === 400 && (await pay({ amount: 9e8 })).s === 409 && (await log('FUND')) === f0);
+const twice = { request_id: randomUUID() };
+r = await Promise.all([pay(twice), pay(twice), pay(twice)]);
+ok('ثلاث لمسات: تحويل واحد، وينقص الصندوق', r.some((x) => x.s === 200) && (await log('FUND')) === f0 + 1 && (await safeNow()) === s0 - 100000, r);
+const moved = (await boss('/api/m/box/handovers')).d.handovers.find((h) => h.account);
+ok('ويُحذف فيعود المبلغ', moved?.remove && (await boss('/api/m/box/handovers/undo', { id: moved.id })).s === 200 && (await safeNow()) === s0, moved);
+ok('ومن بنك إلى الخزنة', (await pay({ from: CPA, to: SAFE, amount: 50000 })).s === 200 && (await safeNow()) === s0 + 50000);
+ok('المنقطع لا يُعاد، ويظهر في «التحقق»', (await pay({ amount: 4444 })).s === 504 && (await pay({ amount: 4444 })).s === 409 && (await log('FUND')) === f0 + 3 && JSON.stringify((await boss('/api/admin/stuck')).d).includes('Drawings – Zakaria'));
+
 // ——— المطابقة في زوهو ———
 const recs = async (b = BOX) => (await fetch(`${Z}/__recs/${b}`)).json();
 const next = (how) => fetch(`${Z}/__rec/${how}`);

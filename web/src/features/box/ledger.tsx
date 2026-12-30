@@ -7,7 +7,7 @@ import { ASK_BOX, Money, PLAIN_LI, PLAIN_ROW } from '@/components/plain';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
-import { fmtAmount, fmtDate, fmtDateTime } from '@/lib/format';
+import { fmtAmount, fmtDate, fmtDateTime, iso } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { KV } from '@/features/cheques/pickers';
 import { ExpenseCard, type Expense } from './expense';
@@ -24,9 +24,6 @@ export type Entry = { key: string; date: string; in: boolean | null; title: stri
 const dayOf = (at: string) => new Date(at.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA', { timeZone: 'Africa/Algiers' });
 const clock = (at: string) => fmtDateTime(at).split(' ')[1] || '';
 const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
-// اسم من زوهو داخل جملة عربية: معزول الاتجاه، وإلا انقلب القوس في آخره
-const iso = (t: string) => `\u2068${t}\u2069`;
-
 const KIND_OF = { receipt: 'customer_payment', expense: 'expense', handover: 'transfer_fund' };
 const whenOf = (op: Op) => (op.kind === 'receipt' ? op.x.started_at : op.x.at);
 const dateOf = (op: Op) => op.x.date || dayOf(whenOf(op));
@@ -37,8 +34,8 @@ function opText(op: Op, admin: boolean): { title: string; sub: string; in: boole
   if (op.kind === 'receipt') return { title: `${admin ? 'قبض' : 'قبضت'} من ${op.x.customer}`, sub: '', in: true };
   if (op.kind === 'expense') return { title: `${admin ? 'مصروف' : 'صرفت'}: ${iso(op.x.kind)}`, sub: op.x.note, in: false };
   const h = op.x;
-  if (h.dir === 'in') return { title: `${admin ? 'استلام' : 'استلمت'} من ${iso(h.from)}`, sub: h.note || '', in: true };
-  return { title: h.dir === 'out' ? `${admin ? 'تسليم' : 'سلّمت'} إلى ${iso(h.to)}` : `من ${iso(h.from)} إلى ${iso(h.to)}`, sub: h.note || '', in: false };
+  if (h.dir === 'in') return { title: `${h.account ? 'تحويل' : admin ? 'استلام' : 'استلمت'} من ${iso(h.from)}`, sub: h.note || '', in: true };
+  return { title: h.dir === 'out' ? `${h.account ? 'تحويل' : admin ? 'تسليم' : 'سلّمت'} إلى ${iso(h.to)}` : `من ${iso(h.from)} إلى ${iso(h.to)}`, sub: h.note || '', in: false };
 }
 function moveText(m: Move, admin: boolean): string {
   if (!m.what) return m.type;

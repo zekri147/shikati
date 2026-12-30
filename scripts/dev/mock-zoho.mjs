@@ -230,6 +230,8 @@ const BOXES = [
   ['7418406000004604696', 'Cash Box – Zekri Ben Omer', '531-08', 'cash', 0],
   ['7418406000008443015', 'COFFER ALGER', '530-01', 'cash', 12855000], ['7418406000000811491', 'COFFER EL EULMA', '530-02', 'cash', 3000000],
 ];
+// حسابات أخرى يحوّل إليها المدير: أسماؤها في حركة الصندوق
+const OTHERS = { '7418406000001453876': ['455-08', 'Partner Current Account – Zakaria (Drawings – Zakaria)'], '7418406000007147056': ['421-01', 'Salary Payable – Brahim (SALAIRE BRAHIM)'], '7418406000000261410': ['512-02', 'Bank – CPA'] };
 // حركات كل صندوق: نمط يتكرر، والرصيد بعد كل حركة محسوب من الرصيد الحالي إلى الوراء. صندوق أمين 260 حركة (صفحتان)
 const BOX_PATTERN = [
   ['expense', 'credit', 30000, '', '624-02', 'Transport of Goods'], ['customer_payment', 'debit', 51750, 'SARL COMINOX', '', ''],
@@ -260,7 +262,8 @@ function boxMoves(id) {
     const running_balance = Math.round(left * 100) / 100;
     const isIn = f.to_account_id === id;
     left -= isIn ? f.amount : -f.amount;
-    const other = BOXES.find((b) => b[0] === (isIn ? f.from_account_id : f.to_account_id));
+    const oid = isIn ? f.from_account_id : f.to_account_id;
+    const other = BOXES.find((b) => b[0] === oid) || (OTHERS[oid] && [oid, OTHERS[oid][1], OTHERS[oid][0]]);
     return { transaction_id: tid, date: f.date, amount: f.amount, transaction_type: 'transfer_fund', transaction_type_formatted: 'Transfer Fund', debit_or_credit: isIn ? 'debit' : 'credit', payee: '', offset_account_name: other?.[1], offset_account_code: other?.[2], reference_number: '', description: f.description, running_balance };
   });
   const cash = cashIn(id).map((p) => {

@@ -75,8 +75,8 @@ const KINDS: Record<Kind, KindDef> = {
   },
   cash_handover: {
     table: 'cash_handovers', key: 'request_id', label: 'تسليم نقد', canDone: true,
-    check: 'ابحث في حركات الصندوقين في زوهو عن تحويل بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن لم يُنشأ، يُسجَّل التسليم من جديد.',
-    select: "request_id AS key, display_name, from_name || ' ← ' || to_name AS party, NULL AS ref, amount, message, state, started_at, txn_id AS payment_id",
+    check: 'ابحث في حركات الصندوق في زوهو عن تحويل بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن لم يُنشأ، يُسجَّل التسليم من جديد.',
+    select: "request_id AS key, display_name, char(8296) || from_name || char(8297) || ' ← ' || char(8296) || to_name || char(8297) AS party, NULL AS ref, amount, message, state, started_at, txn_id AS payment_id",
   },
   cash_expense: {
     table: 'cash_expenses', key: 'request_id', label: 'مصروف نقدي', canDone: true,
