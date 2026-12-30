@@ -16,7 +16,7 @@ export function PickField<T extends { id: string; title: string; group?: string 
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = options.filter((o) => words.every((w) => `${o.title} ${o.group || ''}`.toLowerCase().includes(w)));
   return (
-    <div>
+    <div data-field={label}>
       <span className="block text-sm text-muted">{label}</span>
       <button type="button" data-pick={label} aria-label={`${label}: ${value?.title || placeholder}`} aria-haspopup="dialog" onClick={() => setOpen(true)}
         className="flex min-h-12 w-full items-center justify-between gap-3 border-b-2 border-foreground text-start text-base active:bg-surface-alt">

@@ -87,7 +87,7 @@ export function CustodyBlock({ id, k, cheque, onChanged }: { id: string; k: Cust
           {has('accept') ? <Button variant="primary" className="py-2" disabled={busy} onClick={() => act('accept')}>{busy ? 'جارٍ الحفظ…' : 'استلمته، هو في يدي'}</Button> : null}
           {has('refuse') ? <Button className="py-2" disabled={busy} onClick={() => act('refuse')}>ليس معي</Button> : null}
           {has('give') && people && !people.length ? <Button className="py-2" disabled={busy} onClick={() => setGiving(true)}>سلّمته إلى زميل…</Button> : null}
-          {has('take') ? <Button className="py-2" disabled={busy} onClick={() => act('take')}>{busy ? 'جارٍ الحفظ…' : 'هو في عهدتي'}</Button> : null}
+          {has('take') ? <Button variant="strong" className="py-2" disabled={busy} onClick={() => act('take')}>{busy ? 'جارٍ الحفظ…' : 'هو في عهدتي'}</Button> : null}
           {has('cancel') ? <Button className="py-2" disabled={busy} onClick={() => act('cancel')}>ألغِ التسليم</Button> : null}
         </div>
       ) : null}

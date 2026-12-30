@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { FilterButton, ListTools } from '@/components/search';
 import { Amount, Ltr, Num } from '@/components/ltr';
-import { Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, PlainTop, Tile } from '@/components/plain';
+import { Hero, Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, PlainTop, Tile } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
 import { Empty, ErrorBox, HomeButton, Note, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
@@ -165,11 +165,8 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       <ScreenHead title={title} up="home" />
-      <div className="mt-6 flex min-h-11 items-center justify-between gap-3">
-        <span className="min-w-0 text-base text-muted" aria-live="polite">{who || <>زبائن {repText(rep)}</>}{list.length ? <>: {customersWord(list.length)}</> : null}</span>
-        <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
-      </div>
-      <Money big value={total(list)} />
+      <Hero label={<>{who || <>زبائن {repText(rep)}</>}{list.length ? <>: {customersWord(list.length)}</> : null}</>} value={total(list)}
+        end={<RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />} />
       {/* المبلغ مقسوماً حسب التأخر: شريط واحد، ومفتاحه تحته بالأرقام */}
       {total(list) > 0 ? (
         <>
@@ -301,7 +298,7 @@ function CustomerPage({ data, id, me, onBack }: { data: CollData | null; id: str
             <ul className="m-0 list-none p-0">
               {c.invoices.map((i) => (
                 <li key={i.number} className="border-b border-line py-2 text-base last:border-b-0">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2"><Ltr className="font-semibold">{i.number}</Ltr><Amount value={i.balance} className="font-semibold" /></div>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2"><Ltr className="font-semibold">{i.number}</Ltr><Money value={i.balance} className="text-base" /></div>
                   <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm text-muted">
                     <span>بتاريخ <Num>{fmtDate(i.date)}</Num> · الاستحقاق <Num>{fmtDate(i.due)}</Num></span>
                     <span className={cn('whitespace-nowrap', i.late > 90 && 'font-semibold text-danger')}>{i.late ? 'متأخرة ' + daysWord(i.late) : 'لم يحن موعدها'}</span>

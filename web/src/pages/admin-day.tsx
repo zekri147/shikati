@@ -11,7 +11,7 @@ import { LINES, Money, PlainHead } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
 import { api, errText } from '@/lib/api';
 import { actionText } from '@/lib/actions';
-import { countNoun, fmtAmount, fmtDateTime, isoAddDays, longDate, round2, todayIso } from '@/lib/format';
+import { countNoun, fmtAmount, fmtDateTime, isoAddDays, longDate, round2, tie, todayIso } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 type Flow = 'in' | 'bank' | 'out' | 'move';
@@ -26,7 +26,7 @@ const opsWord = (n: number) => (n === 1 ? 'عملية واحدة' : n === 2 ? '�
 const timeOf = (utc: string) => fmtDateTime(utc).split(' ').pop() || '';
 
 const what = (o: DayOp): string => {
-  const p = o.party || 'غير معروف';
+  const p = tie(o.party || 'غير معروف');
   switch (o.kind) {
     case 'register': return `شيك من ${p}`;
     case 'transfer': return `تحويل من ${p}`;

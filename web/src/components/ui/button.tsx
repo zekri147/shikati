@@ -3,7 +3,8 @@ import { Slot } from '@radix-ui/react-slot';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
-// ثلاثة أنواع فقط (مهارة واجهة شيكاتي): الرئيسي الأحمر واحد في كل شاشة، والعادي مملوء برمادي،
+// الأنواع (مهارة واجهة شيكاتي): الرئيسي الأحمر واحد في كل شاشة، والعادي مملوء برمادي،
+// والقوي (strong، 30/12/2026) بلون «المختار»: العمل المنتظر في شاشة فيها أحمر آخر، مثل «أقفلت اليوم» تحت مربعات العمليات.
 // والخطير بنص أحمر على خلفية وردية فاتحة، لا أحمر مملوءاً. أصغر مساحة لمس 44 بكسل.
 // ميداني 2.0 (بطلب ZEKRI يوم 3/12/2026): كل الأزرار مقطوعة الزوايا، 8 بكسل، و12 للكبيرة. لا إطار، لأن القطع يُخفي إطار الزاوية
 export const buttonVariants = cva(
@@ -13,6 +14,7 @@ export const buttonVariants = cva(
       variant: {
         primary: 'bg-brand text-white active:bg-brand-pressed hover:bg-brand-pressed',
         plain: 'bg-chip-off text-foreground active:bg-line-strong hover:bg-line-strong',
+        strong: 'bg-selected text-selected-ink active:opacity-80 hover:opacity-90',
         danger: 'bg-brand-tint text-danger active:bg-line-strong hover:bg-line-strong',
         ghost: 'cut-none bg-transparent text-foreground active:bg-surface-alt hover:bg-surface-alt',
       },
@@ -26,8 +28,9 @@ export const buttonVariants = cva(
   },
 );
 
-// الرئيسي غير المسموح بعد (6/12/2026): رمادي مملوء بنص واضح، لا أحمر باهت يبدو عطلاً. يصير أحمر حين يُسمح
-const BLOCKED_PRIMARY = 'bg-chip-off text-muted hover:bg-chip-off active:bg-line-strong';
+// الرئيسي غير المسموح بعد (6/12/2026): رمادي مملوء، لا أحمر باهت يبدو عطلاً. يصير أحمر حين يُسمح.
+// أفتح من الزر العادي ونصه أهدأ (30/12/2026): كانا بالخلفية نفسها، فلا يُعرف المسموح من غيره
+const BLOCKED_PRIMARY = 'bg-tile text-soft hover:bg-tile active:bg-chip-off';
 
 export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean;

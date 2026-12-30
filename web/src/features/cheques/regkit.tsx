@@ -17,7 +17,7 @@ export function RegisterShell({ onClose, title, top, children }: { onClose: () =
     <>
       <PlainTop title={title} onBack={onClose} end={<HomeButton />} />
       {top}
-      <section className="mt-6 flex flex-col gap-5 pb-4">{children}</section>
+      <section className="mt-5 flex flex-col gap-5 pb-4">{children}</section>
     </>
   );
 }
@@ -35,7 +35,7 @@ export function ShotArea({ image, reading, readNote, onFile, what = 'الشيك'
   const pick = (e: React.ChangeEvent<HTMLInputElement>) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) onFile(f); };
   const corner = 'pointer-events-none absolute size-6 border-foreground';
   return (
-    <div className="mt-4 flex flex-col items-center gap-3">
+    <div data-field={'صورة ' + what} className="mt-3 flex flex-col items-center gap-2">
       <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
       <input ref={gal} type="file" accept="image/*" hidden onChange={pick} />
       <div className="relative w-full px-3 py-3">
@@ -47,8 +47,8 @@ export function ShotArea({ image, reading, readNote, onFile, what = 'الشيك'
           <img src={image} alt={'صورة ' + what} className={cn('block max-h-[200px] w-full object-contain', reading && 'motion-safe:animate-pulse')} />
         ) : (
           <button type="button" disabled={reading} onClick={() => cam.current?.click()}
-            className="flex h-[164px] w-full flex-col items-center justify-center gap-2 bg-tile text-lg font-semibold text-foreground active:bg-chip-off">
-            <Camera aria-hidden className="size-9" strokeWidth={1.6} />صوّر {what}
+            className="flex h-28 w-full flex-col items-center justify-center gap-1 bg-tile text-lg font-semibold text-foreground active:bg-chip-off">
+            <Camera aria-hidden className="size-8" strokeWidth={1.6} />صوّر {what}
           </button>
         )}
       </div>
@@ -70,7 +70,7 @@ export function ShotArea({ image, reading, readNote, onFile, what = 'الشيك'
 export function SideRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     // الشاشة الضيقة (تكبير الخط): تنزل الأزرار تحت التسمية بدل أن تخرج عن الشاشة
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div data-field={label} className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span className="w-14 flex-none text-sm font-bold">{label}</span>
       <div className="min-w-[min(13.75rem,100%)] flex-1 [&>*]:flex-wrap">{children}</div>
     </div>
@@ -81,11 +81,20 @@ export function SideRow({ label, children }: { label: string; children: React.Re
 export const UNDERLINE = 'num w-full border-0 border-b-2 border-foreground bg-transparent px-0 pb-1 pt-0.5 text-right font-semibold text-foreground outline-offset-4 placeholder:text-soft placeholder:font-normal';
 
 export const BigInput = forwardRef<HTMLInputElement, { label: string } & React.InputHTMLAttributes<HTMLInputElement>>(({ label, className, ...rest }, ref) => (
-  <label className="flex min-w-0 flex-col gap-0.5 text-sm text-muted">{label}
+  <label data-field={label.split(' (')[0]} className="flex min-w-0 flex-col gap-0.5 text-sm text-muted">{label}
     <input ref={ref} dir="ltr" autoComplete="off" {...rest} className={cn(UNDERLINE, 'h-12', className)} />
   </label>
 ));
 BigInput.displayName = 'BigInput';
+
+// لمس الزر الباهت ينقل إلى أول حقل ناقص (30/12/2026): كان يلوّن السطر فقط، والحقل قد يكون فوق الشاشة أو تحت الشريط.
+// «ما ينقص» يبدأ باسم الحقل نفسه (data-field)، وما لا يُعرف حقله يبقى سطره وحده
+function goToField(name: string) {
+  const el = [...document.querySelectorAll<HTMLElement>('main [data-field]')].find((x) => x.dataset.field && name.startsWith(x.dataset.field));
+  if (!el) return;
+  el.scrollIntoView({ block: 'center' });
+  el.querySelector<HTMLElement>('input:not([type="file"]):not([type="date"]), button')?.focus({ preventScroll: true });
+}
 
 // الزر الثابت أسفل الشاشة بمبلغه، وفوقه ما ينقص. الباهت حتى تكتمل البيانات، والتأكيد بعده.
 // سطر القفل مخفي في شاشات التسجيل، فالشريط على الحافة مع المنطقة الآمنة.
@@ -98,7 +107,8 @@ export function FormBar({ missing, loud, busy, busyLabel, label, amount, onSubmi
       <div aria-live="polite" className={cn('min-w-0 text-sm leading-snug', loud && missing.length ? 'font-semibold text-danger' : 'text-muted')}>
         {missing.length ? 'ينقص: ' + missing.join('، ') : ready}
       </div>
-      <Button variant="primary" size="lg" className="cut-md w-full justify-between" blocked={missing.length > 0} disabled={busy} onClick={onSubmit}>
+      <Button variant="primary" size="lg" className={cn('cut-md w-full', amount && 'justify-between')} blocked={missing.length > 0} disabled={busy}
+        onClick={() => { onSubmit(); if (missing.length) goToField(missing[0]); }}>
         <span>{busy ? busyLabel : label}</span>
         {amount ? <Amount value={amount} className="font-display font-semibold" /> : null}
       </Button>

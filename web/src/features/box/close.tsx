@@ -57,9 +57,9 @@ export function CloseLine({ c, today }: { c: Close | null; today: string }) {
   );
 }
 
-// في شاشة الموظف: زر الإقفال حين يلزم، أو نتيجة آخر إقفال. «plain»: في الشاشة زر رئيسي غيره
+// في شاشة الموظف: زر الإقفال حين يلزم، أو نتيجة آخر إقفال. الزر قوي لا أحمر: الأحمر لأول عملية في أعلى الشاشة
 export const mustClose = (c: Close | null | undefined) => !!c && ['never', 'open', 'changed', 'recount'].includes(c.state);
-export function CloseStrip({ c, today, plain, onSynced }: { c: Close; today: string; plain?: boolean; onSynced?: () => void }) {
+export function CloseStrip({ c, today, onSynced }: { c: Close; today: string; onSynced?: () => void }) {
   if (c.state === 'idle') return null;
   const l = c.last;
   if (mustClose(c)) {
@@ -69,7 +69,7 @@ export function CloseStrip({ c, today, plain, onSynced }: { c: Close; today: str
         {c.state === 'recount' ? <Note tone="warn" className="mb-2 text-base">طلب منك المدير أن تعدّ النقد من جديد. آخر عدّ: {l!.diff ? <Gap diff={l!.diff} /> : 'مطابق'}.</Note>
           : c.state === 'changed' ? <Note tone="warn" className="mb-2 text-base">تغيّر صندوقك بعد إقفال {l!.day === today ? 'اليوم' : <Num>{fmtDate(l!.day)}</Num>}. عُدّ النقد من جديد.</Note>
             : c.state === 'open' && c.since < today ? <Note tone="warn" className="mb-2 text-base">لم تُقفل صندوقك منذ <Num>{fmtDate(c.since)}</Num>. يكفي عدّ واحد الآن.</Note> : null}
-        <Button asChild variant={plain ? 'plain' : 'primary'} size="lg" className="w-full"><a href="#box/close" data-op="close">{again ? 'أعد العدّ' : 'أقفلت اليوم'}</a></Button>
+        <Button asChild variant="strong" size="lg" className="w-full"><a href="#box/close" data-op="close">{again ? 'أعد العدّ' : 'أقفلت اليوم'}</a></Button>
         {again ? null : <p className="mb-0 mt-2 text-sm text-muted">{c.state === 'never' ? 'أول مرة: عُدّ النقد الذي في يدك، ومنه تبدأ المقارنة.' : 'في آخر يومك، بعد آخر حركة: تعدّ النقد الذي في يدك وتكتبه.'}</p>}
       </section>
     );

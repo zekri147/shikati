@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
 import { Amount } from '@/components/ltr';
-import { IconActs, Money, PlainList, type IconAct } from '@/components/plain';
+import { Hero, IconActs, PlainList, type IconAct } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
 import { Empty, ErrorBox, RefreshButton, ScreenHead, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
@@ -88,11 +88,8 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       <ScreenHead title={placeTitle('vendors')} up="home" />
-      <div className="mt-6 flex min-h-11 items-center justify-between gap-3">
-        <span className="text-base text-muted">{!items ? '' : month.length ? `دُفع هذا الشهر: ${outWord(month)}` : 'لم يُدفع شيء هذا الشهر'}</span>
-        <RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />
-      </div>
-      {items ? <Money big value={sum(month)} /> : null}
+      <Hero label={!items ? 'دُفع هذا الشهر' : month.length ? `دُفع هذا الشهر: ${outWord(month)}` : 'لم يُدفع شيء هذا الشهر'} value={items ? sum(month) : error ? null : undefined}
+        end={<RefreshButton busy={busy} loadedAt={loadedAt} onClick={() => load(true)} />} />
       <IconActs items={ACTS} />
       <SearchLine className="mt-6" label="ابحث في كل ما دُفع" placeholder="ابحث باسم المورد أو الرقم" value={text}
         onChange={(v) => { setText(v); setLimit(PAGE); }} onClose={text ? () => setText('') : undefined} />
