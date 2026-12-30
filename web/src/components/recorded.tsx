@@ -26,7 +26,7 @@ export function Recorded({ name, amount, text, phone, again, onClose }: {
       <div role="status" className="flex items-start gap-3 py-3">
         <span aria-hidden className="grid size-11 flex-none place-items-center bg-tile text-success"><Check className="size-6" strokeWidth={2.4} /></span>
         <span className="min-w-0 flex-1">
-          <bdi className="block text-base font-semibold leading-snug [overflow-wrap:anywhere]">{name}</bdi>
+          <span className="block text-base font-semibold leading-snug [overflow-wrap:anywhere]"><bdi>{name}</bdi></span>
           <Money value={amount} className="text-xl" />
         </span>
       </div>
