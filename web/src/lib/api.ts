@@ -1,4 +1,5 @@
 import { clearCaches } from './cache';
+import { clearDrafts } from './draft';
 
 // طلبات الخادم. لا إعادة تلقائية لأي طلب كتابة: الخطأ يصل كما هو إلى الشاشة.
 // lost: لم يصل جواب التطبيق نفسه (انقطاع، أو مهلة، أو صفحة خطأ من الشبكة أو من كلاود فلير). في الكتابة لا نعرف إن نُفّذت
@@ -41,7 +42,8 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   // جواب ليس من التطبيق: صفحة خطأ من الطريق، أو رد انقطع في وسطه
   if (data === null) throw new ApiError(writes ? CUT : 'لم يصل جواب مفهوم من التطبيق. حاول بعد قليل.', res.status, true);
   if (res.status === 401 && !opts.noRedirect) {
-    location.href = '/login';
+    // العنوان يبقى بعد الدخول: من انتهت جلسته في نموذج يعود إليه، وفيه ما كتبه
+    location.href = '/login' + location.hash;
     throw new ApiError(data.error || 'انتهت الجلسة.', 401);
   }
   if (!res.ok) throw new ApiError(data.error || 'حدث خطأ غير متوقع.', res.status);
@@ -63,6 +65,7 @@ export type Me = {
 
 export async function logout() {
   clearCaches();
+  clearDrafts(true);
   // الخروج يوقف إشعارات هذا الهاتف: لا تظهر أسماء العملاء والمبالغ لمن خرج
   try { await (await import('./push')).disablePush(); } catch { /* نكمل */ }
   try { await api('/api/logout', { method: 'POST', body: {}, noRedirect: true }); } catch { /* نكمل */ }

@@ -2,48 +2,12 @@
 // ما يفحصه: لا دخول دون إذن، ولا عملية مرتين، ولا إعادة بعد انقطاع، ولا عملية معلّقة حين يُرفض الطلب،
 // وإقفال الصندوق (الفرق وقراره وتذكير المساء)، ومطابقته في زوهو (مرة واحدة، والتراجع، والانقطاع)،
 // وشاشات المدير («نشاط اليوم» و«السجل» و«الربط») وإشعار الانقطاع.
-import { spawn, execFileSync } from 'node:child_process';
-import { pbkdf2Sync, randomBytes, randomUUID, createECDH } from 'node:crypto';
+import { randomBytes, randomUUID, createECDH } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
+import { boot, counter } from './boot.mjs';
 
-const APP = 8797, MOCK = 8798, PW = 'TestPass123';
-const B = `http://localhost:${APP}`, Z = `http://localhost:${MOCK}`;
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'midani-check-'));
-const cli = 'node_modules/wrangler/wrangler-dist/cli.js';
-const d1 = (...a) => execFileSync('node', [cli, 'd1', ...a, '--local', '--persist-to', dir], { stdio: 'pipe', env: { ...process.env, CI: '1' } }).toString();
-const kids = [];
-const stop = () => { for (const k of kids) { try { process.kill(-k.pid); } catch { /* توقف وحده */ } } fs.rmSync(dir, { recursive: true, force: true }); };
-process.on('exit', stop);
-process.on('SIGINT', () => process.exit(130));
-
-let bad = 0, n = 0;
-const ok = (name, cond, got) => { n++; if (!cond) { bad++; console.log('✗ ' + name, got === undefined ? '' : JSON.stringify(got).slice(0, 300)); } else console.log('✓ ' + name); };
-
-// ——— التشغيل ———
-d1('migrations', 'apply', 'shikati');
-const salt = randomBytes(16);
-d1('execute', 'shikati', '--command', `INSERT INTO users (username, display_name, role, pw_hash, pw_salt, pw_iter) VALUES ('admin1', 'المدير', 'admin', '${pbkdf2Sync(PW, salt, 100000, 32, 'sha256').toString('base64')}', '${salt.toString('base64')}', 100000)`);
-const vars = fs.readFileSync(new URL('./dev.vars.mock', import.meta.url), 'utf8').split('\n').filter((l) => /^[A-Z_]+=/.test(l))
-  .map((l) => l.replace(/"/g, '').replace('8788', String(MOCK)).replace('=', ':'));
-kids.push(spawn('node', [new URL('./mock-zoho.mjs', import.meta.url).pathname], { env: { ...process.env, MOCK_PORT: String(MOCK) }, stdio: 'ignore', detached: true }));
-kids.push(spawn('node', [cli, 'dev', '--port', String(APP), '--inspector-port', String(APP + 2), '--test-scheduled', '--persist-to', dir, ...vars.flatMap((v) => ['--var', v])], { stdio: 'ignore', detached: true }));
-let up = false;
-for (let i = 0; i < 60 && !up; i++) { up = await fetch(B + '/login').then((r) => r.ok, () => false); if (!up) await new Promise((r) => setTimeout(r, 500)); }
-if (!up) { console.log('✗ لم يعمل الخادم'); process.exit(1); }
-
-const raw = (p, o = {}) => fetch(B + p, { ...o, headers: { origin: B, 'content-type': 'application/json', ...o.headers } });
-const login = async (username) => {
-  const r = await raw('/api/login', { method: 'POST', body: JSON.stringify({ username, password: PW }) });
-  const cookie = r.headers.get('set-cookie').split(';')[0];
-  return async (p, body) => { const q = await raw(p, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { cookie } }); return { s: q.status, d: await q.json().catch(() => null) }; };
-};
-const log = async (w) => (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith(w)).length;
-const cut = (how) => fetch(`${Z}/__cut/${how}`);
-
-const boss = await login('admin1');
-for (const [username, display_name, rep_code] of [['amine', 'أمين', 'AMINE'], ['yacine', 'ياسين', 'YACINE']]) await boss('/api/admin/users', { username, display_name, role: 'rep', rep_code, password: PW });
+const { ok, end } = counter();
+const { B, Z, d1, raw, login, log, cut, boss } = await boot(8797, 8798);
 const [amine, yacine] = await Promise.all(['amine', 'yacine'].map(login));
 const today = new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
 const image = 'data:image/jpeg;base64,' + fs.readFileSync(new URL('./cheque-sample.jpg', import.meta.url)).toString('base64');
@@ -256,5 +220,4 @@ ok('ساعتان: إشعار واحد للمدير', (await pushed()) === p0 + 1
 ok('ويظهر في «الربط»', !(await boss('/api/admin/health')).d.zoho.ok);
 await cut('off');
 
-console.log(bad ? `فشل ${bad} من ${n}` : `نجح الفحص كله: ${n}`);
-process.exit(bad ? 1 : 0);
+end('نجح الفحص كله');

@@ -1,0 +1,207 @@
+// فحص الشاشات في متصفح حقيقي (npm run check:screens، وجزء من npm run check)، بالخادم الوهمي وقاعدة مؤقتة.
+// يمشي في التطبيق من الرئيسية ويفتح كل رابط يجده، بحساب المدير وبحساب الموظف، فتدخل أي شاشة جديدة وحدها.
+// في كل شاشة: لا خطأ في الشيفرة، ولا طلب فاشل، ولا شاشة فارغة أو معطّلة، ولا شيء يخرج عن عرض الهاتف الصغير.
+// ثم ضمانات النموذج: ما كُتب يبقى حتى يُسجَّل، وما انقطع رده لا يعود، وآخر الزبائن.
+import { createRequire } from 'node:module';
+import { boot, counter, PW } from './boot.mjs';
+
+let chromium;
+try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { console.log('✗ لا متصفح للفحص: يحتاج Playwright. لم تُفحص الشاشات.'); process.exit(1); }
+
+const { ok, end } = counter();
+const { B, Z, boss } = await boot(8793, 8794);
+// موظفان بكل الأقسام: أمين للجولة والمسودات، وياسين للتسجيل، حتى لا يغيّر أحدهما ما يراه الآخر
+const users = (await boss('/api/admin/users')).d.users;
+for (const [name, account] of [['amine', '7418406000000000361'], ['yacine', '7418406000000260460']]) {
+  const { id } = users.find((u) => u.username === name);
+  await boss(`/api/admin/users/${id}/box`, { account });
+  for (const section of ['cheques', 'transfers', 'customers', 'vendors', 'box']) await boss(`/api/admin/users/${id}/section`, { section, on: true });
+}
+
+const browser = await chromium.launch();
+const SMALL = { width: 360, height: 740 };
+async function open(username) {
+  const c = await browser.newContext({ viewport: SMALL, serviceWorkers: 'block', reducedMotion: 'reduce' });
+  // بطاقات أول دخول (الترحيب والبصمة والإشعارات) تغطي الشاشة
+  await c.addInitScript(() => { for (const k of ['welcome-seen', 'passkey-asked', 'notify-asked']) localStorage.setItem('shikati-' + k, '1'); });
+  const p = await c.newPage();
+  p.setDefaultTimeout(8000);
+  await p.goto(B + '/login');
+  await signIn(p, username);
+  return { c, p };
+}
+async function signIn(p, username) {
+  await p.fill('#username', username); await p.fill('#password', PW); await p.click('#login-btn');
+  await p.waitForURL((u) => u.pathname === '/'); await p.waitForSelector('main h1');
+}
+// الانتقال نفسه: يُنتظر حتى يصل خبره إلى التطبيق وتُرسم الشاشة، وإلا فُحصت الشاشة السابقة
+const go = (p, h) => p.evaluate((x) => new Promise((done) => {
+  const drawn = () => requestAnimationFrame(() => requestAnimationFrame(() => done()));
+  if (location.hash === x) { drawn(); return; }
+  addEventListener('hashchange', () => setTimeout(drawn, 0), { once: true });
+  location.hash = x;
+}), h);
+const settle = async (p) => { await p.waitForLoadState('networkidle'); await p.waitForFunction(() => !document.querySelector('main [class*="animate-pulse"]')); };
+
+// ——— كل الشاشات ———
+// الصفحات المتشابهة (الشيكات مثلاً) يكفي منها اثنتان
+const shape = (h) => h.replace(/\d{6,}/g, '*').replace(/(cheques\/by\/).+/, '$1*');
+async function walk(username, must) {
+  const { c, p } = await open(username);
+  let trouble = [];
+  p.on('pageerror', (e) => trouble.push('خطأ: ' + e.message));
+  p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) trouble.push('المتصفح: ' + m.text()); });
+  p.on('response', (r) => { if (r.status() >= 400) trouble.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  const todo = ['#home'], seen = new Set(todo), times = {}, wrong = {};
+  while (todo.length) {
+    const h = todo.shift();
+    trouble = [];
+    try {
+      await go(p, h);
+      await settle(p);
+      const at = await p.evaluate(() => decodeURIComponent(location.hash));
+      if (at !== h) trouble.push('تحوّلت إلى ' + at);
+    } catch (e) { trouble.push('لم تكتمل: ' + e.message.split('\n')[0]); }
+    const s = await p.evaluate(() => ({
+      text: document.querySelector('main')?.innerText.trim().length || 0,
+      broken: /تعطّلت هذه الشاشة/.test(document.body.innerText),
+      wide: [...document.querySelectorAll('main *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && (b.right > innerWidth + 1 || b.left < -1) && !e.closest('.sr-only, [class*="overflow-"]'); }).slice(0, 2).map((e) => e.tagName + ' ' + (e.textContent || '').trim().slice(0, 40)),
+      links: [...document.querySelectorAll('main a[href^="#"]')].map((a) => decodeURIComponent(a.getAttribute('href'))),
+    }));
+    // ما يُفتح بلمس السطر لا برابط: صفحة الشيك والزبون وشيك المورد. وفي قوائم التحديد اللمس يحدّد
+    const row = p.locator('main li:not([data-selectable]) [data-vt="cust"]').first();
+    if (await row.count()) {
+      await row.click().catch((e) => trouble.push('سطر لا يُلمس: ' + e.message.split('\n')[0]));
+      await p.waitForTimeout(100);
+      s.links.push(await p.evaluate(() => decodeURIComponent(location.hash)));
+    }
+    if (s.text < 20) trouble.push('فارغة');
+    if (s.broken) trouble.push('معطّلة');
+    if (s.wide.length) trouble.push('خارج العرض: ' + s.wide.join(' | '));
+    if (trouble.length) wrong[h] = trouble;
+    for (const l of s.links) {
+      const k = shape(l);
+      if (seen.has(l) || (times[k] || 0) >= 2) continue;
+      seen.add(l); times[k] = (times[k] || 0) + 1; todo.push(l);
+    }
+  }
+  if (process.env.SHOW) console.log(username, [...seen].join(' '));
+  const lost = must.filter((h) => !seen.has(h));
+  ok(`${username}: فُتحت ${seen.size} شاشة دون خطأ`, !Object.keys(wrong).length, wrong);
+  // إن ضاع الطريق إلى شاشة مهمة يفشل الفحص، ولا يمرّ لأنه لم يرها
+  ok(`${username}: كل العمليات يوصل إليها رابط`, !lost.length, lost);
+  await c.close();
+}
+
+// ——— ما كُتب لا يضيع، ولا يُسجَّل مرتين ———
+const REG = '#cheques/new';
+const field = (p, name) => p.locator(`main [data-field="${name}"] input`);
+const jump = async (p, h) => { await go(p, h); await settle(p); };
+async function fill(p, number, name = 'COMINOX') {
+  await field(p, 'المبلغ').fill('25000'); await field(p, 'رقم الشيك').fill(number);
+  if (name) { await field(p, 'الزبون').fill(name); await p.locator('main [data-field="الزبون"] li button').first().click(); }
+  await p.locator('main [data-field="الموقع"]').getByText('العلمة').click();
+}
+const send = async (p) => { await p.locator('.formbar button').click(); await p.locator('[role=dialog]').getByRole('button', { name: 'تسجيل الشيك', exact: true }).click(); };
+const value = async (p) => { await p.waitForSelector('main [data-field="المبلغ"] input'); await settle(p); return [await field(p, 'المبلغ').inputValue(), await field(p, 'رقم الشيك').inputValue()].join('/'); };
+
+async function drafts() {
+  const { c, p } = await open('amine');
+  const photo = new URL('./cheque-sample.jpg', import.meta.url).pathname;
+  await jump(p, REG);
+  ok('نموذج جديد: فارغ بلا سؤال', (await value(p)) === '/' && !(await p.locator('[data-draft]').count()));
+  await p.locator('main input[type=file]').last().setInputFiles(photo);
+  await p.waitForSelector('main img[alt="صورة الشيك"]'); await settle(p);
+  await fill(p, '4300001');
+  await jump(p, '#cheques'); await jump(p, REG);
+  await p.waitForSelector('main img[alt="صورة الشيك"]');
+  ok('رجع قبل التسجيل: عاد ما كتبه مع الزبون والصورة', (await value(p)) === '25000/4300001' && !(await field(p, 'الزبون').count()) && (await p.locator('[data-draft]').count()) === 1);
+  await p.reload();
+  ok('وبعد إعادة التحميل', (await value(p)) === '25000/4300001');
+  // انتهت الجلسة وهو في النموذج
+  await c.clearCookies();
+  await p.locator('.formbar button').click();
+  await p.waitForURL((u) => u.pathname === '/login');
+  await signIn(p, 'amine');
+  ok('وبعد انتهاء الجلسة: يعود إلى النموذج نفسه', (await value(p)) === '25000/4300001' && p.url().endsWith(REG), p.url());
+  await p.locator('[data-draft] button').click();
+  ok('«ابدأ من جديد» يفرغه', (await value(p)) === '/' && !(await p.locator('main img[alt="صورة الشيك"]').count()));
+
+  await fill(p, '4300007'); await send(p);
+  await p.locator('[role=dialog] [role=alert]').waitFor();
+  await p.reload();
+  ok('زوهو رفض: يبقى ما كتبه ليصحّحه', (await value(p)) === '25000/4300007', await value(p));
+  await field(p, 'رقم الشيك').fill('4300004'); await send(p);
+  await p.locator('[role=dialog]').getByRole('button', { name: 'إغلاق', exact: true }).waitFor();
+  await p.reload();
+  ok('انقطع الرد: لا يعود النموذج مملوءاً', (await value(p)) === '/' && !(await p.locator('[data-draft]').count()), await value(p));
+  // أُغلق التطبيق والطلب في الطريق: كأنه لم يصل جواب أبداً
+  await fill(p, '4300011');
+  await p.route('**/api/m/cheques/register', () => { /* معلّق */ });
+  await send(p); await p.waitForTimeout(300);
+  await p.unroute('**/api/m/cheques/register'); await p.reload();
+  ok('أُغلق التطبيق في وسط الإرسال: لا يعود النموذج مملوءاً', (await value(p)) === '/', await value(p));
+
+  ok('لا أسماء قبل أول تسجيل', !(await p.locator('main [aria-label="آخر الزبائن"]').count()));
+  await fill(p, '4300021'); await send(p);
+  await p.waitForURL(/cheques\/c\/\d+/);
+  ok('سُجّل: يفتح صفحته', true);
+  await jump(p, REG);
+  ok('والنموذج بعده فارغ', (await value(p)) === '/' && !(await p.locator('[data-draft]').count()));
+  await p.locator('main [aria-label="آخر الزبائن"] button').first().click();
+  ok('وزبونه بلمسة واحدة', await p.locator('main section').getByText('COMINOX').isVisible() && !(await field(p, 'الزبون').count()));
+  // مستخدم آخر على الهاتف نفسه
+  await field(p, 'المبلغ').fill('999');
+  await c.clearCookies(); await p.goto(B + '/login'); await signIn(p, 'admin1'); await jump(p, REG);
+  ok('مستخدم آخر على الهاتف: لا يرى شيئاً مما كُتب', (await value(p)) === '/' && !(await p.locator('main [aria-label="آخر الزبائن"]').count()));
+  await c.close();
+}
+
+// ——— النماذج السبعة: لمسة مزدوجة على زر البطاقة، وكتابة واحدة في زوهو، ثم نموذج فارغ ———
+const wrote = async () => (await (await fetch(Z + '/__log')).json()).filter((l) => /^(CREATE|FUND|EXPENSE|POST|VENDORPAY) .*ياسين/.test(l)).map((l) => l.split(' ')[0]);
+async function forms() {
+  const { c, p } = await open('yacine');
+  const photo = new URL('./cheque-sample.jpg', import.meta.url).pathname;
+  const type = (name, v) => field(p, name).fill(v);
+  const party = async (name, q) => { await type(name, q); await p.locator(`main [data-field="${name}"] li button`).first().click(); };
+  const pick = async (name) => { await p.locator(`[data-pick="${name}"]`).click(); await p.locator('[role=dialog] ul button, [role=dialog] [role=option], [role=dialog] button').filter({ hasNotText: 'إغلاق' }).first().click(); };
+  const side = (name, n = 0) => p.locator(`main [data-field="${name}"] button`).nth(n).click();
+  const shoot = async () => { await p.locator('main input[type=file]').last().setInputFiles(photo); await p.getByText('راجعها مع الصورة').waitFor(); };
+  // العملية: عنوانها، وملؤها، وما يُكتب في زوهو بالضبط (التسليم بين موظفين لا يُكتب قبل التأكيد)
+  const all = {
+    'وصلني شيك': ['#cheques/new', async () => { await fill(p, '4400001'); }, 'CREATE'],
+    'وصلني تحويل': ['#cheques/transfer', async () => { await shoot(); await type('المبلغ', '1200'); await field(p, 'المرجع').fill('REF-1'); await party('الزبون', 'COMINOX'); await side('إلى بنك'); await side('الموقع'); }, 'CREATE POST'],
+    'شيك لمورد': ['#cheques/out/new', async () => { await type('المبلغ', '1300'); await type('رقم الشيك', '4400002'); await party('المورد', 'COMINOX'); await side('الموقع'); }, 'VENDORPAY'],
+    'تحويل لمورد': ['#cheques/out/transfer', async () => { await shoot(); await type('المبلغ', '1400'); await party('المورد', 'COMINOX'); await side('من بنك'); await side('الموقع'); }, 'VENDORPAY'],
+    'ضرائب أو كناس': ['#cheques/out/duty', async () => { await type('المبلغ', '1500'); await type('رقم الشيك', '4400003'); await pick('النوع'); await side('البنك'); }, 'EXPENSE'],
+    'قبضت': ['#box/in', async () => { await party('الزبون', 'COMINOX'); await type('المبلغ', '1600'); await side('الموقع'); }, 'CREATE'],
+    'صرفت': ['#box/spend', async () => { await pick('النوع'); await type('المبلغ', '1700'); await type('الوصف', 'نقل السلعة'); }, 'EXPENSE'],
+    'سلّمت نقداً': ['#box/give', async () => { await pick('المستلم'); await type('المبلغ', '1800'); }, ''],
+  };
+  for (const [name, [h, run, writes]] of Object.entries(all)) {
+    let step = 'الملء';
+    try {
+      await go(p, h); await p.waitForSelector('main [data-field="المبلغ"] input'); await settle(p);
+      await run();
+      const before = (await wrote()).length;
+      step = 'المعاينة'; await p.locator('.formbar button').click();
+      const b = p.locator('[role=dialog] button').filter({ hasNotText: 'رجوع للتعديل' }).last();
+      await b.waitFor(); await b.dblclick();
+      step = 'التسجيل'; await p.waitForFunction((x) => location.hash !== x, h); await settle(p);
+      const made = (await wrote()).slice(before);
+      step = 'النموذج بعده'; await go(p, h); await p.waitForSelector('main [data-field="المبلغ"] input'); await settle(p);
+      ok(`${name}: لمستان وتسجيل واحد، والنموذج بعده فارغ`, made.join(' ') === writes && (await field(p, 'المبلغ').inputValue()) === '' && !(await p.locator('[data-draft]').count()), made);
+    } catch (e) { ok(`${name}: ${step}`, false, [e.message.split('\n')[0], await p.locator('.formbar').innerText().catch(() => ''), await p.locator('[role=dialog]').innerText().catch(() => '')]); await p.reload(); }
+  }
+  await c.close();
+}
+
+const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, false, e.message.split('\n').slice(0, 3).join(' ')));
+await Promise.all([
+  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#coll', '#s/admin', '#s/me'])),
+  guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#coll', '#s/me'])),
+  guarded('المسودة', drafts()),
+  guarded('النماذج', forms()),
+]);
+await browser.close();
+end('نجح فحص الشاشات');

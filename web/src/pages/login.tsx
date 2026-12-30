@@ -34,7 +34,7 @@ export function LoginPage() {
     setError('');
     setBioBusy(true);
     const r = await loginWithPasskey();
-    if (r.ok) { clearCaches(); location.href = '/'; return; }
+    if (r.ok) { clearCaches(); location.href = '/' + location.hash; return; }
     setBioBusy(false);
     if (r.error) setError(r.error);
     if (!passkeyOnDevice()) setBio(false);
@@ -49,7 +49,7 @@ export function LoginPage() {
       await api('/api/login', { method: 'POST', body: { username: username.trim(), password }, noRedirect: true });
       // بيانات مستخدم سابق على هذا الجهاز لا تبقى
       clearCaches();
-      location.href = '/';
+      location.href = '/' + location.hash;
     } catch (ex) {
       setError(errText(ex));
       setPassword('');

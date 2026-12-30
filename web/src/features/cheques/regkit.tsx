@@ -6,16 +6,18 @@ import { Camera, ImageIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Amount } from '@/components/ltr';
 import { PlainTop } from '@/components/plain';
+import { DraftNote, type FormDraft } from '@/components/record';
 import { HomeButton } from '@/components/shell';
 import { cn } from '@/lib/utils';
 
 export type ReadNote = { tone?: 'warn' | 'ok'; text: string } | null;
 
 // شاشة التسجيل: الرجوع إلى القسم واسم العملية و«الرئيسية»، ثم الصورة أو الشرح (top)، ثم الحقول
-export function RegisterShell({ onClose, title, top, children }: { onClose: () => void; title: string; top?: React.ReactNode; children: React.ReactNode }) {
+export function RegisterShell({ onClose, title, top, draft, children }: { onClose: () => void; title: string; top?: React.ReactNode; draft?: FormDraft<any>; children: React.ReactNode }) {
   return (
     <>
       <PlainTop title={title} onBack={onClose} end={<HomeButton />} />
+      {draft ? <DraftNote draft={draft} /> : null}
       {top}
       <section className="mt-5 flex flex-col gap-5 pb-4">{children}</section>
     </>
@@ -55,7 +57,7 @@ export function ShotArea({ image, reading, readNote, onFile, what = 'الشيك'
       <div className="flex w-full items-center justify-between gap-2">
         <span aria-live="polite" className="flex min-w-0 items-start gap-2 text-sm">
           <span aria-hidden className={cn('mt-2 size-2 flex-none', reading ? 'bg-foreground' : readNote?.tone === 'ok' ? 'bg-success' : readNote?.tone === 'warn' ? 'bg-warning' : 'bg-soft')} />
-          <span className="min-w-0">{readNote ? readNote.text : hint || 'صوّره مسطّحاً في ضوء جيد، فيقرأ التطبيق المبلغ والرقم.'}</span>
+          <span className="min-w-0">{readNote ? readNote.text : image ? 'راجع البيانات مع الصورة.' : hint || 'صوّره مسطّحاً في ضوء جيد، فيقرأ التطبيق المبلغ والرقم.'}</span>
         </span>
         <span className="flex flex-none gap-1">
           {image ? <button type="button" disabled={reading} onClick={() => cam.current?.click()} className="min-h-11 px-2 text-sm font-semibold text-foreground active:bg-surface-alt"><Camera aria-hidden className="me-1 inline size-4" />إعادة</button> : null}
@@ -86,6 +88,16 @@ export const BigInput = forwardRef<HTMLInputElement, { label: string } & React.I
   </label>
 ));
 BigInput.displayName = 'BigInput';
+
+// سطر نص بخط سفلي: الوصف والملاحظة. field: اسمه في «ينقص» إن اختلف عن عنوانه
+export function TextLine({ label, field, value, onChange, ...rest }: { label: string; field?: string; value: string; onChange: (v: string) => void; maxLength?: number; placeholder?: string }) {
+  return (
+    <label data-field={field} className="flex flex-col gap-0.5 text-sm text-muted">{label}
+      <input dir="auto" autoComplete="off" {...rest} value={value} onChange={(e) => onChange(e.target.value)}
+        className="h-12 w-full border-0 border-b-2 border-foreground bg-transparent px-0 text-base text-foreground outline-offset-4 placeholder:text-soft" />
+    </label>
+  );
+}
 
 // لمس الزر الباهت ينقل إلى أول حقل ناقص (30/12/2026): كان يلوّن السطر فقط، والحقل قد يكون فوق الشاشة أو تحت الشريط.
 // «ما ينقص» يبدأ باسم الحقل نفسه (data-field)، وما لا يُعرف حقله يبقى سطره وحده

@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Modal, ModalActions } from '@/components/ui/dialog';
 import { ErrorBox, Footer, Main, Note, SkeletonList } from '@/components/shell';
 import { api, errText, logout, type Me } from '@/lib/api';
+import { clearDrafts, draftUser } from '@/lib/draft';
 import { replaceHash, useHash } from '@/lib/hash';
 import { load, save } from '@/lib/storage';
 import { TRIAL } from '@/lib/trial';
@@ -29,6 +30,8 @@ export function AppPage() {
   // المستخدم من آخر فتح: تظهر الشاشة فوراً، ويُتحقق من الجلسة في الخلفية (الجلسة المنتهية تعيد إلى الدخول)
   const [me, setMe] = useState<Me | null>(() => { const m = readCache<Me>('me')?.data; return m?.user.sections ? m : null; });
   const [error, setError] = useState('');
+  // قبل أن يُرسم أي نموذج: المسودات لهذا المستخدم وحده
+  useMemo(() => { if (me) draftUser(me.user.username); }, [me?.user.username]);
   // يُعاد السؤال عند العودة إلى التطبيق بعد دقيقة: قسم فتحه المدير أو أغلقه يظهر أثره دون إغلاق التطبيق.
   // إن أُغلق قسم، تُمسح البيانات المحفوظة على الهاتف حتى لا يبقى منها شيء
   useEffect(() => {
@@ -37,7 +40,7 @@ export function AppPage() {
       at = Date.now();
       api<Me>('/api/me').then((m) => {
         const old = readCache<Me>('me')?.data;
-        if (old?.user.sections?.some((s) => !can(m, s))) clearCaches();
+        if (old?.user.sections?.some((s) => !can(m, s))) { clearCaches(); clearDrafts(); }
         writeCache('me', m);
         setMe(m);
       }).catch((e) => setMe((old) => { if (!old) setError(errText(e)); return old; }));

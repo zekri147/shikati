@@ -3,7 +3,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Amount, Ltr, Num } from '@/components/ltr';
 import { api, errText } from '@/lib/api';
+import { recentParties } from '@/lib/draft';
 import { fmtDate, round2 } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import type { Line } from './types';
 
 export type Party = { id: string; name: string };
@@ -24,6 +26,8 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
   const [error, setError] = useState('');
   const seq = useRef(0);
   const input = useRef<HTMLInputElement>(null);
+  // آخر من سجّل لهم على هذا الهاتف: لمسة واحدة دون كتابة. يختفون حين يكتب، أو حين يُقرأ اسم من الصورة
+  const [recent] = useState(() => recentParties(kind));
 
   useEffect(() => {
     const my = ++seq.current;
@@ -61,6 +65,14 @@ export function PartyPicker({ kind, value, onChange, autoFocus, suggest, underli
         value={q} onChange={(e) => setQ(e.target.value)}
         className={underline ? 'min-h-12 border-0 border-b-2 border-foreground bg-transparent px-0 text-base focus:border-foreground' : undefined} />
       {error ? <p id={errId} role="alert" className="mt-1 text-base text-danger">{error}</p> : null}
+      {!list && !suggest && !q && recent.length ? (
+        // سطر واحد يُسحب، فيبقى النموذج في شاشة واحدة
+        <div className={cn('mt-2 flex gap-2 overflow-x-auto [scrollbar-width:none]', underline && '-mx-4 px-4')} role="group" aria-label={isVendor ? 'آخر الموردين' : 'آخر الزبائن'}>
+          {recent.map((c) => (
+            <button key={c.id} type="button" onClick={() => pick(c)} className="min-h-11 max-w-[62%] flex-none truncate border border-line-strong bg-surface px-3 text-sm font-semibold text-foreground active:bg-surface-alt"><bdi>{c.name}</bdi></button>
+          ))}
+        </div>
+      ) : null}
       {!list && suggest ? (
         <div className="mt-2">
           <p className="mb-1 text-sm text-muted">الاسم على الشيك: <Ltr className="font-semibold text-foreground">{suggest.name}</Ltr></p>
