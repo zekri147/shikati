@@ -33,15 +33,26 @@ async function cacheGet(env: Env, key: string): Promise<string | null> {
   return row?.value ?? null;
 }
 
+// عدة مفاتيح باستعلام واحد: لكل تشغيل في كلاود فلير حد من استعلامات القاعدة
+export async function cacheGetMany(env: Env, keys: string[]): Promise<Map<string, string>> {
+  const { results } = await env.DB.prepare('SELECT key, value FROM cache WHERE key IN (SELECT value FROM json_each(?)) AND expires_at > ?')
+    .bind(JSON.stringify(keys), nowSec()).all<{ key: string; value: string }>();
+  return new Map(results.map((r) => [r.key, r.value]));
+}
+
 // الحفظ المؤقت راحة لا شرط: إن فشل (قاعدة مشغولة، أو قائمة أكبر من حد السطر) تُعرض البيانات كما قُرئت ولا تسقط الشاشة
-export async function cachePut(env: Env, key: string, value: string, ttlSec: number): Promise<void> {
+export const cachePut = (env: Env, key: string, value: string, ttlSec: number): Promise<void> => cachePutMany(env, [[key, value]], ttlSec);
+
+export async function cachePutMany(env: Env, items: [key: string, value: string][], ttlSec: number): Promise<void> {
+  if (!items.length) return;
+  const until = nowSec() + ttlSec;
   try {
     await env.DB.prepare(
-      'INSERT INTO cache (key, value, expires_at) VALUES (?, ?, ?) ' +
+      `INSERT INTO cache (key, value, expires_at) VALUES ${items.map(() => '(?, ?, ?)').join(', ')} ` +
       'ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at',
-    ).bind(key, value, nowSec() + ttlSec).run();
+    ).bind(...items.flatMap(([key, value]) => [key, value, until])).run();
   } catch (e) {
-    console.error('cache put failed', key, value.length, e instanceof Error ? e.message : e);
+    console.error('cache put failed', items.map(([key, value]) => `${key} ${value.length}`).join(' '), e instanceof Error ? e.message : e);
   }
 }
 

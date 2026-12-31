@@ -343,7 +343,7 @@ export async function handleExpenseUndo(req: Request, env: Env, user: User): Pro
   return json({ ok: true, message: 'حُذف المصروف من زوهو، وعاد المبلغ إلى الصندوق.' });
 }
 
-// كل ساعة مع المهمة المجدولة: صور عمليات انتهت دون أن تُرسل، ولم يبقَ لها استعمال
+// كل بضع ساعات مع المهمة المجدولة (CHORES في notify.ts): صور عمليات انتهت دون أن تُرسل، ولم يبقَ لها استعمال
 const doneWith = (table: string, live: string) => `SELECT request_id FROM ${table} WHERE state NOT IN (${live}) AND (state != 'done' OR expense_id IS NULL OR finished_at < datetime('now', '-30 days'))`;
 export const cleanPhotos = (env: Env) => env.DB.prepare(
   `DELETE FROM expense_photos WHERE request_id IN (${doneWith('cash_expenses', "'waiting', 'pending', 'unknown'")} UNION ${doneWith('duty_cheques', "'pending', 'unknown'")})`).run();

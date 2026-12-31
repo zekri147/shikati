@@ -3,7 +3,7 @@ import { HttpError } from '../http';
 import { audit } from '../audit';
 import { isTrial } from '../trial';
 import { zohoGet, zohoRequest } from '../zoho';
-import { boxSnap, dropBox, listBoxes, type Txn } from './box';
+import { boxSnap, boxSnaps, dropBox, listBoxes, type Txn } from './box';
 
 // مطابقة الصندوق في زوهو (بموافقة ZEKRI يوم 29/12/2026): العدّ المطابق يُنشئ مطابقة من آخر مطابقة إلى يوم العدّ، ورصيدها ما عُدّ.
 // الخطوات على زوهو الحقيقي: مسودة (save)، ثم مراجعة مجموعها، ثم الإقفال (reconcile). والتراجع حذفها، ولا يُحذف إلا آخر مطابقة.
@@ -85,7 +85,20 @@ async function settle(env: Env, box: string, recs: Rec[]): Promise<void> {
 const openRow = (env: Env, box: string) => env.DB.prepare(`SELECT ${COLS} FROM box_reconciliations WHERE box = ? AND state IN ('pending', 'unknown')`).bind(box).first<Row>();
 // آخر مطابقة أنشأها التطبيق وما زالت في زوهو
 const liveRow = (env: Env, box: string) => env.DB.prepare(`SELECT ${COLS} FROM box_reconciliations WHERE box = ? AND state = 'done' ORDER BY end_date DESC, started_at DESC LIMIT 1`).bind(box).first<Row>();
-const rowOf = (env: Env, count: number) => env.DB.prepare(`SELECT ${COLS} FROM box_reconciliations WHERE count_id = ? ORDER BY rowid DESC LIMIT 1`).bind(count).first<Row>();
+
+// ما يلزم لعرض حالة كل صندوق، لكل الصناديق باستعلام واحد: المفتوح، وآخر سطر لآخر عدّ، وآخر مطابقة باقية
+export type RecRows = { open?: Row; row?: Row; live?: Row };
+export async function recRows(env: Env, boxes: { box: string; count: number | null }[]): Promise<Map<string, RecRows>> {
+  const { results } = await env.DB.prepare(
+    `WITH b AS (SELECT value->>'box' AS id, value->>'count' AS cid FROM json_each(?)), pick AS (` +
+    "SELECT 'open' AS part, r.key FROM b JOIN box_reconciliations r ON r.box = b.id AND r.state IN ('pending', 'unknown') " +
+    "UNION ALL SELECT 'row', (SELECT key FROM box_reconciliations WHERE count_id = b.cid ORDER BY rowid DESC LIMIT 1) FROM b " +
+    "UNION ALL SELECT 'live', (SELECT key FROM box_reconciliations WHERE box = b.id AND state = 'done' ORDER BY end_date DESC, started_at DESC LIMIT 1) FROM b) " +
+    `SELECT pick.part, ${COLS.replace('*', 'r.*')} FROM pick JOIN box_reconciliations r ON r.key = pick.key`).bind(JSON.stringify(boxes)).all<Row & { part: keyof RecRows }>();
+  const out = new Map<string, RecRows>(boxes.map((b) => [b.box, {}]));
+  for (const { part, ...r } of results) out.get(r.box)![part] = r;
+  return out;
+}
 
 // ——— الكتابة في زوهو. «cut»: انقطع الرد ———
 type Sent<T> = { is: 'ok'; data: T } | { is: 'cut' } | { is: 'refused'; message: string };
@@ -144,7 +157,9 @@ export async function reconcile(env: Env, actor: User | null, c: Count): Promise
     await dropBox(env, c.box);
     const box = (await listBoxes(env, true)).data.find((b) => b.id === c.box);
     if (!box) return fail('read');
-    const first = (await boxSnap(env, box)).data;
+    const [snap1] = await boxSnaps(env, [box], false);
+    if (snap1.status === 'rejected') throw snap1.reason;
+    const first = snap1.value.data;
     if (!zero(first.balance - c.counted)) return fail('sum', 'تغيّر رصيد الصندوق بعد العدّ. يُطابَق مع الإقفال القادم.');
     const last0 = recs.find((r) => !isDraft(r));
     let fresh = first.txns.filter((t) => !t.reconcile_status);
@@ -254,7 +269,8 @@ export async function undoReconcile(env: Env, actor: User, box: string, only?: {
 
 // ما انقطع رده: يُقرأ زوهو فيُحسم. قراءة وحدها
 export async function checkOpen(env: Env, box: string): Promise<boolean> {
-  if (await openRow(env, box)) await settle(env, box, await listRecs(env, box));
+  if (!(await openRow(env, box))) return true;
+  await settle(env, box, await listRecs(env, box));
   return !(await openRow(env, box));
 }
 export const openBoxes = async (env: Env) => (await env.DB.prepare("SELECT box FROM box_reconciliations WHERE state IN ('pending', 'unknown')").all<{ box: string }>()).results.map((r) => r.box);
@@ -271,8 +287,7 @@ export type RecView = {
   live: { start: string | null; end: string | null; closing: number | null; moves: number | null; by: string | null; at: string } | null;
 };
 // current: لم يتغيّر الصندوق بعد آخر إقفال
-export async function recView(env: Env, box: string, last: { id: number; state: string; carry: number; counted: number } | null, now: { given: number; balance: number; current: boolean }): Promise<RecView> {
-  const [open, row, live] = await Promise.all([openRow(env, box), last ? rowOf(env, last.id) : null, liveRow(env, box)]);
+export function recView(env: Env, { open, row, live }: RecRows, last: { state: string; carry: number; counted: number } | null, now: { given: number; balance: number; current: boolean }): RecView {
   const state = (): RecView['state'] => {
     if (open) return open.state;
     if (!last || last.state !== 'match' || !now.current) return null;
