@@ -1,6 +1,7 @@
 import { can, requireSection } from '../sections';
 import type { Env, Role, User } from '../env';
 import { HttpError, json, readJson } from '../http';
+import { whatsappPhone } from '../phone';
 import { zohoGet, zohoList, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
 import { audit } from '../audit';
 import {
@@ -125,19 +126,25 @@ export interface Allocation { invoice_id: string; number: string; date: string; 
 // الرصيد الافتتاحي: دين قبل الفواتير. قائمة الفواتير لا تعيده، ويُدفع بمعرّفه (ob_invoice_id) كأنه فاتورة.
 // الباقي منه رقم واحد للزبون كله: إن كان له رصيد في أكثر من موقع ودُفع بعضه، لا يُعرف باقي كل واحد فلا يُربط شيء
 export async function openingDebt(env: Env, customerId: string): Promise<{ invoice_id: string; balance: number }[]> {
-  const r = await zohoGet<{ contact?: { outstanding_ob_receivable_amount?: number; opening_balances?: { ob_invoice_id?: string; opening_balance_amount?: number }[] } }>(env, `/contacts/${customerId}`);
+  return (await readOpening(env, customerId)).opening;
+}
+
+// ومعه رقم واتساب الزبون، من القراءة نفسها (للوصل بعد التسجيل)
+async function readOpening(env: Env, customerId: string): Promise<{ opening: { invoice_id: string; balance: number }[]; phone: string }> {
+  const r = await zohoGet<{ contact?: { mobile?: string; phone?: string; outstanding_ob_receivable_amount?: number; opening_balances?: { ob_invoice_id?: string; opening_balance_amount?: number }[] } }>(env, `/contacts/${customerId}`);
+  const phone = whatsappPhone(r.contact);
   const left = Math.round((Number(r.contact?.outstanding_ob_receivable_amount) || 0) * 100);
   const all = (r.contact?.opening_balances || [])
     .map((o) => ({ invoice_id: String(o.ob_invoice_id || ''), cents: Math.round((Number(o.opening_balance_amount) || 0) * 100) }))
     .filter((o) => ID_RE.test(o.invoice_id) && o.cents > 0);
-  if (left <= 0 || !all.length) return [];
-  if (all.length === 1) return [{ invoice_id: all[0].invoice_id, balance: Math.min(left, all[0].cents) / 100 }];
-  return all.reduce((n, o) => n + o.cents, 0) === left ? all.map((o) => ({ invoice_id: o.invoice_id, balance: o.cents / 100 })) : [];
+  if (left <= 0 || !all.length) return { opening: [], phone };
+  if (all.length === 1) return { opening: [{ invoice_id: all[0].invoice_id, balance: Math.min(left, all[0].cents) / 100 }], phone };
+  return { opening: all.reduce((n, o) => n + o.cents, 0) === left ? all.map((o) => ({ invoice_id: o.invoice_id, balance: o.cents / 100 })) : [], phone };
 }
 
 // الأقدم أولاً: الرصيد الافتتاحي، ثم الفواتير
-export async function allocate(env: Env, customerId: string, amount: number): Promise<{ lines: Allocation[]; unused: number }> {
-  const [opening, data] = await Promise.all([openingDebt(env, customerId), zohoGet<{ invoices?: Invoice[] }>(env, '/invoices', {
+export async function allocate(env: Env, customerId: string, amount: number): Promise<{ lines: Allocation[]; unused: number; phone: string }> {
+  const [{ opening, phone }, data] = await Promise.all([readOpening(env, customerId), zohoGet<{ invoices?: Invoice[] }>(env, '/invoices', {
     customer_id: customerId, filter_by: UNPAID_FILTER, sort_column: 'date', sort_order: 'A', per_page: 200,
   })]);
   const due: Invoice[] = [...opening.map((o) => ({ ...o, invoice_number: OPENING_LABEL, date: '' })),
@@ -153,7 +160,7 @@ export async function allocate(env: Env, customerId: string, amount: number): Pr
     lines.push({ invoice_id: inv.invoice_id, number: inv.invoice_number, date: inv.date, balance: bal / 100, applied: give / 100 });
     rest -= give;
   }
-  return { lines, unused: rest / 100 };
+  return { lines, unused: rest / 100, phone };
 }
 
 export async function handlePreview(req: Request, env: Env, user: User): Promise<Response> {

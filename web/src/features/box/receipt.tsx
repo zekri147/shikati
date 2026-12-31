@@ -3,6 +3,7 @@
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ الدفعة.
 import { useEffect, useState } from 'react';
 import { Amount, Num } from '@/components/ltr';
+import { cashLetter, Recorded } from '@/components/recorded';
 import { RecordConfirm, RecordError, useKeep, useRecord, WithDraft, type FormDraft } from '@/components/record';
 import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
@@ -20,7 +21,7 @@ import { AllocList, KV, PartyPicker, type Party } from '@/features/cheques/picke
 import { BigInput, FormBar, RegisterShell, SideRow } from '@/features/cheques/regkit';
 import type { Line } from '@/features/cheques/types';
 
-type Preview = { lines: Line[]; unused: number; debt: number; repeated: number; box_balance: number };
+type Preview = { lines: Line[]; unused: number; phone: string; debt: number; repeated: number; box_balance: number };
 
 // موقع القبض: يتذكره الهاتف، لأن الموظف يعمل في مكان واحد غالباً
 const LOC_KEY = 'midani-box-location';
@@ -63,7 +64,9 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
       {confirm && who && value ? (
         <RecordConfirm rec={rec} title="تأكيد قبض نقدي" path="/api/m/box/receipt" label={confirm.repeated ? 'سجّله مرة ثانية' : 'سجّل القبض'}
           body={{ customer_id: who.id, amount: value, location, again: confirm.repeated > 0 }}
-          done={() => ({ text: `سُجّل قبض ${who.name} في صندوقك` })} onDone={() => { rememberParty('customer', who); goTo('#box'); }}>
+          done={() => ({ text: `سُجّل قبض ${who.name} في صندوقك` })} onDone={() => goTo('#box')}
+          onSaved={() => rememberParty('customer', who)}
+          after={(_, leave) => ({ title: 'سُجّل القبض', body: <Recorded name={who.name} amount={value} phone={confirm.phone} text={cashLetter(value)} onClose={() => leave()} /> })}>
           {confirm.repeated ? <Note tone="warn" className="mt-2">سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا الزبون. أكّد فقط إن استلمت المبلغ مرة ثانية.</Note> : null}
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="الزبون">{who.name}</KV>
