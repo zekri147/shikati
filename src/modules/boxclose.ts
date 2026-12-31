@@ -5,8 +5,8 @@ import { notifyBoxDecision, notifyBoxGap } from '../notify';
 import { isTrial } from '../trial';
 import { can, sectionsSql } from '../sections';
 import { todayAlgiers } from './constants';
-import { checkOpen, openBoxes, reconcile, recView, undoReconcile } from './boxreconcile';
-import { boxOf, boxSnap, dropBox, isStaffBox, linkedBox, listBoxes, toMove, type Box, type Txn } from './box';
+import { checkOpen, openBoxes, reconcile, recRows, recView, undoReconcile } from './boxreconcile';
+import { boxOf, boxSnap, boxSnaps, dropBox, isStaffBox, linkedBox, listBoxes, toMove, type Box, type Txn } from './box';
 
 // إقفال الصندوق آخر اليوم (بموافقة ZEKRI على الخطة يوم 29/12/2026): الموظف يعدّ ما في يده، فيُقارن برصيده في زوهو.
 // العدّ يُحفظ في قاعدة التطبيق، والمطابق منه يُطابَق بعده في زوهو (boxreconcile.ts). الفرق الذي يقبله المدير يُحسب في كل إقفال بعده (carry)،
@@ -29,8 +29,10 @@ interface Row {
 type Snap = { balance: number; txns: Txn[] };
 
 const lastRow = (env: Env, box: string) => env.DB.prepare("SELECT * FROM cash_counts WHERE box = ? AND state != 'try' ORDER BY id DESC LIMIT 1").bind(box).first<Row>();
+// ما سُلّم ولم يُؤكَّد
+const GIVEN = "state IN ('waiting', 'pending', 'unknown')";
 const givenOf = async (env: Env, box: string) =>
-  round2((await env.DB.prepare("SELECT COALESCE(SUM(amount), 0) AS s FROM cash_handovers WHERE from_box = ? AND state IN ('waiting', 'pending', 'unknown')").bind(box).first<number>('s')) || 0);
+  round2((await env.DB.prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM cash_handovers WHERE from_box = ? AND ${GIVEN}`).bind(box).first<number>('s')) || 0);
 // الفرق المقبول الذي لم يظهر في زوهو بعد
 const carryOf = (r: Row | null) => (r ? round2(r.carry + (r.state === 'accepted' ? r.diff : 0)) : 0);
 
@@ -58,12 +60,24 @@ function stateOf(last: Row | null, snap: Snap, given: number): { state: State; s
   return { state: last.state as State, since: '' };
 }
 
-async function stateFor(env: Env, box: string, snap: Snap) {
-  const [last, given] = await Promise.all([lastRow(env, box), givenOf(env, box)]);
-  const now = stateOf(last, snap, given);
-  const zoho = await recView(env, box, last, { given, balance: snap.balance, current: now.state === last?.state });
-  return { ...now, last: last ? rowView(last) : null, zoho };
+// حالة كل صندوق من لقطته، بثلاثة استعلامات مهما كان عدد الصناديق
+async function statesFor(env: Env, snaps: Map<string, Snap>) {
+  const ids = JSON.stringify([...snaps.keys()]);
+  const [lasts, givens] = await Promise.all([
+    env.DB.prepare("SELECT c.* FROM json_each(?) b JOIN cash_counts c ON c.id = (SELECT id FROM cash_counts WHERE box = b.value AND state != 'try' ORDER BY id DESC LIMIT 1)").bind(ids).all<Row>(),
+    env.DB.prepare(`SELECT from_box AS box, SUM(amount) AS s FROM cash_handovers WHERE from_box IN (SELECT value FROM json_each(?)) AND ${GIVEN} GROUP BY from_box`).bind(ids).all<{ box: string; s: number }>(),
+  ]);
+  const last = new Map(lasts.results.map((r) => [r.box, r]));
+  const given = new Map(givens.results.map((r) => [r.box, round2(r.s)]));
+  const recs = await recRows(env, [...snaps.keys()].map((box) => ({ box, count: last.get(box)?.id ?? null })));
+  return new Map([...snaps].map(([box, snap]) => {
+    const l = last.get(box) || null, g = given.get(box) || 0;
+    const now = stateOf(l, snap, g);
+    const zoho = recView(env, recs.get(box)!, l, { given: g, balance: snap.balance, current: now.state === l?.state });
+    return [box, { ...now, last: l ? rowView(l) : null, zoho }];
+  }));
 }
+const stateFor = async (env: Env, box: string, snap: Snap) => (await statesFor(env, new Map([[box, snap]]))).get(box)!;
 export type CloseView = Awaited<ReturnType<typeof stateFor>>;
 
 // في شاشة صندوق واحد. فارغ لصندوق لا يُقفله أحد
@@ -78,26 +92,26 @@ export async function closeStates(env: Env, refresh = false) {
   // مرة واحدة هنا: كل قراءة بعدها تجد الأرصدة نفسها محفوظة
   const { data } = await listBoxes(env, true);
   const today = todayAlgiers();
-  const all = await Promise.all(who.map(async (u) => {
-    const b = data.find((x) => x.id === u.box);
-    if (!b || !isStaffBox(b)) return null;
-    try {
-      const { txns, balance } = (await boxSnap(env, b, 1, refresh)).data;
-      const close = await stateFor(env, u.box, { txns, balance });
-      const day = close.last?.day || '';
-      const yesterday = new Date(Date.parse(today + 'T12:00:00Z') - 86_400_000).toISOString().slice(0, 10);
-      return {
-        ...u, close, moved: txns.some((t) => t.date === today),
-        // بقي دون إقفال من يوم قبل اليوم. من لم يعدّ قط: ما تحرّك أمس وحده، فلا يُذكر كل صباح
-        late: close.state === 'never' ? txns.some((t) => t.date === yesterday)
-          : close.state === 'open' ? txns.some((t) => t.date > day && t.date < today) : ['changed', 'recount'].includes(close.state) && day < today,
-      };
-    } catch (e) {
-      console.error('box close', e instanceof Error ? e.message : e);
-      return null;
-    }
-  }));
-  return all.filter((x): x is NonNullable<typeof x> => !!x);
+  const yesterday = new Date(Date.parse(today + 'T12:00:00Z') - 86_400_000).toISOString().slice(0, 10);
+  const boxes = data.filter((b) => isStaffBox(b) && who.some((u) => u.box === b.id));
+  const snaps = new Map<string, Snap>();
+  (await boxSnaps(env, boxes, refresh)).forEach((r, i) => {
+    if (r.status === 'fulfilled') snaps.set(boxes[i].id, r.value.data);
+    else console.error('box close', r.reason instanceof Error ? r.reason.message : r.reason);
+  });
+  const states = await statesFor(env, snaps);
+  return who.flatMap((u) => {
+    const snap = snaps.get(u.box), close = states.get(u.box);
+    if (!snap || !close) return [];
+    const day = close.last?.day || '';
+    const { txns } = snap;
+    return [{
+      ...u, close, moved: txns.some((t) => t.date === today),
+      // بقي دون إقفال من يوم قبل اليوم. من لم يعدّ قط: ما تحرّك أمس وحده، فلا يُذكر كل صباح
+      late: close.state === 'never' ? txns.some((t) => t.date === yesterday)
+        : close.state === 'open' ? txns.some((t) => t.date > day && t.date < today) : ['changed', 'recount'].includes(close.state) && day < today,
+    }];
+  });
 }
 
 // فروق تنتظر قرار المدير
@@ -221,11 +235,13 @@ export async function handleCloseDecide(req: Request, env: Env, user: User): Pro
 // ——— المطابقة في زوهو ———
 
 // آخر إقفال للصندوق مطابق، ولم يتغيّر بعده شيء، ولا فرق ولا تسليم معلّق: يُطابَق. force: المدير يعيد ما لم يكتمل أو تُراجع عنه
-async function runZoho(env: Env, actor: User | null, box: Box, force = false): Promise<void> {
+async function runZoho(env: Env, actor: User | null, box: Box, force = false, who?: { box: string }[]): Promise<void> {
   if (!(await checkOpen(env, box.id))) return;
-  if (!(await closers(env)).some((c) => c.box === box.id)) return;
-  const [last, { zoho }] = [await lastRow(env, box.id), await stateFor(env, box.id, (await boxSnap(env, box)).data)];
-  if (last && (zoho.state === 'todo' || (force && ['failed', 'undone'].includes(zoho.state || '')))) await reconcile(env, actor, last);
+  if (!(who || await closers(env)).some((c) => c.box === box.id)) return;
+  const { last, zoho } = await stateFor(env, box.id, (await boxSnap(env, box)).data);
+  if (last && (zoho.state === 'todo' || (force && ['failed', 'undone'].includes(zoho.state || '')))) {
+    await reconcile(env, actor, { id: last.id, box: box.id, day: last.day, counted: last.counted, display_name: last.by });
+  }
 }
 
 // sync: للموظف في صندوقه بعد العدّ، وللمدير في أي صندوق. undo: للمدير وحده
@@ -254,9 +270,10 @@ export async function syncCloses(env: Env): Promise<void> {
   const due = new Set([...results.map((r) => r.box), ...(await openBoxes(env))]);
   if (!due.size) return;
   const { data } = await listBoxes(env, true);
-  // صندوقان في المرة: لكل طلب في كلاود فلير حد من الاتصالات. الباقي بعد ساعة
+  const who = await closers(env);
+  // صندوقان في المرة: لكل طلب في كلاود فلير حد من الاتصالات ومن استعلامات القاعدة. الباقي بعد ساعة
   for (const id of [...due].slice(0, 2)) {
     const box = data.find((x) => x.id === id);
-    try { if (box) await runZoho(env, null, box); } catch (e) { console.error('box sync', e instanceof Error ? e.message : e); }
+    try { if (box) await runZoho(env, null, box, false, who); } catch (e) { console.error('box sync', e instanceof Error ? e.message : e); }
   }
 }

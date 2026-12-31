@@ -33,7 +33,7 @@ export async function boot(APP, MOCK) {
   const vars = fs.readFileSync(new URL('./dev.vars.mock', import.meta.url), 'utf8').split('\n').filter((l) => /^[A-Z_]+=/.test(l))
     .map((l) => l.replace(/"/g, '').replace('8788', String(MOCK)).replace('=', ':'));
   kids.push(spawn('node', [new URL('./mock-zoho.mjs', import.meta.url).pathname], { env: { ...process.env, MOCK_PORT: String(MOCK) }, stdio: 'ignore', detached: true }));
-  kids.push(spawn('node', [cli, 'dev', '--port', String(APP), '--inspector-port', String(APP + 2), '--test-scheduled', '--persist-to', dir, ...vars.flatMap((v) => ['--var', v])], { stdio: 'ignore', detached: true }));
+  kids.push(spawn('node', [cli, 'dev', 'scripts/dev/meter.ts', '--port', String(APP), '--inspector-port', String(APP + 2), '--test-scheduled', '--persist-to', dir, ...vars.flatMap((v) => ['--var', v])], { stdio: 'ignore', detached: true }));
   let up = false;
   for (let i = 0; i < 60 && !up; i++) { up = await fetch(B + '/login').then((r) => r.ok, () => false); if (!up) await new Promise((r) => setTimeout(r, 500)); }
   if (!up) { console.log('✗ لم يعمل الخادم'); process.exit(1); }
@@ -45,10 +45,12 @@ export async function boot(APP, MOCK) {
     return async (p, body) => { const q = await raw(p, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { cookie } }); return { s: q.status, d: await q.json().catch(() => null) }; };
   };
   const log = async (w) => (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith(w)).length;
+  // أكثر ما استعمله كل عنوان، وكل دقيقة من المهمة المجدولة، من استعلامات القاعدة في طلب واحد
+  const d1Max = async () => (await fetch(B + '/__d1')).json();
   const cut = (how) => fetch(`${Z}/__cut/${how}`);
 
   // المدير، ومندوبان
   const boss = await login('admin1');
   for (const [username, display_name, rep_code] of [['amine', 'أمين', 'AMINE'], ['yacine', 'ياسين', 'YACINE']]) await boss('/api/admin/users', { username, display_name, role: 'rep', rep_code, password: PW });
-  return { B, Z, d1, raw, login, log, cut, boss };
+  return { B, Z, d1, d1Max, raw, login, log, cut, boss };
 }

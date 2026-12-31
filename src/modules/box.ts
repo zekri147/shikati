@@ -1,7 +1,7 @@
 import type { Env, User } from '../env';
 import { HttpError, json } from '../http';
 import { requireSection } from '../sections';
-import { cacheGet, cachePut, zohoGet } from '../zoho';
+import { cacheGetMany, cachePutMany, zohoGet } from '../zoho';
 import { todayAlgiers } from './constants';
 import type { AppModule } from './types';
 import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, handoverRows, listHandovers } from './cashhandover';
@@ -44,15 +44,27 @@ export interface Txn {
 export const isStaffBox = (b: Box) => b.code.startsWith('531-') && b.id !== WORKSHOP;
 
 type Snap<T> = { at: number; data: T };
+// عدة مفاتيح بقراءة واحدة وحفظ واحد. ما تعذّر جلبه لا يوقف غيره
+async function cachedMany<T>(env: Env, keys: string[], refresh: boolean, load: (i: number) => Promise<T>): Promise<PromiseSettledResult<Snap<T>>[]> {
+  const saved = await cacheGetMany(env, keys);
+  const fresh: [string, string][] = [];
+  const all = await Promise.allSettled(keys.map(async (key, i) => {
+    const raw = saved.get(key);
+    if (raw) {
+      const s = JSON.parse(raw) as Snap<T>;
+      if (!refresh || Date.now() - s.at < MIN_REFRESH) return s;
+    }
+    const s = { at: Date.now(), data: await load(i) };
+    fresh.push([key, JSON.stringify(s)]);
+    return s;
+  }));
+  await cachePutMany(env, fresh, TTL);
+  return all;
+}
 async function cached<T>(env: Env, key: string, refresh: boolean, load: () => Promise<T>): Promise<Snap<T>> {
-  const raw = await cacheGet(env, key);
-  if (raw) {
-    const s = JSON.parse(raw) as Snap<T>;
-    if (!refresh || Date.now() - s.at < MIN_REFRESH) return s;
-  }
-  const s = { at: Date.now(), data: await load() };
-  await cachePut(env, key, JSON.stringify(s), TTL);
-  return s;
+  const [r] = await cachedMany(env, [key], refresh, load);
+  if (r.status === 'rejected') throw r.reason;
+  return r.value;
 }
 
 export const listBoxes = (env: Env, refresh = false) => cached<Box[]>(env, LIST_KEY, refresh, async () => {
@@ -116,13 +128,20 @@ async function handleList(env: Env, user: User, refresh: boolean): Promise<Respo
 }
 
 // الرصيد والحركات يُجلبان معاً، فلا يخالف الرصيد آخر حركة
-export const boxSnap = (env: Env, box: Box, page = 1, refresh = false) => cached(env, `box_moves:${box.id}:${page}`, refresh, async () => {
+const movesKey = (box: Box, page: number) => `box_moves:${box.id}:${page}`;
+async function loadMoves(env: Env, box: Box, page: number, balances: Promise<Box[]>) {
   const [accounts, r] = await Promise.all([
-    listBoxes(env, page === 1),
+    balances,
     zohoGet<{ banktransactions: Txn[]; page_context?: { has_more_page?: boolean } }>(env, '/banktransactions', { account_id: box.id, sort_column: 'date', per_page: PER_PAGE, page }),
   ]);
-  return { balance: accounts.data.find((b) => b.id === box.id)?.balance ?? box.balance, txns: r.banktransactions.map(slim), more: !!r.page_context?.has_more_page };
-});
+  return { balance: accounts.find((b) => b.id === box.id)?.balance ?? box.balance, txns: r.banktransactions.map(slim), more: !!r.page_context?.has_more_page };
+}
+export const boxSnap = (env: Env, box: Box, page = 1, refresh = false) =>
+  cached(env, movesKey(box, page), refresh, () => loadMoves(env, box, page, listBoxes(env, page === 1).then((s) => s.data)));
+
+// أول صفحة لكل صندوق معاً. الصناديق من ‎listBoxes(env, true)‎ قُرئت الآن، فأرصدتها هي الطازجة
+export const boxSnaps = (env: Env, boxes: Box[], refresh: boolean) =>
+  cachedMany(env, boxes.map((b) => movesKey(b, 1)), refresh, (i) => loadMoves(env, boxes[i], 1, Promise.resolve(boxes)));
 
 async function handleMoves(req: Request, env: Env, user: User): Promise<Response> {
   const q = new URL(req.url).searchParams;

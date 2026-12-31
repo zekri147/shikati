@@ -125,7 +125,7 @@ export async function handleBankIngest(req: Request, env: Env): Promise<Response
 
 interface Row {
   id: number; ref: string; kind: 'cheque' | 'transfer'; state: string; cheque_number: string | null; party: string | null;
-  amount: number; op_date: string; payment_id: string | null;
+  amount: number; op_date: string; payment_id: string | null; collected: number;
 }
 type Decision =
   | { act: 'collect'; c: Cheque }
@@ -166,12 +166,9 @@ function decideCheque(r: Row, view: ChequesView, collectedNow: Set<string>): Dec
   return { act: 'set', state: 'review', reason: 'status', c, message: `حالة الشيك «${c.status || 'فارغة'}»${c.destination && c.destination !== DEST.AGB ? ` ووجهته ${c.destination}` : ''}. راجعه في زوهو.` };
 }
 
-async function decideTransfer(env: Env, r: Row, view: ChequesView): Promise<Decision> {
+function decideTransfer(r: Row, view: ChequesView): Decision {
   // اقتراح سابق حصّله المدير: يختفي من «بانتظار التحصيل»، وسجله في جدول التحصيل
-  if (r.payment_id) {
-    const done = await env.DB.prepare("SELECT 1 FROM collections WHERE payment_id = ? AND state = 'done'").bind(r.payment_id).first();
-    if (done) return { act: 'set', state: 'already', message: 'حصّله المدير.' };
-  }
+  if (r.collected) return { act: 'set', state: 'already', message: 'حصّله المدير.' };
   const agb = TRANSFER_BANKS.AGB.label;
   const cands = view.agb_pending_collection.items.filter((c) => c.transfer === agb && same(c.amount, r.amount));
   if (cands.length === 1) {
@@ -193,7 +190,7 @@ export async function processBankNotices(env: Env): Promise<ProcessResult> {
   ).run();
 
   const { results } = await env.DB.prepare(
-    "SELECT id, ref, kind, state, cheque_number, party, amount, op_date, payment_id FROM bank_notices WHERE kind IN ('cheque', 'transfer') AND " +
+    "SELECT id, ref, kind, state, cheque_number, party, amount, op_date, payment_id, EXISTS (SELECT 1 FROM collections c WHERE c.payment_id = bank_notices.payment_id AND c.state = 'done') AS collected FROM bank_notices WHERE kind IN ('cheque', 'transfer') AND " +
     "(state = 'new' OR (state IN ('review', 'suggest') AND COALESCE(reason, '') != 'failed' AND op_date >= date('now', ?) " +
     "AND (checked_at IS NULL OR checked_at < datetime('now', ?)))) ORDER BY op_date, id LIMIT 60",
   ).bind(RECHECK_DAYS, RECHECK).all<Row>();
@@ -203,17 +200,27 @@ export async function processBankNotices(env: Env): Promise<ProcessResult> {
   const collectedNow = new Set<string>();
   const collected: { customer: string; amount: number }[] = [];
   let newReview = 0;
-  const save = (r: Row, state: string, reason: string | null, c: { id?: string; customer?: string } | undefined, message: string | null) =>
-    env.DB.prepare(
-      "UPDATE bank_notices SET state = ?, reason = ?, payment_id = COALESCE(?, payment_id), customer = COALESCE(?, customer), message = ?, " +
-      "checked_at = datetime('now'), handled_at = CASE WHEN ? IN ('done', 'already') THEN datetime('now') ELSE handled_at END WHERE id = ?",
-    ).bind(state, reason, c?.id ?? null, c?.customer ?? null, message, state, r.id).run();
+  // ما لا يُحصَّل يُحفظ معاً باستعلام واحد: قد تنتظر عشرات الإشعارات، ولكل تشغيل حد من الاستعلامات.
+  // ويُحفظ قبل كل تحصيل، فلا يضيع إن توقف التشغيل في وسطه
+  let held: Record<string, unknown>[] = [];
+  const hold = (r: Row, state: string, reason: string | null, c: { id?: string; customer?: string } | undefined, message: string | null) =>
+    held.push({ id: r.id, state, reason, pid: c?.id ?? null, customer: c?.customer ?? null, message });
+  const saveHeld = async () => {
+    if (!held.length) return;
+    const rows = JSON.stringify(held);
+    held = [];
+    await env.DB.prepare(
+      "UPDATE bank_notices SET state = j.v->>'state', reason = j.v->>'reason', payment_id = COALESCE(j.v->>'pid', payment_id), customer = COALESCE(j.v->>'customer', customer), message = j.v->>'message', " +
+      "checked_at = datetime('now'), handled_at = CASE WHEN j.v->>'state' IN ('done', 'already') THEN datetime('now') ELSE handled_at END FROM (SELECT value AS v FROM json_each(?)) j WHERE bank_notices.id = j.v->>'id'",
+    ).bind(rows).run();
+  };
+  const save = async (...x: Parameters<typeof hold>) => { hold(...x); await saveHeld(); };
 
   let auto = 0;
   for (const r of results) {
-    const d = r.kind === 'cheque' ? decideCheque(r, view, collectedNow) : await decideTransfer(env, r, view);
+    const d = r.kind === 'cheque' ? decideCheque(r, view, collectedNow) : decideTransfer(r, view);
     if (d.act === 'set') {
-      await save(r, d.state, d.reason ?? null, d.c, d.message ?? null);
+      hold(r, d.state, d.reason ?? null, d.c, d.message ?? null);
       if (d.state === 'review') { result.review++; if (r.state === 'new') newReview++; }
       else if (d.state === 'already') result.already++;
       else result.suggest++;
@@ -221,6 +228,7 @@ export async function processBankNotices(env: Env): Promise<ProcessResult> {
     }
     if (auto >= AUTO_MAX) { result.waiting++; continue; }
     auto++;
+    await saveHeld();
     const out = await collectPayment(env, BANK_ACTOR, d.c.id, r.op_date, { ref: r.ref, opDate: r.op_date });
     if (out.error) console.error('bank collect', out.error instanceof Error ? out.error.message : out.error);
     if (out.state === 'done') {
@@ -246,6 +254,9 @@ export async function processBankNotices(env: Env): Promise<ProcessResult> {
     }
   }
 
+  await saveHeld();
+
+  if (!collected.length && !newReview) return result;
   const admins = (await env.DB.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1").all<{ id: number }>()).results.map((u) => u.id);
   if (collected.length) {
     const total = collected.reduce((s, c) => s + c.amount, 0);

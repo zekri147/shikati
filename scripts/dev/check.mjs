@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { boot, counter } from './boot.mjs';
 
 const { ok, end } = counter();
-const { B, Z, d1, raw, login, log, cut, boss } = await boot(8797, 8798);
+const { B, Z, d1, d1Max, raw, login, log, cut, boss } = await boot(8797, 8798);
 const [amine, yacine] = await Promise.all(['amine', 'yacine'].map(login));
 const today = new Date(Date.now() + 3600_000).toISOString().slice(0, 10);
 const image = 'data:image/jpeg;base64,' + fs.readFileSync(new URL('./cheque-sample.jpg', import.meta.url)).toString('base64');
@@ -73,7 +73,8 @@ ok('شاشة تعطّلت: سطر في السجل', (await boss('/api/admin/audi
 // ——— الربط: المهمة الآلية، وإشعار الانقطاع ———
 const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
 const sub = await boss('/api/push/subscribe', { endpoint: Z + '/push/boss', keys: { p256dh: ecdh.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') }, label: 'فحص' });
-const tick = async (h) => { await fetch(`${B}/cdn-cgi/handler/scheduled?time=${Date.parse(`${today}T${h}:00:00Z`)}`); };
+// ساعة كاملة من المهمة: البريد والتنظيف، ثم الإشعارات، ثم المطابقة
+const tick = async (h) => { for (const m of ['00', '05', '10']) await fetch(`${B}/cdn-cgi/handler/scheduled?time=${Date.parse(`${today}T${h}:${m}:00Z`)}`); };
 const pushed = async () => (await (await fetch(Z + '/__push')).json()).length;
 await tick('13');
 r = (await boss('/api/admin/health')).d;
@@ -223,5 +224,12 @@ await tick('15'); await tick('16');
 ok('ساعتان: إشعار واحد للمدير', (await pushed()) === p0 + 1, [sub, p0, await pushed()]);
 ok('ويظهر في «الربط»', !(await boss('/api/admin/health')).d.zoho.ok);
 await cut('off');
+
+// ——— استعلامات القاعدة: كلاود فلير يوقف ما يتجاوز 50 في المرة ———
+const most = await d1Max();
+if (process.env.D1_MAX) console.log(most);
+ok('المهمة الآلية بأجزائها الثلاثة دون 50 استعلاماً', ['cron:0', 'cron:5', 'cron:10'].every((k) => most[k] > 0 && most[k] < 50), most);
+ok('وكل الصناديق دون 25', most['/api/m/box/list'] < 25, most['/api/m/box/list']);
+ok('وكل طلب آخر دون 50', Object.values(most).every((n) => n < 50), Object.entries(most).filter(([, n]) => n >= 50));
 
 end('نجح الفحص كله');

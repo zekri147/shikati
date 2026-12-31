@@ -16,16 +16,16 @@ const now = () => new Date().toISOString();
 
 export const markCron = (env: Env) => cachePut(env, CRON_KEY, now(), YEAR);
 
-async function readZoho(env: Env): Promise<string> {
-  try { await getView(env, false); return ''; } catch (e) {
+async function readZoho(read: () => Promise<unknown>): Promise<string> {
+  try { await read(); return ''; } catch (e) {
     return e instanceof HttpError ? e.publicMessage : 'تعذّرت قراءة زوهو.';
   }
 }
 
-// في المهمة المجدولة: كم ساعة متتالية فشلت القراءة. يعيد النص حين تُكمل ساعتين
-export async function checkZoho(env: Env): Promise<{ down: boolean; why: string; ok_at: string | null }> {
+// في المهمة المجدولة: كم ساعة متتالية فشلت القراءة. يعيد النص حين تُكمل ساعتين. read: قراءة قائمة الشيكات، وما بعدها في المهمة يستعمل ما قرأته
+export async function checkZoho(env: Env, read: () => Promise<unknown>): Promise<{ down: boolean; why: string; ok_at: string | null }> {
   const old = JSON.parse((await cacheGet(env, ZOHO_KEY)) || 'null') as ZohoState | null;
-  const why = await readZoho(env);
+  const why = await readZoho(read);
   const next: ZohoState = why ? { ok_at: old?.ok_at || null, fails: (old?.fails || 0) + 1 } : { ok_at: now(), fails: 0 };
   await cachePut(env, ZOHO_KEY, JSON.stringify(next), YEAR);
   return { down: next.fails >= 2, why, ok_at: next.ok_at };
@@ -38,7 +38,7 @@ export async function lastBankMail(env: Env): Promise<{ at: string | null; quiet
 
 // GET /api/admin/health
 export async function handleHealth(env: Env): Promise<Response> {
-  const [why, cron, bank] = await Promise.all([readZoho(env), cacheGet(env, CRON_KEY), lastBankMail(env)]);
+  const [why, cron, bank] = await Promise.all([readZoho(() => getView(env, false)), cacheGet(env, CRON_KEY), lastBankMail(env)]);
   return json({
     zoho: { ok: !why, why },
     cron: { at: cron },

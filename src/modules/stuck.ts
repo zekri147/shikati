@@ -117,8 +117,8 @@ interface Row {
 
 // العدد وحده، لملخص المدير الصباحي
 export async function countStuck(env: Env): Promise<number> {
-  const rs = await env.DB.batch<{ n: number }>(Object.values(KINDS).map((d) => env.DB.prepare(`SELECT COUNT(*) AS n FROM ${d.table} WHERE ${WHERE}`).bind(STALE)));
-  return rs.reduce((t, r) => t + (r.results?.[0]?.n || 0), 0);
+  const each = Object.values(KINDS).map((d) => `(SELECT COUNT(*) FROM ${d.table} WHERE ${WHERE.replace('?', '?1')})`);
+  return (await env.DB.prepare(`SELECT ${each.join(' + ')} AS n`).bind(STALE).first<number>('n')) || 0;
 }
 
 export async function listStuck(env: Env): Promise<Response> {

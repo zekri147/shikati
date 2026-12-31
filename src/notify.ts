@@ -1,12 +1,12 @@
 import type { Env, User } from './env';
 import { zohoGet } from './zoho';
-import { getView } from './modules/cheques';
+import { getView, type ChequesView } from './modules/cheques';
 import { getNotifySettings, type NotifySettings } from './notifysettings';
 import { STATUS, todayAlgiers } from './modules/constants';
 import { countStuck } from './modules/stuck';
 import { BANK_QUIET_DAYS, checkZoho, lastBankMail, markCron } from './health';
 import { getSnapshot, isOld, normRep, refreshOwners } from './modules/collect';
-import { hasSubscribers, notifySafe, notifyUsers, type PushMessage } from './push';
+import { hasSubscribers, notifyMany, notifySafe, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
 import { cleanPhotos } from './modules/cashexpense';
 import { closeStates, syncCloses } from './modules/boxclose';
@@ -19,7 +19,7 @@ import { can, sectionsSql } from './sections';
 //   هذه الثلاثة برنّة (chime): بصوت الهاتف، أو برنّة داخل التطبيق إن كان مفتوحاً أمامه (24/11/2026، بطلب ZEKRI).
 //   والنقد مثلها (26/12/2026): تسليم إليك، ثم تأكيده أو رفضه أو إلغاؤه لمن سلّم، وما ينقله المدير من خزنة أو إليها لصاحب الصندوق.
 // - صباحاً مع التأخر: تذكير المستلم بما سُلّم إليه ولم يؤكد استلامه، مرة في اليوم.
-// - كل ساعة من 7:00 إلى 20:00 بتوقيت الجزائر (المهمة المجدولة في wrangler.toml):
+// - كل ساعة من 7:05 إلى 20:05 بتوقيت الجزائر (المهمة المجدولة في wrangler.toml):
 //   · شيك صار «مرفوضاً»: للمدير، ولمندوب العميل (cf_owner)، ولمن سجّله، ولمن كان في عهدته.
 //   · صباحاً (8:00 افتراضياً): لكل من في عهدته شيكات تأخر إيداعها (أكثر من 7 أيام افتراضياً)، وللمدير ملخص التنبيهات.
 //   · مرة في اليوم: مندوب كل عميل من أرصدة زوهو، لتصفية «عملائي»، حتى دون مشتركين في الإشعارات.
@@ -55,6 +55,19 @@ const algiersHour = (now: Date) => Number(new Intl.DateTimeFormat('en-GB', { tim
 async function claim(env: Env, key: string): Promise<boolean> {
   const r = await env.DB.prepare('INSERT OR IGNORE INTO notify_sent (key) VALUES (?)').bind(key).run();
   return r.meta.changes > 0;
+}
+
+// عدة مفاتيح باستعلام واحد: يعيد ما حُجز منها الآن لأول مرة
+async function claimMany(env: Env, keys: string[]): Promise<Set<string>> {
+  if (!keys.length) return new Set();
+  const { results } = await env.DB.prepare('INSERT OR IGNORE INTO notify_sent (key) SELECT value FROM json_each(?) RETURNING key').bind(JSON.stringify(keys)).all<{ key: string }>();
+  return new Set(results.map((r) => r.key));
+}
+
+// ما أُرسل من قبل من هذه المفاتيح، دون حجز
+async function sentOf(env: Env, keys: string[]): Promise<Set<string>> {
+  const { results } = await env.DB.prepare('SELECT key FROM notify_sent WHERE key IN (SELECT value FROM json_each(?))').bind(JSON.stringify(keys)).all<{ key: string }>();
+  return new Set(results.map((r) => r.key));
 }
 
 type UserRow = Pick<User, 'id' | 'role' | 'rep_code' | 'display_name' | 'sections'>;
@@ -201,35 +214,33 @@ export async function notifyBoxDecision(env: Env, actor: User, state: 'accepted'
 
 // السادسة مساءً: صندوق تحرّك اليوم ولم يُقفل، أو تغيّر بعد إقفاله، أو طلب المدير عدّه من جديد
 const CLOSE_HOUR = 18;
-async function notifyBoxClose(env: Env, today: string): Promise<void> {
-  for (const c of await closeStates(env)) {
+async function notifyBoxClose({ today, closes, out }: Run): Promise<void> {
+  for (const c of await closes()) {
     const again = c.close.state === 'changed' || c.close.state === 'recount';
     if (!again && !(c.moved && ['open', 'never'].includes(c.close.state))) continue;
-    if (!(await claim(env, `boxclose:${today}:${c.id}`))) continue;
-    await notifyUsers(env, [c.id], {
+    out.push({ key: `boxclose:${today}:${c.id}`, to: [c.id], msg: {
       title: again ? 'أعد عدّ صندوقك' : 'أقفل صندوقك',
       body: again ? (c.close.state === 'recount' ? 'طلب المدير أن تعدّ النقد من جديد.' : 'سُجّلت حركة بعد إقفالك. عُدّ النقد الذي في يدك من جديد.') : 'عُدّ النقد الذي في يدك، واكتبه في «الصندوق» قبل أن تنهي يومك.',
       url: CASH_URL, tag: 'box-close',
-    });
+    } });
   }
 }
 
 // كل صباح للمدير: مصاريف لم يُجب عنها
-async function notifyExpensePending(env: Env, users: UserRow[], today: string): Promise<void> {
+async function notifyExpensePending({ env, users, today, out }: Run): Promise<void> {
   const s = await env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS amount FROM cash_expenses WHERE state = 'waiting' AND created_at <= datetime('now', '-1 hour')").first<{ n: number; amount: number }>();
   if (!s?.n) return;
   for (const u of users.filter((x) => x.role === 'admin')) {
-    if (!(await claim(env, `expense:${today}:${u.id}`))) continue;
-    await notifyUsers(env, [u.id], {
+    out.push({ key: `expense:${today}:${u.id}`, to: [u.id], msg: {
       title: 'مصاريف تنتظر موافقتك',
       body: `${s.n === 1 ? 'مصروف واحد' : `${count(s.n, '', 'مصروفان', 'مصاريف', 'مصروفاً')} مجموعها`} ${money(s.amount)}. وافق عليها أو ارفضها من «الصندوق».`,
       url: EXPENSE_URL, tag: 'expense-in',
-    });
+    } });
   }
 }
 
 // كل صباح: نقد سُلّم ولم يُؤكَّد استلامه. لصاحب الصندوق، وللمدير إن لم يكن للصندوق موظف في التطبيق
-async function notifyCashPending(env: Env, users: UserRow[], today: string): Promise<void> {
+async function notifyCashPending({ env, users, today, out }: Run): Promise<void> {
   const [{ results }, who] = await Promise.all([
     env.DB.prepare("SELECT to_box, amount FROM cash_handovers WHERE state = 'waiting' AND created_at <= datetime('now', '-1 hour')").all<{ to_box: string; amount: number }>(),
     confirmers(env),
@@ -243,24 +254,23 @@ async function notifyCashPending(env: Env, users: UserRow[], today: string): Pro
     }
   }
   for (const [uid, s] of sums) {
-    if (!(await claim(env, `cash:${today}:${uid}`))) continue;
-    await notifyUsers(env, [uid], {
+    out.push({ key: `cash:${today}:${uid}`, to: [uid], msg: {
       title: 'نقد ينتظر تأكيدك',
       body: `${s.n === 1 ? 'سُلّم إليك' : `${count(s.n, '', 'تسليمان', 'تسليمات', 'تسليماً')} مجموعها`} ${money(s.amount)} ولم تؤكد الاستلام. أكّد ما وصلك، وارفض ما لم يصلك.`,
       url: CASH_URL, tag: 'cash-in',
-    });
+    } });
   }
 }
 
 // ——— كل صباح: تسليم ينتظر تأكيد المستلم (بطلب ZEKRI يوم 23/11/2026) ———
 
-async function notifyHandoverPending(env: Env, users: UserRow[], today: string): Promise<void> {
+async function notifyHandoverPending({ env, users, today, view: read, out }: Run): Promise<void> {
   // ما سُلّم قبل ساعة على الأقل، فلا يصل تذكير بعد التسليم بدقائق
   const { results } = await env.DB.prepare(
     "SELECT payment_id, to_id FROM custody WHERE to_id IS NOT NULL AND since <= datetime('now', '-1 hour')",
   ).all<{ payment_id: string; to_id: number }>();
   if (!results.length) return;
-  const view = await getView(env, false);
+  const view = await read();
   const inHand = new Map(view.all.filter((c) => c.status === STATUS.IN_HAND).map((c) => [c.id, c]));
   const byUser = new Map<number, { amount: number }[]>();
   for (const r of results) {
@@ -269,13 +279,12 @@ async function notifyHandoverPending(env: Env, users: UserRow[], today: string):
   }
   for (const [uid, list] of byUser) {
     if (!users.some((u) => u.id === uid && can(u, 'cheques'))) continue;
-    if (!(await claim(env, `handover:${today}:${uid}`))) continue;
     const one = list.length === 1;
-    await notifyUsers(env, [uid], {
+    out.push({ key: `handover:${today}:${uid}`, to: [uid], msg: {
       title: 'استلام ينتظر تأكيدك',
       body: `${one ? 'سُلّم' : 'سُلّمت'} إليك ${cheques(list.length)} ${one ? 'بمبلغ' : 'مجموعها'} ${money(list.reduce((t, c) => t + c.amount, 0))} ولم تؤكد استلام${one ? 'ه' : 'ها'}. لا ${one ? 'يُودَع' : 'تُودَع'} قبل التأكيد.`,
       url: '/#cheques', tag: 'custody-in',
-    });
+    } });
   }
 }
 
@@ -292,8 +301,8 @@ async function customerOwner(env: Env, customerId: string | undefined): Promise<
   }
 }
 
-async function notifyRejected(env: Env, users: UserRow[], send: boolean): Promise<void> {
-  const view = await getView(env, false);
+async function notifyRejected({ env, users, view: read, out }: Run, send: boolean): Promise<void> {
+  const view = await read();
   const rejected = view.all.filter((c) => c.status === STATUS.REJECTED);
   // أول تشغيل: الشيكات المرفوضة من قبل لا تُرسل، فلا يصل سيل إشعارات قديمة
   if (!(await env.DB.prepare("SELECT 1 FROM notify_sent WHERE key = 'seed:rejected'").first())) {
@@ -304,62 +313,67 @@ async function notifyRejected(env: Env, users: UserRow[], send: boolean): Promis
     return;
   }
   const admins = users.filter((u) => u.role === 'admin').map((u) => u.id);
-  for (const c of rejected) {
-    if (!(await claim(env, 'rejected:' + c.id)) || !send) continue;
+  const key = (c: { id: string }) => 'rejected:' + c.id;
+  if (!send) { await claimMany(env, rejected.map(key)); return; }
+  const sent = await sentOf(env, rejected.map(key));
+  const fresh = rejected.filter((c) => !sent.has(key(c)));
+  if (!fresh.length) return;
+  // من سجّل كل شيك، ومن هو في عهدته
+  const { results: hands } = await env.DB.prepare(
+    "WITH p AS (SELECT value FROM json_each(?)) SELECT payment_id, user_id AS id FROM registrations WHERE state = 'done' AND payment_id IN p UNION ALL SELECT payment_id, holder_id FROM custody WHERE payment_id IN p",
+  ).bind(JSON.stringify(fresh.map((c) => c.id))).all<{ payment_id: string; id: number | null }>();
+  for (const c of fresh) {
     const to = new Set(admins);
     const owner = await customerOwner(env, c.customer_id);
     if (owner) for (const u of users) if (normRep(u.rep_code) === owner) to.add(u.id);
-    const reg = await env.DB.prepare("SELECT user_id FROM registrations WHERE payment_id = ? AND state = 'done'").bind(c.id).first<{ user_id: number | null }>();
-    if (reg?.user_id) to.add(reg.user_id);
-    const held = await env.DB.prepare('SELECT holder_id FROM custody WHERE payment_id = ?').bind(c.id).first<{ holder_id: number | null }>();
-    if (held?.holder_id) to.add(held.holder_id);
+    for (const h of hands) if (h.payment_id === c.id && h.id) to.add(h.id);
     // من أُغلق له القسم لا يصله إشعار عن شيكاته
     for (const id of to) if (!users.some((u) => u.id === id && can(u, c.transfer ? 'transfers' : 'cheques'))) to.delete(id);
-    await notifyUsers(env, to, {
+    out.push({ key: key(c), to, msg: {
       title: 'شيك مرفوض',
       body: `رُفض شيك ${c.customer}${c.cheque_number ? ' رقم ' + c.cheque_number : ''} بمبلغ ${money(c.amount)}. تابعه مع الزبون.`,
       url: chequeUrl(c.id), tag: 'rejected-' + c.id,
-    });
+    } });
   }
 }
 
 // ——— 8:00: الشيكات التي تأخر إيداعها، لكل من هي في عهدته ———
 
-async function notifyLate(env: Env, users: UserRow[], today: string, lateDays: number): Promise<void> {
-  const view = await getView(env, false);
+async function notifyLate({ env, users, today, view: read, out }: Run, lateDays: number): Promise<void> {
+  const view = await read();
   const late = view.all.filter((c) => c.status === STATUS.IN_HAND && c.days > lateDays);
   if (!late.length) return;
   const { results } = await env.DB.prepare('SELECT payment_id, holder_id FROM custody WHERE holder_id IS NOT NULL').all<{ payment_id: string; holder_id: number }>();
   const holder = new Map(results.map((r) => [r.payment_id, r.holder_id]));
   for (const u of users.filter((x) => can(x, 'cheques'))) {
     const mine = late.filter((c) => holder.get(c.id) === u.id).sort((a, b) => b.days - a.days);
-    if (!mine.length || !(await claim(env, `late:${today}:${u.id}`))) continue;
+    if (!mine.length) continue;
     const total = mine.reduce((s, c) => s + c.amount, 0);
     const msg: PushMessage = mine.length === 1
       ? { title: 'شيك تأخر إيداعه', body: `شيك ${mine[0].customer} بمبلغ ${money(mine[0].amount)} في عهدتك منذ ${days(mine[0].days)} ولم يُودَع.`, url: chequeUrl(mine[0].id) }
       : { title: 'شيكات تأخر إيداعها', body: `في عهدتك ${cheques(mine.length)} تأخر إيداعها، مجموعها ${money(total)}. أقدمها: ${mine[0].customer} منذ ${days(mine[0].days)}.`, url: '/#cheques' };
-    await notifyUsers(env, [u.id], { ...msg, tag: 'late' });
+    out.push({ key: `late:${today}:${u.id}`, to: [u.id], msg: { ...msg, tag: 'late' } });
   }
 }
 
 // ——— كل أحد صباحاً: ديون تجاوزت 90 يوماً، لكل مندوب زبائنه (29/12/2026) ———
 // العدد والمجموع كما في رأس شاشة «ديون الزبائن»، فيجد المندوب ما ذكره الإشعار
 
-async function notifyDebts(env: Env, users: UserRow[], today: string): Promise<void> {
+async function notifyDebts({ env, users, today, out }: Run): Promise<void> {
   if (new Date(today + 'T12:00:00Z').getUTCDay() !== 0) return;
   const reps = users.filter((u) => normRep(u.rep_code) && can(u, 'customers'));
   if (!reps.length) return;
   const { customers } = await getSnapshot(env, false);
   for (const u of reps) {
     const old = customers.filter((c) => c.owner === normRep(u.rep_code) && isOld(c)).sort((a, b) => b.balance - a.balance);
-    if (!old.length || !(await claim(env, `debts:${today}:${u.id}`))) continue;
+    if (!old.length) continue;
     const who = count(old.length, 'زبون واحد تجاوز دينه', 'زبونان تجاوز دينهما', 'زبائن تجاوز دينهم', 'زبوناً تجاوز دينهم');
-    await notifyUsers(env, [u.id], {
+    out.push({ key: `debts:${today}:${u.id}`, to: [u.id], msg: {
       title: 'ديون قديمة هذا الأسبوع',
       body: old.length === 1 ? `${old[0].name}: ${money(old[0].balance)}، تجاوز 90 يوماً.`
         : `${who} 90 يوماً، والمجموع ${money(old.reduce((t, c) => t + c.balance, 0))}. الأكبر: ${old[0].name}، ${money(old[0].balance)}.`,
       url: '/#coll', tag: 'debts',
-    });
+    } });
   }
 }
 
@@ -374,10 +388,15 @@ const ADMIN_LINES: [string, string][] = [
   ['box', 'صندوق غير مطابق'],
 ];
 
-async function notifyAdmin(env: Env, users: UserRow[], today: string, lateDays: number, boxes: boolean): Promise<void> {
-  const admins = users.filter((u) => u.role === 'admin');
+async function notifyAdmin({ env, users, today, view: read, closes, out }: Run, lateDays: number, boxes: boolean): Promise<void> {
+  const key = (u: UserRow) => `admin:${today}:${u.id}`;
+  const all = users.filter((u) => u.role === 'admin');
+  if (!all.length) return;
+  // من وصله ملخص اليوم لا يُحسب له من جديد كل ساعة
+  const sent = await sentOf(env, all.map(key));
+  const admins = all.filter((a) => !sent.has(key(a)));
   if (!admins.length) return;
-  const view = await getView(env, false);
+  const view = await read();
   const ids = new Map<string, Set<string>>();
   const add = (k: string, id: string) => { if (!ids.has(k)) ids.set(k, new Set()); ids.get(k)!.add(id); };
   for (const a of view.alerts) add(a.kind, a.id);
@@ -395,39 +414,38 @@ async function notifyAdmin(env: Env, users: UserRow[], today: string, lateDays: 
   const only = !lines.length;
   // من لم يُقفل صندوقه أمس، وما ينتظر قراره من الفروق. إن تعذّرت القراءة يصل الباقي دونه
   if (boxes) {
-    const open = (await closeStates(env).catch(() => [])).filter((c) => c.late).map((c) => c.name);
+    const open = (await closes().catch(() => [])).filter((c) => c.late).map((c) => c.name);
     const gaps = (await env.DB.prepare("SELECT COUNT(*) AS n FROM cash_counts WHERE state = 'diff'").first<number>('n')) || 0;
     if (open.length) lines.push(`صناديق لم تُقفل: ${open.join('، ')}`);
     if (gaps) lines.push(`فروق صناديق تنتظر قرارك: ${gaps}`);
   }
   if (!lines.length) return;
   for (const a of admins) {
-    if (!(await claim(env, `admin:${today}:${a.id}`))) continue;
-    await notifyUsers(env, [a.id], { title: 'تنبيهات اليوم', body: lines.join('\n'), url: only ? CASH_URL : inCheques ? '/#cheques' : '/#admin/verify', tag: 'admin-daily' });
+    out.push({ key: key(a), to: [a.id], msg: { title: 'تنبيهات اليوم', body: lines.join('\n'), url: only ? CASH_URL : inCheques ? '/#cheques' : '/#admin/verify', tag: 'admin-daily' } });
   }
 }
 
 // ——— الربط: زوهو انقطع ساعتين متتاليتين، أو بريد البنك سكت (29/12/2026) ———
 // تعمل دائماً ولا تُوقَف من الإعدادات: من دونها يظن المدير أن كل شيء بخير لأن الإشعارات سكتت
 
-async function notifyHealth(env: Env, users: UserRow[], today: string): Promise<void> {
+async function notifyHealth({ env, users, today, view, out }: Run): Promise<void> {
   const admins = users.filter((u) => u.role === 'admin').map((u) => u.id);
   if (!admins.length) return;
-  const z = await checkZoho(env);
-  if (z.down && (await claim(env, `zohodown:${today}`))) {
-    await notifyUsers(env, admins, {
+  const z = await checkZoho(env, view);
+  if (z.down) {
+    out.push({ key: `zohodown:${today}`, to: admins, msg: {
       title: 'ميداني لا يصل إلى زوهو',
       body: `${z.why} لا تسجيل من التطبيق حتى يعود. التفاصيل في «الإدارة»، ثم «التحقق».`,
       url: '/#admin/verify', tag: 'zoho-down',
-    });
+    } });
   }
   const b = await lastBankMail(env);
-  if (b.quiet && (await claim(env, `bankquiet:${b.at}`))) {
-    await notifyUsers(env, admins, {
+  if (b.quiet) {
+    out.push({ key: `bankquiet:${b.at}`, to: admins, msg: {
       title: 'لا إشعارات من بريد البنك',
       body: `لم يصل إشعار من AGB منذ أكثر من ${BANK_QUIET_DAYS} أيام. إن كانت في الحساب حركة، فتحقق من سكربت غوغل.`,
       url: '/#admin/verify', tag: 'bank-quiet',
-    });
+    } });
   }
 }
 
@@ -437,44 +455,81 @@ async function step(name: string, fn: () => Promise<void>) {
   try { await fn(); } catch (e) { console.error('notify ' + name, e instanceof Error ? e.message : e); }
 }
 
+// ما يحسبه تشغيل واحد لكل خطواته: القائمة وحالة الصناديق تُقرآن مرة، والإشعارات تُجمع في out ثم تُرسل معاً.
+// لكل تشغيل في كلاود فلير حد من استعلامات القاعدة (50 في الخطة المجانية)، فلا خطوة تستعلم لكل شخص أو لكل صندوق وحده (31/12/2026)
+interface Run {
+  env: Env; users: UserRow[]; today: string;
+  view: () => Promise<ChequesView>;
+  closes: () => ReturnType<typeof closeStates>;
+  // key: مفتاح الإشعار في notify_sent، يُحجز عند الإرسال
+  out: { key: string; to: Iterable<number>; msg: PushMessage }[];
+}
+
+// ما نجح يُحفظ لبقية التشغيل، وما فشل يُعاد عند الحاجة إليه
+function once<T>(load: () => Promise<T>): () => Promise<T> {
+  let saved: Promise<T> | null = null;
+  return () => (saved ||= load().catch((e) => { saved = null; throw e; }));
+}
+
+async function flush({ env, out }: Run): Promise<void> {
+  const list = out.splice(0);
+  const fresh = await claimMany(env, list.map((o) => o.key));
+  await notifyMany(env, list.filter((o) => fresh.has(o.key)));
+}
+
+// تنظيف قاعدة التطبيق: واحد كل ساعة بالدور، فيعمل كل منها ثلاث مرات في اليوم على الأقل
+const CHORES: ((env: Env, sec: number) => Promise<unknown>)[] = [
+  // ما انتهت مدته: المحفوظ مؤقتاً، وعدّاد محاولات الدخول
+  (env, t) => env.DB.batch([
+    env.DB.prepare('DELETE FROM cache WHERE expires_at < ?').bind(t - 86_400),
+    env.DB.prepare('DELETE FROM login_attempts WHERE first_at < ? AND locked_until < ?').bind(t - 86_400, t),
+  ]),
+  // سجل العمليات: يُحفظ سنة واحدة (24/11/2026)، حتى لا يكبر دون حد
+  (env) => env.DB.prepare("DELETE FROM audit_log WHERE at < datetime('now', '-365 days')").run(),
+  // صور وصولات المصاريف التي لم يبقَ لها استعمال
+  (env) => cleanPhotos(env),
+  // مفاتيح الإشعارات القديمة
+  (env) => env.DB.prepare("DELETE FROM notify_sent WHERE at < datetime('now', '-120 days') AND key NOT LIKE 'seed:%' AND key NOT LIKE 'rejected:%'").run(),
+];
+
+// المهمة تعمل ثلاث مرات في الساعة (wrangler.toml)، ولكل مرة حصتها من الاستعلامات:
+//   :00  بريد البنك والتنظيف    :05  الإشعارات، فترى ما حصّله البنك    :10  مطابقة الصناديق في زوهو: ما لم يكتمل من هاتف الموظف، وما انقطع رده
 export async function runScheduled(env: Env, now = new Date()): Promise<void> {
+  const minute = now.getUTCMinutes();
+  if (minute < 5) await runWork(env, now);
+  else if (minute < 10) await runNotify(env, now);
+  else await step('boxes', () => syncCloses(env));
+}
+
+async function runWork(env: Env, now: Date): Promise<void> {
   await step('cron', () => markCron(env));
   await step('owners', () => refreshOwners(env));
-  // ما انتهت مدته: المحفوظ مؤقتاً، وعدّاد محاولات الدخول
-  await step('expired', async () => {
-    const t = Math.floor(now.getTime() / 1000);
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM cache WHERE expires_at < ?').bind(t - 86_400),
-      env.DB.prepare('DELETE FROM login_attempts WHERE first_at < ? AND locked_until < ?').bind(t - 86_400, t),
-    ]);
-  });
-  // سجل العمليات: يُحفظ سنة واحدة (24/11/2026)، حتى لا يكبر دون حد
-  await step('audit', async () => { await env.DB.prepare("DELETE FROM audit_log WHERE at < datetime('now', '-365 days')").run(); });
-  // صور وصولات المصاريف التي لم يبقَ لها استعمال
-  await step('photos', async () => { await cleanPhotos(env); });
+  await step('clean', async () => { await CHORES[algiersHour(now) % CHORES.length](env, Math.floor(now.getTime() / 1000)); });
   // إشعارات بنك AGB: ما لم يُعالج بعد، وما ينتظر (شيك لم يُسجَّل إيداعه) يُعاد فحصه. لا طلب إلى زوهو إن لم يبقَ شيء
   await step('bank', async () => { await processBankNotices(env); });
-  // مطابقة الصناديق في زوهو: ما لم يكتمل من هاتف الموظف، وما انقطع رده
-  await step('boxes', () => syncCloses(env));
-  // لا طلبات أخرى إلى زوهو ما دام لم يفعّل أحد الإشعارات
+}
+
+async function runNotify(env: Env, now: Date): Promise<void> {
+  // لا طلب إلى زوهو ما دام لم يفعّل أحد الإشعارات
   if (!(await hasSubscribers(env))) return;
   const hour = algiersHour(now);
-  const today = todayAlgiers(now);
   const users = await activeUsers(env);
   const cfg: NotifySettings = await getNotifySettings(env);
-  await step('health', () => notifyHealth(env, users, today));
+  const run: Run = { env, users, today: todayAlgiers(now), view: once(() => getView(env, false)), closes: once(() => closeStates(env)), out: [] };
+  await step('health', () => notifyHealth(run));
   // المرفوض يُفحص دائماً: إن كان متوقفاً تُحفظ مفاتيحه دون إرسال، فلا يصل سيل قديم عند تشغيله
-  await step('rejected', () => notifyRejected(env, users, cfg.rejected));
+  await step('rejected', () => notifyRejected(run, cfg.rejected));
+  // الأهم يُرسل أولاً، فلا يؤخره ما بعده ولا يُسقطه
+  await step('send', () => flush(run));
   // «بعد الساعة» لا «في الساعة»: إن فاتت مهمة، تُرسل في التي بعدها، والمفتاح يمنع التكرار
   if (hour >= cfg.morning_hour) {
-    if (cfg.late) await step('late', () => notifyLate(env, users, today, cfg.late_days));
-    if (cfg.admin_daily) await step('admin', () => notifyAdmin(env, users, today, cfg.late_days, cfg.box_close));
-    if (cfg.debts_weekly) await step('debts', () => notifyDebts(env, users, today));
-    if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(env, users, today));
-    if (cfg.handover_remind) await step('cash', () => notifyCashPending(env, users, today));
-    if (cfg.handover_remind) await step('expense', () => notifyExpensePending(env, users, today));
+    if (cfg.late) await step('late', () => notifyLate(run, cfg.late_days));
+    if (cfg.admin_daily) await step('admin', () => notifyAdmin(run, cfg.late_days, cfg.box_close));
+    if (cfg.debts_weekly) await step('debts', () => notifyDebts(run));
+    if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(run));
+    if (cfg.handover_remind) await step('cash', () => notifyCashPending(run));
+    if (cfg.handover_remind) await step('expense', () => notifyExpensePending(run));
   }
-  if (cfg.box_close && hour >= CLOSE_HOUR) await step('close', () => notifyBoxClose(env, today));
-  // تنظيف المفاتيح القديمة
-  await step('cleanup', async () => { await env.DB.prepare("DELETE FROM notify_sent WHERE at < datetime('now', '-120 days') AND key NOT LIKE 'seed:%' AND key NOT LIKE 'rejected:%'").run(); });
+  if (cfg.box_close && hour >= CLOSE_HOUR) await step('close', () => notifyBoxClose(run));
+  await step('send', () => flush(run));
 }

@@ -117,9 +117,10 @@ function allowedEndpoint(env: Env, endpoint: string): boolean {
   return env.PUSH_ALLOW_LOCAL === '1' && u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
 }
 
-// يرسل إلى اشتراك واحد. الاشتراك المنتهي (404 أو 410) يُحذف. لا إعادة: الإشعار تنبيه لا عملية
-async function sendOne(env: Env, s: SubRow, msg: PushMessage): Promise<boolean> {
-  if (!allowedEndpoint(env, s.endpoint)) return false;
+// يرسل إلى اشتراك واحد. gone: اشتراك منتهٍ (404 أو 410). bad: رفضته الخدمة. لا إعادة: الإشعار تنبيه لا عملية
+type Sent = 'ok' | 'bad' | 'gone' | null;
+async function sendOne(env: Env, s: SubRow, msg: PushMessage): Promise<Sent> {
+  if (!allowedEndpoint(env, s.endpoint)) return null;
   try {
     const body = await encryptPayload(enc.encode(JSON.stringify(msg)), s.p256dh, s.auth);
     const res = await fetch(s.endpoint, {
@@ -134,34 +135,51 @@ async function sendOne(env: Env, s: SubRow, msg: PushMessage): Promise<boolean> 
       body,
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     });
-    if (res.status === 404 || res.status === 410) {
-      await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ?').bind(s.endpoint).run();
-      return false;
-    }
+    if (res.status === 404 || res.status === 410) return 'gone';
     if (!res.ok) {
       console.error('push', res.status, new URL(s.endpoint).hostname, (await res.text()).slice(0, 200));
-      await env.DB.prepare('UPDATE push_subs SET fails = fails + 1 WHERE endpoint = ?').bind(s.endpoint).run();
-      return false;
+      return 'bad';
     }
-    await env.DB.prepare("UPDATE push_subs SET fails = 0, last_ok_at = datetime('now') WHERE endpoint = ?").bind(s.endpoint).run();
-    return true;
+    return 'ok';
   } catch (e) {
     console.error('push send', e instanceof Error ? e.message : e);
-    return false;
+    return null;
   }
 }
 
-// يرسل الإشعار إلى كل أجهزة هؤلاء المستخدمين النشطين. يعيد عدد الأجهزة التي وصلها
-export async function notifyUsers(env: Env, userIds: Iterable<number>, msg: PushMessage): Promise<number> {
-  const ids = [...new Set(userIds)].filter((n) => Number.isInteger(n) && n > 0);
+export interface Outgoing { to: Iterable<number>; msg: PushMessage }
+
+// يرسل كل إشعار إلى كل أجهزة أصحابه النشطين. يعيد عدد ما وصل.
+// الاشتراكات تُقرأ مرة، ونتيجة كل جهاز تُكتب مرة في آخر الإرسال، مهما كان عدد الإشعارات: لكل تشغيل حد من استعلامات القاعدة
+export async function notifyMany(env: Env, list: Outgoing[]): Promise<number> {
+  const out = list.map(({ to, msg }) => ({ to: new Set([...to].filter((n) => Number.isInteger(n) && n > 0)), msg }));
+  const ids = [...new Set(out.flatMap((o) => [...o.to]))];
   if (!ids.length) return 0;
   const { results } = await env.DB.prepare(
     `SELECT s.endpoint, s.user_id, s.p256dh, s.auth FROM push_subs s JOIN users u ON u.id = s.user_id
-     WHERE u.active = 1 AND s.user_id IN (${ids.map(() => '?').join(',')})`,
-  ).bind(...ids).all<SubRow>();
-  const sent = await Promise.all(results.map((s) => sendOne(env, s, msg)));
-  return sent.filter(Boolean).length;
+     WHERE u.active = 1 AND s.user_id IN (SELECT value FROM json_each(?))`,
+  ).bind(JSON.stringify(ids)).all<SubRow>();
+  const state = new Map<string, Sent>();
+  let n = 0;
+  for (const { to, msg } of out) {
+    await Promise.all(results.filter((s) => to.has(s.user_id) && state.get(s.endpoint) !== 'gone').map(async (s) => {
+      const r = await sendOne(env, s, msg);
+      if (r) state.set(s.endpoint, r);
+      if (r === 'ok') n++;
+    }));
+  }
+  const those = 'WHERE endpoint IN (SELECT value FROM json_each(?))';
+  for (const [r, sql] of [
+    ['ok', `UPDATE push_subs SET fails = 0, last_ok_at = datetime('now') ${those}`], ['bad', `UPDATE push_subs SET fails = fails + 1 ${those}`], ['gone', `DELETE FROM push_subs ${those}`],
+  ]) {
+    const ends = [...state].filter(([, x]) => x === r).map(([e]) => e);
+    // ما أُرسل أُرسل: تعذّر كتابة النتيجة لا يُسقط ما بعده
+    if (ends.length) await env.DB.prepare(sql).bind(JSON.stringify(ends)).run().catch((e) => console.error('push state', e instanceof Error ? e.message : e));
+  }
+  return n;
 }
+
+export const notifyUsers = (env: Env, userIds: Iterable<number>, msg: PushMessage): Promise<number> => notifyMany(env, [{ to: userIds, msg }]);
 
 // لا يُفشل العملية الأصلية أبداً: الإشعار إضافة، والعهدة أو الإيداع أهم منه
 export async function notifySafe(env: Env, userIds: Iterable<number>, msg: PushMessage): Promise<void> {
