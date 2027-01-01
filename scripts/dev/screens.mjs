@@ -231,6 +231,26 @@ async function forms() {
   await c.close();
 }
 
+// ——— المصروف الشخصي: أول الأنواع عند أمين، بلا صورة، ولمستان وتحويل واحد. ولا يراه ياسين ———
+async function personal() {
+  const { c, p } = await open('amine');
+  const kinds = async (q) => { await go(q, '#box/spend'); await q.waitForSelector('main [data-field="المبلغ"] input'); await settle(q); await q.locator('[data-pick="النوع"]').click(); return q.locator('[role=dialog]').getByText('مصروفي الشخصي'); };
+  await (await kinds(p)).click();
+  await p.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await field(p, 'المبلغ').fill('7500'); await field(p, 'الوصف').fill('مصروف البيت');
+  ok('المصروف الشخصي: لا صورة ولو فوق 5,000', !(await p.locator('main [data-field="صورة الوصل"]').count()) && !(await p.locator('.formbar').innerText()).includes('ينقص'));
+  const made = async () => (await (await fetch(Z + '/__log')).json()).filter((l) => /^(FUND|EXPENSE) .*مصروف البيت/.test(l)).map((l) => l.split(' ')[0]).join();
+  await p.locator('.formbar button').click();
+  const b = p.locator('[role=dialog]').getByRole('button', { name: 'سجّل المصروف', exact: true });
+  await b.waitFor(); await b.dblclick();
+  await p.waitForFunction(() => location.hash === '#box'); await settle(p);
+  ok('لمستان: تحويل واحد، وسطره باسمه في الصندوق', (await made()) === 'FUND' && (await p.locator('main [data-entry=expense]').filter({ hasText: 'مصروفي الشخصي' }).count()) === 1, await made());
+  await c.close();
+  const y = await open('yacine');
+  ok('ولا يراه ياسين بين الأنواع', !(await (await kinds(y.p)).count()) && (await y.p.locator('[role=dialog]').getByText('Transport of Goods').count()) === 1);
+  await y.c.close();
+}
+
 // ——— العمليات على المحدد: الإيداع بالسحب، والتسليم لزميل، والتحصيل ———
 // ما يبقى بين الشاشات هو ما يضيع بسهولة عند تعديلها: التحديد يبقى عند فتح شيك والرجوع منه، ويسقط عند مغادرة القسم
 async function picks() {
@@ -295,6 +315,7 @@ await Promise.all([
   guarded('المسودة', drafts()),
   guarded('النماذج', forms()),
   guarded('المحدد', picks()),
+  guarded('المصروف الشخصي', personal()),
 ]);
 await browser.close();
 end('نجح فحص الشاشات');

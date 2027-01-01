@@ -10,7 +10,7 @@ import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { fmtAmount, fmtDate, fmtDateTime, iso } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { KV } from '@/features/cheques/pickers';
-import { ExpenseCard, type Expense } from './expense';
+import { ExpenseCard, kindOf, type Expense } from './expense';
 import { HandoverCard, type Handover } from './handover';
 import { ReceiptCard, type Receipt } from './receipt';
 
@@ -24,7 +24,8 @@ export type Entry = { key: string; date: string; in: boolean | null; title: stri
 const dayOf = (at: string) => new Date(at.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA', { timeZone: 'Africa/Algiers' });
 const clock = (at: string) => fmtDateTime(at).split(' ')[1] || '';
 const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
-const KIND_OF = { receipt: 'customer_payment', expense: 'expense', handover: 'transfer_fund' };
+// المصروف الشخصي تحويل في زوهو
+const moveKind = (op: Op) => (op.kind === 'receipt' ? 'customer_payment' : op.kind === 'handover' || op.x.personal ? 'transfer_fund' : 'expense');
 const whenOf = (op: Op) => (op.kind === 'receipt' ? op.x.started_at : op.x.at);
 const dateOf = (op: Op) => op.x.date || dayOf(whenOf(op));
 const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
@@ -32,7 +33,7 @@ const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
 // بكلام الموظف عن صندوقه، وباسم العملية للمدير
 function opText(op: Op, admin: boolean): { title: string; sub: string; in: boolean } {
   if (op.kind === 'receipt') return { title: `${admin ? 'قبض' : 'قبضت'} من ${op.x.customer}`, sub: '', in: true };
-  if (op.kind === 'expense') return { title: `${admin ? 'مصروف' : 'صرفت'}: ${iso(op.x.kind)}`, sub: op.x.note, in: false };
+  if (op.kind === 'expense') return { title: op.x.personal ? (admin ? 'مصروف شخصي' : 'مصروفي الشخصي') : `${admin ? 'مصروف' : 'صرفت'}: ${iso(op.x.kind)}`, sub: op.x.note, in: false };
   const h = op.x;
   if (h.dir === 'in') return { title: `${h.account ? 'تحويل' : admin ? 'استلام' : 'استلمت'} من ${iso(h.from)}`, sub: h.note || '', in: true };
   return { title: h.dir === 'out' ? `${h.account ? 'تحويل' : admin ? 'تسليم' : 'سلّمت'} إلى ${iso(h.to)}` : `من ${iso(h.from)} إلى ${iso(h.to)}`, sub: h.note || '', in: false };
@@ -64,7 +65,7 @@ export function buildLedger(moves: Move[], ops: Ops, admin: boolean, more: boole
   const used = new Set<Op>();
   const list = moves.map((m): Entry => {
     // ما حسمه المدير بعد انقطاع لا رقم له: يُعرف بنوعه ومبلغه ويومه، فلا يظهر مرتين
-    const op = byTxn.get(m.id) || done.find((o) => !txnOf(o) && !used.has(o) && KIND_OF[o.kind] === m.kind && opText(o, admin).in === m.in && near(o.x.amount, m.amount) && dateOf(o) === m.date);
+    const op = byTxn.get(m.id) || done.find((o) => !txnOf(o) && !used.has(o) && moveKind(o) === m.kind && opText(o, admin).in === m.in && near(o.x.amount, m.amount) && dateOf(o) === m.date);
     if (op) { used.add(op); return fromOp(op, admin, m); }
     return { key: m.id, date: m.date, in: m.in, title: moveText(m, admin), sub: m.note, time: '', amount: m.amount, move: m };
   });
@@ -83,7 +84,7 @@ export function openEntries(o: Omit<Ops, 'receipts'> & { receipts?: Receipt[] },
   const asks = (x: Op) => (x.kind === 'handover' && x.x.accept) || (x.kind === 'expense' && x.x.approve);
   const badge = (x: Op) => (x.x.state !== 'waiting' ? BADGES[x.x.state] : x.kind === 'expense' ? 'ينتظر موافقة المدير' : `ينتظر تأكيد ${x.kind === 'handover' ? x.x.confirmer : 'المدير'}`);
   return {
-    asking: list.filter(asks).map((x) => ({ ...fromOp(x, admin), in: null, title: x.kind === 'expense' ? `${x.x.by || x.x.box}: ${iso(x.x.kind)}` : x.kind === 'handover' ? askTitle(x.x, admin) : '' })),
+    asking: list.filter(asks).map((x) => ({ ...fromOp(x, admin), in: null, title: x.kind === 'expense' ? `${x.x.by || x.x.box}: ${iso(kindOf(x.x))}` : x.kind === 'handover' ? askTitle(x.x, admin) : '' })),
     open: list.filter((x) => !asks(x)).map((x) => ({ ...fromOp(x, admin), in: null, badge: badge(x), warn: true })),
   };
 }
@@ -114,7 +115,7 @@ export function Asking({ e, onPick }: { e: Entry; onPick: (e: Entry, refuse?: bo
 // دون onPick: سطر للقراءة لا يُلمس (شاشة العدّ)
 export function EntryRow({ e, onPick }: { e: Entry; onPick?: (e: Entry) => void }) {
   // دخل أو خرج، أو تسليم لزميل، أو لم يغيّر الرصيد بعد
-  const Icon = e.in === null ? Clock : e.op?.kind === 'handover' || e.move?.kind === 'transfer_fund' ? ArrowRightLeft : e.in ? ArrowDownToLine : ArrowUpFromLine;
+  const Icon = e.in === null ? Clock : e.op?.kind === 'handover' || (!e.op && e.move?.kind === 'transfer_fund') ? ArrowRightLeft : e.in ? ArrowDownToLine : ArrowUpFromLine;
   const inner = (
     <>
         <span className="grid size-11 flex-none place-items-center bg-tile"><Icon aria-hidden className="size-5" strokeWidth={1.8} /></span>

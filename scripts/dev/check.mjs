@@ -1,6 +1,6 @@
 // فحص سريع لأهم ما يعد به التطبيق، بالخادم الوهمي وقاعدة مؤقتة (npm run check). لا يصل إلى زوهو ولا إلى قاعدة العمل.
 // ما يفحصه: لا دخول دون إذن، ولا عملية مرتين، ولا إعادة بعد انقطاع، ولا عملية معلّقة حين يُرفض الطلب،
-// وإقفال الصندوق (الفرق وقراره وتذكير المساء)، ومطابقته في زوهو (مرة واحدة، والتراجع، والانقطاع)،
+// والمصروف الشخصي (الحساب حسب الرصيد، والموافقة، والحذف)، وإقفال الصندوق (الفرق وقراره وتذكير المساء)، ومطابقته في زوهو (مرة واحدة، والتراجع، والانقطاع)،
 // وشاشات المدير («نشاط اليوم» و«السجل» و«الربط») وإشعار الانقطاع.
 import { randomBytes, randomUUID, createECDH } from 'node:crypto';
 import fs from 'node:fs';
@@ -213,6 +213,50 @@ await boss(`/api/admin/users/${uy}/box`, { account: '7418406000006154296' });
 await yacine('/api/m/box/close', { request_id: randomUUID(), counted: 10000 });
 r = (await sync(yacine)).d;
 ok('صندوق بلا نقطة بداية: لا يُطابَق', r.zoho.state === 'failed' && /يبدأ/.test(r.zoho.message) && (await recs('7418406000006154296')).length === 0, r);
+
+// ——— المصروف الشخصي: لأمين هنا 100 000 في حسابه الجاري ———
+const CUR = '7418406000001453651', ADV = '7418406000001380096';
+const mineP = (amount, o = {}, who = amine) => who('/api/m/box/expense', { request_id: randomUUID(), kind: 'personal', amount, note: 'مصروف البيت', ...o });
+const see = (amount) => amine('/api/m/box/expense/preview', { kind: 'personal', amount, note: 'مصروف البيت' });
+const funds = async () => (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('FUND')).map((l) => JSON.parse(l.slice(5)));
+const rowOf = async (amount, who = boss) => (await who('/api/m/box/expenses')).d.expenses.find((x) => x.amount === amount && x.personal);
+const actP = (id, action, who = boss) => who('/api/m/box/expenses/act', { id, action });
+const credit = (how) => fetch(`${Z}/__credit/${how}`);
+const box0 = (await boss('/api/m/box/list')).d.boxes.find((b) => b.id === BOX).balance, n0 = (await funds()).length, e0 = await log('EXPENSE'), ring0 = await pushedTo('boss');
+ok('المصروف الشخصي: لصاحبه وحده', (await amine('/api/m/box/expense/options')).d.personal === true && (await yacine('/api/m/box/expense/options')).d.personal === false && (await mineP(100, {}, yacine)).s === 403 && (await mineP(100, {}, boss)).s === 403);
+ok('ضمن رصيده: دون موافقة ولا صورة', (await see(60000)).d.approval === false && (await see(100000.01)).d.approval === true);
+const oneP = { request_id: randomUUID() };
+r = await Promise.all([mineP(60000, oneP), mineP(60000, oneP), mineP(60000, oneP)]);
+let fs1 = (await funds()).slice(n0);
+ok('ثلاث لمسات: تحويل واحد إلى حسابه الجاري، لا مصروف', r.some((x) => x.s === 200 && x.d.state === 'done') && fs1.length === 1 && fs1[0].from_account_id === BOX && fs1[0].to_account_id === CUR && fs1[0].date === today && (await log('EXPENSE')) === e0, [r, fs1]);
+ok('ويصل المدير إشعار', (await pushedTo('boss')) === ring0 + 1);
+ok('المبلغ نفسه اليوم: يُنبَّه ولا يُسجَّل دون تأكيد', (await see(60000)).d.repeated === 1 && (await mineP(60000)).s === 409);
+r = await Promise.all([mineP(25000, { note: 'الأول' }), mineP(25001, { note: 'الثاني' })]);
+ok('طلبان معاً لا يتجاوزان رصيده دون موافقة', (await funds()).slice(n0).filter((f) => f.to_account_id === CUR).reduce((t, f) => t + f.amount, 0) <= 100000 && r.filter((x) => x.s === 200 && x.d.state === 'done').length === 1, r);
+for (const a of [25000, 25001]) { const x = await rowOf(a, amine); if (x?.state === 'waiting') await actP(x.id, 'cancel', amine); if (x?.state === 'done') await amine('/api/m/box/expenses/undo', { id: x.id }); }
+fs1 = (await funds()).length;
+r = await mineP(70000);
+ok('فوق رصيده: ينتظر، ولا شيء في زوهو', r.d.state === 'waiting' && (await funds()).length === fs1, r);
+let w = await rowOf(70000);
+ok('والموافقة للمدير وحده', w.approve && /Advance/.test(w.account) && (await rowOf(70000, amine)).account === null && (await actP(w.id, 'approve', amine)).s === 403 && (await funds()).length === fs1, w);
+await credit('off');
+ok('رصيد لا يُقرأ: لا يُسجَّل شيء، ولا من الموافقة', (await see(100)).s === 502 && (await mineP(100)).s === 502 && (await actP(w.id, 'approve')).s === 502 && (await rowOf(70000)).state === 'waiting' && (await funds()).length === fs1);
+await credit('chart');
+ok('وعنوان الرصيد مرفوض: يُقرأ من شجرة الحسابات', (await see(40000)).d.approval === false && (await see(40001)).d.approval === true);
+await credit('direct');
+await Promise.all([actP(w.id, 'approve'), actP(w.id, 'approve')]);
+r = (await funds()).slice(fs1);
+ok('وافق: تحويل واحد بالمبلغ كله إلى التسبيق', r.length === 1 && r[0].to_account_id === ADV && r[0].amount === 70000, r);
+ok('ولا يحذفه غير صاحبه والمدير', (await yacine('/api/m/box/expenses/undo', { id: w.id })).s === 404);
+await mineP(50000); w = await rowOf(50000);
+await amine('/api/m/box/expenses/undo', { id: (await rowOf(60000)).id });
+await actP(w.id, 'approve');
+ok('حذف صاحبه في يومه، فكفى رصيده عند الموافقة: إلى الجاري', (await rowOf(50000)).state === 'done' && (await funds()).at(-1).to_account_id === CUR, await funds());
+for (const a of [70000, 50000]) await boss('/api/m/box/expenses/undo', { id: (await rowOf(a)).id });
+ok('وبعد الحذف يعود رصيد الصندوق', (await boss('/api/m/box/list')).d.boxes.find((b) => b.id === BOX).balance === box0);
+fs1 = (await funds()).length;
+ok('المنقطع لا يُعاد، ويظهر في «التحقق»', (await mineP(4444)).s === 504 && (await mineP(4444)).s === 409 && (await funds()).length === fs1 + 1 && (await boss('/api/admin/stuck')).d.items.some((x) => x.label === 'مصروف شخصي' && /تحويل/.test(x.check)));
+ok('فوق رصيد الصندوق: مرفوض', (await mineP(9e6)).s === 409);
 
 // ——— انقطاع زوهو ———
 await cut('all');

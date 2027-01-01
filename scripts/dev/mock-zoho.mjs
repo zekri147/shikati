@@ -61,6 +61,7 @@ import fs from 'node:fs';
 
 const PORT = Number(process.env.MOCK_PORT || 8788);
 // GET /__rec/<refuse|refuse-put|cut-post|cut-put|cut-delete|scope|off>: ما يحدث في كتابة المطابقة القادمة (scope يبقى حتى off). وGET /__recs/<صندوق>: مطابقاته
+// GET /__credit/<direct|chart|off>: من أين يُقرأ رصيد الحساب الجاري للشريك، أو لا يُقرأ
 // GET /__cut/<all|write|off>: زوهو يرد 401 والوسيط لا يعمل، لكل الطلبات أو للكتابة وحدها
 let cut = 'off';
 const pushes = [];
@@ -231,7 +232,7 @@ const BOXES = [
   ['7418406000008443015', 'COFFER ALGER', '530-01', 'cash', 12855000], ['7418406000000811491', 'COFFER EL EULMA', '530-02', 'cash', 3000000],
 ];
 // حسابات أخرى يحوّل إليها المدير: أسماؤها في حركة الصندوق
-const OTHERS = { '7418406000001453876': ['455-08', 'Partner Current Account – Zakaria (Drawings – Zakaria)'], '7418406000007147056': ['421-01', 'Salary Payable – Brahim (SALAIRE BRAHIM)'], '7418406000000261410': ['512-02', 'Bank – CPA'] };
+const OTHERS = { '7418406000001453651': ['455-01', 'Partner Current Account – Amin'], '7418406000001380096': ['456-01', 'Partner Advance – Amine (Masarif Amine)'], '7418406000001453876': ['455-08', 'Partner Current Account – Zakaria (Drawings – Zakaria)'], '7418406000007147056': ['421-01', 'Salary Payable – Brahim (SALAIRE BRAHIM)'], '7418406000000261410': ['512-02', 'Bank – CPA'] };
 // حركات كل صندوق: نمط يتكرر، والرصيد بعد كل حركة محسوب من الرصيد الحالي إلى الوراء. صندوق أمين 260 حركة (صفحتان)
 const BOX_PATTERN = [
   ['expense', 'credit', 30000, '', '624-02', 'Transport of Goods'], ['customer_payment', 'debit', 51750, 'SARL COMINOX', '', ''],
@@ -248,6 +249,11 @@ const fundsOf = (id) => Object.entries(txns).filter(([, t]) => t.transaction_typ
 const expenses = {};
 const spentOf = (id) => Object.values(expenses).filter((x) => x.paid_through_account_id === id).reverse();
 const boxBalance = (b) => Math.round((b[4] - spentOf(b[0]).reduce((t, x) => t + x.amount, 0) + cashIn(b[0]).reduce((t, p) => t + p.amount, 0) + fundsOf(b[0]).reduce((t, [, f]) => t + (f.to_account_id === b[0] ? f.amount : -f.amount), 0)) * 100) / 100;
+// الحساب الجاري للشريك: ما له، ينقص بما يخرج إليه. أمين له 100 000، وإسماعيل لا شيء
+const CREDIT = { '7418406000001453651': 100000, '7418406000001453904': 0 };
+const creditLeft = (id) => CREDIT[id] + fundsOf(id).reduce((t, [, f]) => t + (f.from_account_id === id ? f.amount : -f.amount), 0);
+// GET /__credit/<how>: direct من عنوان الرصيد، أو chart من شجرة الحسابات وحدها، أو off لا يُقرأ (الرمز 57)
+let creditFrom = 'direct';
 const typeName = (t) => t.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 function boxMoves(id) {
   const box = BOXES.find((b) => b[0] === id);
@@ -398,6 +404,7 @@ http.createServer((req, res) => {
     if (path === '/__log') return send(log);
     if ((m = path.match(/^\/__rec\/([a-z-]+)$/))) { recNext = m[1] === 'off' ? '' : m[1]; return send({ rec: recNext }); }
     if ((m = path.match(/^\/__recs\/(\d+)$/))) return send(recsOf(m[1]).map((x) => ({ ...x, ids: [...x.ids].length })));
+    if ((m = path.match(/^\/__credit\/(direct|chart|off)$/))) { creditFrom = m[1]; return send({ creditFrom }); }
     if ((m = path.match(/^\/__cut\/(all|write|off)$/))) { cut = m[1]; return send({ cut }); }
     if (path.startsWith('/books/') && (cut === 'all' || (cut === 'write' && req.method !== 'GET'))) return send({ code: 57, message: 'You are not authorized' }, 401);
     // خدمة إشعارات وهمية (Web Push): تحفظ ما يصلها مشفّراً، و/push/gone ترد 410 كاشتراك منتهٍ
@@ -458,6 +465,14 @@ http.createServer((req, res) => {
       const words = q.split(/\s+/).filter((w) => w.length > 1 && !['sarl', 'eurl', 'spa'].includes(w));
       const contacts = CONTACTS.filter((c) => words.some((w) => c.contact_name.toLowerCase().includes(w)));
       return send({ code: 0, contacts });
+    }
+    if ((m = path.match(/^\/books\/v3\/bankaccounts\/(\d+)\/balance$/)) && req.method === 'GET') {
+      if (creditFrom !== 'direct' || !(m[1] in CREDIT)) return send({ code: 5, message: 'Invalid URL Passed' }, 404);
+      return send({ code: 0, bank_balance: { balance: creditLeft(m[1]), bcy_balance: creditLeft(m[1]), bank_balance: 0 } });
+    }
+    if (path === '/books/v3/chartofaccounts' && req.method === 'GET') {
+      if (creditFrom === 'off') return send({ code: 57, message: 'You are not authorized to perform this operation' }, 401);
+      return send({ code: 0, chartofaccounts: Object.keys(CREDIT).map((id) => ({ account_id: id, current_balance: creditLeft(id) })) });
     }
     // رصيد حساب البنك (بطاقة تأكيد الشيك الصادر): AGB يكفي، وCPA لا يكفي لشيك القراءة (250 000)، والرستمية تفشل قراءته
     if ((m = path.match(/^\/books\/v3\/bankaccounts\/(\d+)$/)) && req.method === 'GET') {
