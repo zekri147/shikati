@@ -44,6 +44,24 @@ const go = (p, h) => p.evaluate((x) => new Promise((done) => {
 }), h);
 const settle = async (p) => { await p.waitForLoadState('networkidle'); await p.waitForFunction(() => !document.querySelector('main [class*="animate-pulse"]')); };
 
+// ——— افتتاحية الشعار: تظهر وتذهب وحدها، ولا تتكرر، واللمسة تتخطاها ولا تصل إلى ما تحتها ———
+async function intro() {
+  const on = (p) => p.evaluate(() => document.documentElement.classList.contains('intro') && getComputedStyle(document.getElementById('intro')).display === 'block');
+  const gone = (p, ms) => p.waitForFunction(() => getComputedStyle(document.getElementById('intro')).display === 'none', null, { timeout: ms }).then(() => true, () => false);
+  const fresh = async () => { const c = await browser.newContext({ viewport: SMALL, serviceWorkers: 'block' }); const p = await c.newPage(); const errors = []; p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); await p.goto(B + '/login'); return { c, p, errors }; };
+  const a = await fresh();
+  ok('الافتتاحية: تظهر عند الفتح', await on(a.p));
+  ok('وتذهب وحدها قبل 4 ثوانٍ', await gone(a.p, 4000) && !a.errors.length, a.errors);
+  await a.p.reload();
+  ok('ولا تتكرر بين الصفحات', !(await on(a.p)));
+  await a.c.close();
+  const b = await fresh();
+  const at = await b.p.locator('#login-btn').boundingBox();
+  await b.p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  ok('واللمسة تتخطاها ولا تضغط ما تحتها', await gone(b.p, 1000) && (await b.p.locator('form [role=alert]').innerText()).trim() === '');
+  await b.c.close();
+}
+
 // ——— كل الشاشات ———
 // الصفحات المتشابهة (الشيكات مثلاً) يكفي منها اثنتان
 const shape = (h) => h.replace(/\d{6,}/g, '*').replace(/(cheques\/by\/).+/, '$1*');
@@ -269,6 +287,8 @@ async function picks() {
 }
 
 const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, false, e.message.split('\n').slice(0, 3).join(' ')));
+// وحدها أولاً: توقيتها يختل إن شاركها غيرها المعالج
+await guarded('الافتتاحية', intro());
 await Promise.all([
   guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#coll', '#s/admin', '#s/me'])),
   guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#coll', '#s/me'])),

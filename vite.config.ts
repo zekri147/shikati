@@ -20,14 +20,20 @@ const trial = (): Plugin => ({
   closeBundle() {
     const f = r('./dist/manifest.webmanifest');
     const m = JSON.parse(readFileSync(f, 'utf8'));
-    writeFileSync(f, JSON.stringify({ ...m, name: `${TRIAL_NAME} — إيلوناك`, short_name: TRIAL_NAME, theme_color: '#1a1a1a' }, null, 2));
+    writeFileSync(f, JSON.stringify({ ...m, name: `${TRIAL_NAME} — إيلوناك`, short_name: TRIAL_NAME, background_color: '#1a1a1a', theme_color: '#1a1a1a' }, null, 2));
     cpSync(r('./web/trial/icons'), r('./dist/icons'), { recursive: true });
   },
 });
 
+// افتتاحية الشعار (web/intro.html) في صفحتي التطبيق والدخول
+const intro = (): Plugin => ({
+  name: 'midani-intro',
+  transformIndexHtml: { order: 'pre', handler: (html) => html.replace('<!-- intro -->', () => readFileSync(r('./web/intro.html'), 'utf8').replace(/<!--[\s\S]*?-->\s*/g, '')) },
+});
+
 export default defineConfig(({ mode }) => ({
   root: r('./web'),
-  plugins: [react(), tailwindcss(), ...(mode === 'trial' ? [trial()] : [])],
+  plugins: [react(), tailwindcss(), intro(), ...(mode === 'trial' ? [trial()] : [])],
   resolve: {
     alias: [
       { find: '@', replacement: r('./web/src') },
