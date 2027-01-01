@@ -10,12 +10,12 @@ import { toast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
 import { Segmented } from '@/components/ui/segmented';
-import { api, errText } from '@/lib/api';
+import { api, errText, type Me } from '@/lib/api';
 import { rememberParty } from '@/lib/draft';
 import { fmtDate, parseAmount, round2 } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
-import { placeHash } from '@/lib/places';
+import { boxHome } from '@/lib/places';
 import { load, save } from '@/lib/storage';
 import { AllocList, KV, PartyPicker, type Party } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell, SideRow } from '@/features/cheques/regkit';
@@ -29,9 +29,10 @@ const LOCATIONS = [{ value: 'ALGER', label: 'الجزائر' }, { value: 'EL EUL
 
 type Saved = { who: Party | null; amount: string; location: string };
 
-export const ReceiptForm = () => <WithDraft<Saved> form="receipt">{(draft) => <Fields draft={draft} />}</WithDraft>;
+export const ReceiptForm = ({ me }: { me: Me }) => <WithDraft<Saved> form="receipt">{(draft) => <Fields me={me} draft={draft} />}</WithDraft>;
 
-function Fields({ draft }: { draft: FormDraft<Saved> }) {
+function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
+  const isAdmin = me.user.role === 'admin';
   const was = draft.start;
   const [who, setWho] = useState<Party | null>(was?.who || null);
   const [amount, setAmount] = useState(was?.amount || '');
@@ -47,12 +48,12 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
   if (!location) missing.push('الموقع');
 
   const { confirm, ...rec } = useRecord<Preview>({
-    draft, missing, lockedText: 'محاولة التسجيل السابقة لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.',
+    draft, missing, lockedText: 'محاولة التسجيل السابقة لم تُعرف نتيجتها. لا تعد المحاولة، ' + (isAdmin ? 'واحسمها من «الإدارة»، ثم «التحقق».' : 'وأخبر المدير ليتحقق.'),
     preview: () => api<Preview>('/api/m/box/receipt/preview', { method: 'POST', body: { customer_id: who!.id, amount: value } }),
   });
 
   return (
-    <RegisterShell title="قبضت نقداً" onClose={() => goTo(placeHash('box'))} draft={draft}
+    <RegisterShell title="قبضت نقداً" onClose={() => goTo(boxHome(me))} draft={draft}
       top={<p className="mb-0 mt-4 text-base text-muted">النقد الذي استلمته الآن من زبون. يدخل صندوقك بتاريخ اليوم، ويُدفع به أقدم فواتيره.</p>}>
       <div><span className="block text-sm text-muted">الزبون</span><PartyPicker kind="customer" value={who} onChange={setWho} searchPath="/api/m/box/receipt/customers" underline /></div>
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
@@ -64,7 +65,7 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
       {confirm && who && value ? (
         <RecordConfirm rec={rec} title="تأكيد قبض نقدي" path="/api/m/box/receipt" label={confirm.repeated ? 'سجّله مرة ثانية' : 'سجّل القبض'}
           body={{ customer_id: who.id, amount: value, location, again: confirm.repeated > 0 }}
-          done={() => ({ text: `سُجّل قبض ${who.name} في صندوقك` })} onDone={() => goTo('#box')}
+          done={() => ({ text: `سُجّل قبض ${who.name} في صندوقك` })} onDone={() => goTo(boxHome(me))}
           onSaved={() => rememberParty('customer', who)}
           after={(_, leave) => ({ title: 'سُجّل القبض', body: <Recorded name={who.name} amount={value} phone={confirm.phone} text={cashLetter(value)} onClose={() => leave()} /> })}>
           {confirm.repeated ? <Note tone="warn" className="mt-2">سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا الزبون. أكّد فقط إن استلمت المبلغ مرة ثانية.</Note> : null}
@@ -79,7 +80,7 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
           <h3 className="mb-1 mt-3 text-base">الفواتير التي تُدفع</h3>
           <AllocList lines={confirm.lines} emptyText="لا فواتير غير مدفوعة لهذا الزبون." />
           {confirm.unused > 0 ? <Note tone="warn" className="mt-2">يبقى <Amount value={confirm.unused} className="font-semibold" /> دون فاتورة، رصيداً مسبقاً للزبون.</Note> : null}
-          <p className="text-sm text-muted">عُدّ النقد قبل التأكيد. يُسجَّل في زوهو باسمك، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.</p>
+          <p className="text-sm text-muted">عُدّ النقد قبل التأكيد. يُسجَّل في زوهو باسمك، وتستطيع حذفه {isAdmin ? 'متى شئت' : 'اليوم فقط'}: المسه في قائمة الصندوق.</p>
         </RecordConfirm>
       ) : null}
     </RegisterShell>

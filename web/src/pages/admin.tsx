@@ -155,7 +155,8 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
         try {
           const { boxes } = await api<{ boxes: { id: string; name: string }[] }>('/api/admin/boxes');
           setAsk({ title: 'صندوق ' + u.display_name, okText: 'حفظ الربط',
-            text: 'اختر صندوقه في زوهو. يرى رصيد هذا الصندوق وحركاته وحده، بعد أن تفتح له قسم «الصندوق». و«دون صندوق» يلغي الربط ويغلق القسم.',
+            text: u.role === 'admin' ? 'اختر صندوق المدير في زوهو. يظهر باسم «صندوقي» في قسم «الصندوق»، ويُسجَّل فيه القبض والمصروف والتسليم والإقفال. و«دون صندوق» يلغي الربط.'
+              : 'اختر صندوقه في زوهو. يرى رصيد هذا الصندوق وحركاته وحده، بعد أن تفتح له قسم «الصندوق». و«دون صندوق» يلغي الربط ويغلق القسم.',
             choices: { label: 'الصندوق في زوهو', value: u.box_account || '', options: [{ value: '', label: 'دون صندوق' }, ...boxes.map((b) => ({ value: b.id, label: b.name }))] },
             run: async (account) => { await post('box', { account }); toast(account ? 'رُبط الصندوق' : 'أُلغي ربط الصندوق'); await refresh(); } });
         } catch (e) { toast(errText(e), 'err'); }

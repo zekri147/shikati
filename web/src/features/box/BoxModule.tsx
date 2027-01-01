@@ -1,6 +1,7 @@
 // قسم «الصندوق»: شاشة واحدة (28/12/2026، بقرار ZEKRI) بدل قائمة الأزرار.
 // الموظف: رصيده، ثم «قبضت» و«صرفت» و«سلّمت»، ثم ما ينتظر جوابه، ثم كل حركاته في قائمة واحدة (ledger.tsx).
 // المدير: المجموع، ثم ما ينتظر جوابه، ثم كل خزنة وصندوق. لمس الصندوق يفتح حركاته (‎#box/c/<معرّف>).
+// وصندوقه هو، إن ربطه بحسابه، أولها (1/1/2027، بطلب ZEKRI): يفتح ‎#box/mine، وهي شاشة الموظف نفسها بعملياتها.
 // النماذج وبطاقاتها في receipt.tsx وexpense.tsx وhandover.tsx، وإقفال اليوم في close.tsx.
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ChevronLeft, TriangleAlert } from 'lucide-react';
@@ -21,7 +22,7 @@ import { HandoverForm } from './handover';
 import { Asking, buildLedger, EntryCard, EntryRow, openEntries, type Entry, type Move, type Ops } from './ledger';
 import { ReceiptForm } from './receipt';
 
-type Box = { id: string; title: string; balance: number; group: 'safe' | 'staff' | 'other'; close: Close | null };
+type Box = { id: string; title: string; balance: number; group: 'mine' | 'safe' | 'staff' | 'other'; close: Close | null };
 type ListData = Omit<Ops, 'receipts'> & { at: number; today: string; boxes: Box[]; gaps: Count[] };
 type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[]; close?: Close | null }) | { linked: false };
 
@@ -66,13 +67,15 @@ function useBoxData<T extends object>(key: string, path: string) {
 export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   const isAdmin = me.user.role === 'admin';
   const id = (isAdmin && hash.match(/^#box\/c\/(\d{10,25})$/)?.[1]) || '';
-  // المدير لا يقبض ولا يصرف من هنا
-  const form = hash === '#box/give' ? <HandoverForm me={me} /> : isAdmin ? null : hash === '#box/in' ? <ReceiptForm /> : hash === '#box/spend' ? <ExpenseForm /> : hash === '#box/close' ? <CloseForm /> : null;
+  // ‎#box/give/mine: المدير يسلّم من صندوقه هو. و‎#box/give من أي صندوق أو خزنة
+  const form = hash === '#box/give' ? <HandoverForm me={me} /> : hash === '#box/give/mine' && isAdmin ? <HandoverForm key="mine" me={me} own />
+    : hash === '#box/in' ? <ReceiptForm me={me} /> : hash === '#box/spend' ? <ExpenseForm me={me} /> : hash === '#box/close' ? <CloseForm me={me} /> : null;
+  const mine = isAdmin && hash === '#box/mine';
   // عناوين القوائم القديمة، ومنها إشعارات وصلت قبل التحديث: كلها الآن في هذه الشاشة
-  const stray = !form && !id && hash !== '#box';
+  const stray = !form && !id && !mine && hash !== '#box';
   useEffect(() => { if (stray) replaceHash('#box'); }, [stray]);
   if (form) return form;
-  if (!isAdmin) return <Ledger key="mine" me={me} id="" />;
+  if (!isAdmin || mine) return <Ledger key="mine" me={me} id="" />;
   return id ? <Ledger key={id} me={me} id={id} /> : <AllBoxes me={me} />;
 }
 
@@ -96,7 +99,7 @@ function Head({ title, up, label, value, at, busy, onRefresh, children }: {
 const Heading = ({ children }: { children: React.ReactNode }) => <PlainHead title={children} />;
 
 // ——— المدير: كل الخزائن والصناديق ———
-const GROUPS: [Box['group'], string][] = [['safe', 'الخزنتان'], ['staff', 'صناديق الموظفين'], ['other', 'صناديق أخرى']];
+const GROUPS: [Box['group'], string][] = [['mine', 'صندوقي'], ['safe', 'الخزنتان'], ['staff', 'صناديق الموظفين'], ['other', 'صناديق أخرى']];
 
 function AllBoxes({ me }: { me: Me }) {
   const { data, at, error, busy, load } = useBoxData<ListData>('box-all:' + me.user.username, '/api/m/box/list');
@@ -119,7 +122,7 @@ function AllBoxes({ me }: { me: Me }) {
                 <PlainList>
                   {items.map((b) => (
                     <li key={b.id} className={PLAIN_LI}>
-                      <a href={'#box/c/' + b.id} data-box={b.id} aria-label={`${b.title}، ${fmtAmount(b.balance)}${b.balance < 0 ? '، بالسالب' : ''}`}
+                      <a href={g === 'mine' ? '#box/mine' : '#box/c/' + b.id} data-box={b.id} aria-label={`${b.title}، ${fmtAmount(b.balance)}${b.balance < 0 ? '، بالسالب' : ''}`}
                         className={PLAIN_ROW}>
                         <span className="flex min-w-0 flex-1 flex-col leading-snug">
                           <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{b.title}</bdi></span>
@@ -136,6 +139,7 @@ function AllBoxes({ me }: { me: Me }) {
             ) : null;
           })}
           {data.boxes.length ? <Button asChild className="mt-4 w-full py-3"><a href="#box/give" data-op="give">سلّم أو حوّل نقداً</a></Button> : <Empty>لا صناديق نشطة في زوهو.</Empty>}
+          {data.boxes.some((b) => b.group === 'mine') ? null : <LinkHint />}
         </>
       )}
       {picked ? <EntryCard e={picked.e} refuse={picked.refuse} isAdmin onClose={(changed) => { setPicked(null); if (changed) load(true); }} /> : null}
@@ -143,6 +147,11 @@ function AllBoxes({ me }: { me: Me }) {
     </>
   );
 }
+
+// المدير دون صندوق: يربطه بنفسه، ولا يُستنتج من اسمه
+const LinkHint = () => (
+  <p className="mb-0 mt-4 text-sm text-muted">لتسجّل في صندوقك ما تقبضه وتصرفه وتسلّمه: افتح <a href="#admin/users" data-link-box className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4">المستخدمون</a>، ثم اسمك، ثم «ربط الصندوق».</p>
+);
 
 // ما ينتظر جواب المستخدم بأزراره، ثم ما سجّله ولم ينتهِ
 function Waiting({ asking, open, gaps = [], onGap, onPick }: { asking: Entry[]; open: Entry[]; gaps?: Count[]; onGap?: (g: Count) => void; onPick: (e: Entry, refuse?: boolean) => void }) {
@@ -164,16 +173,19 @@ function Waiting({ asking, open, gaps = [], onGap, onPick }: { asking: Entry[]; 
   );
 }
 
-const ACTS: IconAct[] = [
+const acts = (isAdmin: boolean): IconAct[] => [
   { id: 'in', href: '#box/in', label: 'قبضت', Icon: ArrowDownToLine },
   { id: 'spend', href: '#box/spend', label: 'صرفت', Icon: ArrowUpFromLine },
-  { id: 'give', href: '#box/give', label: 'سلّمت', Icon: ArrowRightLeft },
+  { id: 'give', href: isAdmin ? '#box/give/mine' : '#box/give', label: 'سلّمت', Icon: ArrowRightLeft },
 ];
 
-// ——— صندوق واحد: صندوق الموظف بعملياته، أو أي صندوق للمدير ———
+// ——— صندوق واحد: صندوق صاحبه بعملياته (id فارغ)، أو أي صندوق يراجعه المدير ———
 function Ledger({ me, id }: { me: Me; id: string }) {
-  const isAdmin = !!id;
-  const { data, at, error, busy, load } = useBoxData<MovesData>(`box-one:${me.user.username}:${id || 'mine'}`, '/api/m/box/moves' + (id ? '?account=' + id : ''));
+  const boss = me.user.role === 'admin';
+  const review = !!id;
+  const here = review ? '' : boss ? '#box/mine' : '#box';
+  const account = id || (boss ? 'mine' : '');
+  const { data, at, error, busy, load } = useBoxData<MovesData>(`box-one:${me.user.username}:${id || 'mine'}`, '/api/m/box/moves' + (account ? '?account=' + account : ''));
   const [dir, setDir] = useState<'' | 'in' | 'out'>('');
   const [picked, setPicked] = useState<{ e: Entry; refuse?: boolean } | null>(null);
   const [count, setCount] = useState<Count | null>(null);
@@ -183,7 +195,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   const [all, setAll] = useState(false);
   const [older, setOlder] = useState<{ base: number; page: number; moves: Move[]; more: boolean } | null>(null);
   const [olderBusy, setOlderBusy] = useState(false);
-  useEffect(() => { document.title = isAdmin ? 'حركات الصندوق' : 'الصندوق'; window.scrollTo(0, isAdmin ? 0 : savedScroll('#box')); }, [isAdmin]);
+  useEffect(() => { document.title = review ? 'حركات الصندوق' : boss ? 'صندوقي' : 'الصندوق'; window.scrollTo(0, here ? savedScroll(here) : 0); }, [review, boss, here]);
 
   const d = data?.linked ? data : null;
   const next = older && older.base === d?.at ? older : null;
@@ -192,11 +204,11 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   const today = d?.today || todayIso();
   const from = isoAddDays(today, -DAYS);
   const more = d ? (next ? next.more : d.more) : false;
-  const entries = d ? buildLedger(loaded, d, isAdmin, more) : [];
+  const entries = d ? buildLedger(loaded, d, review, more) : [];
   const windowed = all ? entries : entries.filter((e) => e.date >= from);
   const shown = windowed.filter((e) => !dir || e.in === (dir === 'in'));
   const canOlder = windowed.length < entries.length || more;
-  const { asking, open } = d ? openEntries(d, isAdmin) : { asking: [], open: [] };
+  const { asking, open } = d ? openEntries(d, review) : { asking: [], open: [] };
   const sumOf = (isIn: boolean) => round2(loaded.reduce((t, m) => (m.date === today && m.in === isIn ? t + m.amount : t), 0));
 
   async function showOlder() {
@@ -205,7 +217,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
     setOlderBusy(true);
     try {
       const page = (next?.page || 1) + 1;
-      const r = await api<{ linked: boolean; moves: Move[]; more: boolean }>(`/api/m/box/moves?page=${page}` + (id ? '&account=' + id : ''));
+      const r = await api<{ linked: boolean; moves: Move[]; more: boolean }>(`/api/m/box/moves?page=${page}` + (account ? '&account=' + account : ''));
       if (r.linked) { setOlder({ base: d.at, page, moves: [...(next?.moves || []), ...r.moves], more: r.more }); setAll(true); }
     } catch (e) { toast(errText(e), 'err'); } finally { setOlderBusy(false); }
   }
@@ -214,7 +226,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   for (const e of shown) { const g = groups[groups.length - 1]; if (g?.date === e.date) g.items.push(e); else groups.push({ date: e.date, items: [e] }); }
 
   const head = (
-    <Head title={isAdmin ? d?.title || 'الصندوق' : 'الصندوق'} up={isAdmin ? 'box' : 'home'} label={isAdmin ? 'فيه الآن' : 'في صندوقك الآن'} value={d?.balance} at={at} busy={busy} onRefresh={() => load(true)}>
+    <Head title={review ? d?.title || 'الصندوق' : boss ? 'صندوقي' : 'الصندوق'} up={boss ? 'box' : 'home'} label={review ? 'فيه الآن' : 'في صندوقك الآن'} value={d?.balance} at={at} busy={busy} onRefresh={() => load(true)}>
       {d?.held ? <p className="mb-0 mt-1 text-sm text-muted">منها <Amount value={d.held} className="font-semibold text-foreground" /> لم تنتهِ بعد، والمتاح <Amount value={round2(d.balance - d.held)} className="font-semibold text-foreground" /></p> : null}
       {d ? (
         <dl className="m-0 mt-3 grid grid-cols-2 gap-3 text-sm">
@@ -222,26 +234,26 @@ function Ledger({ me, id }: { me: Me; id: string }) {
           <div><dt className="text-muted">خرج اليوم</dt><dd className="m-0"><Money value={sumOf(false)} className="text-base" /></dd></div>
         </dl>
       ) : null}
-      {d && !isAdmin ? <IconActs items={ACTS} /> : null}
+      {d && !review ? <IconActs items={acts(boss)} /> : null}
     </Head>
   );
-  if (data && !data.linked) return <>{head}<Note tone="warn" className="mt-4">لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».</Note></>;
+  if (data && !data.linked) return <>{head}{boss ? <LinkHint /> : <Note tone="warn" className="mt-4">لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».</Note>}</>;
   if (!d) return <>{head}{error ? <ErrorBox onRetry={() => load(true)}>{error}</ErrorBox> : <SkeletonList rows={7} />}</>;
   const pick = (e: Entry, refuse?: boolean) => setPicked({ e, refuse });
   const c = d.close || null;
-  // زر الإقفال تحت حركات اليوم: آخر ما يفعله الموظف في يومه. والنتيجة، وما طلبه المدير، وما بقي من أيام سابقة، فوق القائمة
-  const strip = !isAdmin && c ? <CloseStrip c={c} today={today} onSynced={synced} /> : null;
+  // زر الإقفال تحت حركات اليوم: آخر ما يفعله صاحب الصندوق في يومه. والنتيجة، وما طلبه المدير، وما بقي من أيام سابقة، فوق القائمة
+  const strip = !review && c ? <CloseStrip c={c} today={today} boss={boss} onSynced={synced} /> : null;
   const early = !!strip && (!mustClose(c) || groups[0]?.date !== today || c!.state === 'recount' || c!.state === 'changed' || (mustClose(c) && !!c!.since && c!.since < today));
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       {head}
       <Waiting asking={asking} open={open} onPick={pick} />
-      {isAdmin ? <Segmented label="نوع الحركة" className="mt-6" value={dir} onChange={setDir}
+      {review ? <Segmented label="نوع الحركة" className="mt-6" value={dir} onChange={setDir}
         options={[{ value: '', label: 'الكل' }, { value: 'in', label: 'ما دخل' }, { value: 'out', label: 'ما خرج' }]} /> : null}
       {early ? strip : null}
-      {isAdmin && c ? <CloseRow c={c} today={today} onPick={(l) => setCount({ ...l, title: d.title })} /> : null}
-      {isAdmin && c ? <ZohoRow c={c} today={today} onPick={() => setZoho(true)} /> : null}
+      {review && c ? <CloseRow c={c} today={today} onPick={(l) => setCount({ ...l, title: d.title })} /> : null}
+      {boss && c?.zoho && (c.zoho.live || c.zoho.state) ? <div className={review ? '' : 'mt-4'}><ZohoRow c={c} today={today} onPick={() => setZoho(true)} /></div> : null}
       {groups.map((g) => (
         <Fragment key={g.date}>
           <section className="mt-7">
@@ -253,7 +265,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
       ))}
       {shown.length ? null : <div className="mt-4"><Empty>{dir ? 'لا حركات من هذا النوع في هذه المدة.' : all ? 'لا حركات في هذا الصندوق.' : `لا حركات في آخر ${DAYS} يوماً.`}</Empty></div>}
       {canOlder ? <Button className="mt-4 w-full py-3" disabled={olderBusy} onClick={showOlder}>{olderBusy ? 'جارٍ التحميل…' : 'عرض الأقدم'}</Button> : null}
-      {picked ? <EntryCard e={picked.e} refuse={picked.refuse} isAdmin={isAdmin} onClose={(changed) => { setPicked(null); if (changed) load(true); }} /> : null}
+      {picked ? <EntryCard e={picked.e} refuse={picked.refuse} isAdmin={boss} onClose={(changed) => { setPicked(null); if (changed) load(true); }} /> : null}
       {zoho && c?.zoho ? <ZohoCard z={c.zoho} box={d.id} onClose={(changed) => { setZoho(false); if (changed) load(true); }} /> : null}
       {count ? <CountCard key={count.id} g={count} current={c?.state === count.state} zoho={c?.zoho?.state === 'done'} onClose={(changed) => { setCount(null); if (changed) load(true); }} /> : null}
     </>

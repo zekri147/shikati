@@ -109,7 +109,7 @@ ok('السادسة مساءً: تذكير لمن تحرّك صندوقه', (awai
 const same = { request_id: randomUUID() };
 const shuts = await Promise.all([shut(192500, same), shut(192500, same), shut(192500, same)]);
 ok('مطابق، ولو ضغط ثلاثاً', shuts.every((x) => x.s === 200 && x.d.state === 'match') && (await state()).state === 'match', shuts);
-ok('المدير لا يُقفل صندوق موظف', (await boss('/api/m/box/close', { request_id: randomUUID(), counted: 1 })).s === 403);
+ok('المدير لا يُقفل صندوق موظف، ولو سمّاه في الطلب', (await boss('/api/m/box/close', { request_id: randomUUID(), counted: 1, box: BOX })).s === 409 && (await state()).last.by === 'أمين');
 ok('عدد غير صالح: مرفوض', (await shut(-5)).s === 400 && (await shut('192500')).s === 400);
 const w1 = await writes();
 await amine('/api/m/box/handover', { request_id: randomUUID(), to: ZAK, amount: 5000 });
@@ -238,7 +238,7 @@ const rowOf = async (amount, who = boss) => (await who('/api/m/box/expenses')).d
 const actP = (id, action, who = boss) => who('/api/m/box/expenses/act', { id, action });
 const credit = (how) => fetch(`${Z}/__credit/${how}`);
 const box0 = (await boss('/api/m/box/list')).d.boxes.find((b) => b.id === BOX).balance, n0 = (await funds()).length, e0 = await log('EXPENSE'), ring0 = await pushedTo('boss');
-ok('المصروف الشخصي: لصاحبه وحده', (await amine('/api/m/box/expense/options')).d.personal === true && (await yacine('/api/m/box/expense/options')).d.personal === false && (await mineP(100, {}, yacine)).s === 403 && (await mineP(100, {}, boss)).s === 403);
+ok('المصروف الشخصي: لصاحبه وحده', (await amine('/api/m/box/expense/options')).d.personal === true && (await yacine('/api/m/box/expense/options')).d.personal === false && (await mineP(100, {}, yacine)).s === 403 && (await mineP(100, {}, boss)).s === 409);
 ok('ضمن رصيده: دون موافقة ولا صورة', (await see(60000)).d.approval === false && (await see(100000.01)).d.approval === true);
 const oneP = { request_id: randomUUID() };
 r = await Promise.all([mineP(60000, oneP), mineP(60000, oneP), mineP(60000, oneP)]);
@@ -272,6 +272,44 @@ ok('وبعد الحذف يعود رصيد الصندوق', (await boss('/api/m/b
 fs1 = (await funds()).length;
 ok('المنقطع لا يُعاد، ويظهر في «التحقق»', (await mineP(4444)).s === 504 && (await mineP(4444)).s === 409 && (await funds()).length === fs1 + 1 && (await boss('/api/admin/stuck')).d.items.some((x) => x.label === 'مصروف شخصي' && /تحويل/.test(x.check)));
 ok('فوق رصيد الصندوق: مرفوض', (await mineP(9e6)).s === 409);
+
+// ——— المدير في صندوقه هو (1/1/2027) ———
+const OWN = '7418406000004604696';
+const myBox = async () => (await boss('/api/m/box/moves?account=mine&refresh=1')).d;
+const bid = users.find((u) => u.username === 'admin1').id;
+const spend = (amount, o = {}) => boss('/api/m/box/expense', { request_id: randomUUID(), kind: 'goods', amount, note: 'نقل سلعة', ...o });
+ok('دون ربط: لا صندوق له، ولا يُسجَّل شيء', (await myBox()).linked === false && (await spend(100)).s === 409 && (await boss('/api/m/box/expense/options')).s === 409 && (await boss('/api/m/box/handover/boxes')).d.from === null);
+await boss(`/api/admin/users/${bid}/box`, { account: OWN });
+ok('بعد الربط: صندوقه وحده منفصل عن صناديق الموظفين', (await boss('/api/m/box/list')).d.boxes.filter((b) => b.group === 'mine').map((b) => b.id).join() === OWN && (await myBox()).title === 'صندوقي' && (await myBox()).id === OWN);
+ok('والموظف لا يفتح صندوق المدير', (await amine('/api/m/box/moves?account=' + OWN)).s === 403 && (await amine('/api/m/box/moves?account=mine')).d.id === BOX);
+await pay({ to: OWN, amount: 100000 });
+ok('من الخزنة إليه: فوراً', (await myBox()).balance === 100000);
+const buyer = (await boss('/api/m/box/receipt/customers?q=COMINOX')).d.items?.[0] || (await boss('/api/m/box/receipt/customers?q=COMINOX')).d.customers[0];
+r = await boss('/api/m/box/receipt', { request_id: randomUUID(), customer_id: buyer.id, amount: 5100, location: 'EL EULMA' });
+ok('قبض في صندوقه', r.s === 200 && (await myBox()).balance === 105100 && (await myBox()).receipts.some((x) => x.amount === 5100), r);
+const x0 = await log('EXPENSE'), rb = await pushedTo('boss'), big = { request_id: randomUUID(), image };
+ok('صورة الوصل لازمة له أيضاً', (await spend(30000)).s === 400 && (await boss('/api/m/box/expense/options')).d.limit === null);
+r = await Promise.all([spend(30000, big), spend(30000, big), spend(30000, big)]);
+ok('فوق 20,000: يُسجَّل فوراً مرة واحدة، دون موافقة ولا إشعار له', r.some((x) => x.s === 200 && x.d.state === 'done') && (await log('EXPENSE')) === x0 + 1 && (await myBox()).balance === 75100 && (await pushedTo('boss')) === rb, r);
+ok('وفوق رصيده: مرفوض', (await spend(75100.01, { image })).s === 409 && (await log('EXPENSE')) === x0 + 1);
+const f2 = await log('FUND');
+r = await boss('/api/m/box/handover', { request_id: randomUUID(), from: OWN, to: BOX, amount: 10000 });
+const given = (await amine('/api/m/box/handovers')).d.handovers.find((h) => h.accept && h.amount === 10000);
+ok('سلّم موظفاً: ينتظر تأكيده هو', r.d.state === 'waiting' && (await log('FUND')) === f2 && (await boss('/api/m/box/handover/boxes')).d.from.available === 65100 && (await boss('/api/m/box/handovers/act', { id: given.id, action: 'accept' })).s === 403, r);
+ok('وبعد التأكيد يخرج من صندوقه', (await amine('/api/m/box/handovers/act', { id: given.id, action: 'accept' })).s === 200 && (await log('FUND')) === f2 + 1 && (await myBox()).balance === 65100);
+await amine('/api/m/box/handover', { request_id: randomUUID(), to: OWN, amount: 2000 });
+const got = (await myBox()).handovers.find((h) => h.accept);
+ok('سلّمه موظف: يؤكده المدير', got.dir === 'in' && (await boss('/api/m/box/handovers/act', { id: got.id, action: 'accept' })).s === 200 && (await myBox()).balance === 67100, got);
+const close = (counted, o = {}) => boss('/api/m/box/close', { request_id: randomUUID(), counted, ...o });
+const rc = await pushedTo('boss');
+ok('إقفال صندوقه: الفرق يُعرض أولاً', (await myBox()).close.state === 'never' && (await close(67000)).d.diff === -100);
+r = (await close(67000, { reason: 'أول عدّ للصندوق', seen: -100 })).d;
+ok('وسببه يكفي: لا ينتظر قراراً، ولا إشعار له', r.state === 'accepted' && (await myBox()).close.last.decided_by === users.find((u) => u.id === bid).display_name && !(await boss('/api/m/box/list')).d.gaps.some((g) => g.box === OWN) && (await pushedTo('boss')) === rc, r);
+ok('والعدّ المطابق يُقفل', (await close(67100)).d.state === 'match' && (await myBox()).close.last.carry === 0);
+r = await boss('/api/m/box/close/zoho', { action: 'sync' });
+ok('ومطابقته من صندوقه دون أن يسمّيه، والتراجع بالاسم وحده', r.s === 200 && (await boss('/api/m/box/close/zoho', { action: 'undo' })).s === 404, r);
+const mineX = (await myBox()).expenses.find((x) => x.amount === 30000);
+ok('ويحذف ما سجّله', (await boss('/api/m/box/expenses/undo', { id: mineX.id })).s === 200 && (await myBox()).balance === 97100 && (await myBox()).close.state === 'changed');
 
 // ——— انقطاع زوهو ———
 await cut('all');

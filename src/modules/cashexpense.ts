@@ -16,6 +16,7 @@ import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } fro
 // الصندوق من ربط المدير، والتاريخ يوم التسجيل، والموقع من الصندوق: لا يختار الموظف شيئاً منها.
 // حتى LIMIT يُسجَّل فوراً. وفوقه ينتظر موافقة المدير: لا شيء في زوهو، والمبلغ محجوز من المتاح في الصندوق.
 // الموظف يحذف مصروفه في يومه، والمدير متى شاء.
+// والمدير يصرف من صندوقه المربوط به (1/1/2027، بطلب ZEKRI): فوراً مهما بلغ، فلا أحد فوقه يوافق. وصورة الوصل لازمة له كغيره.
 // والمصروف الشخصي لأمين وإسماعيل (1/1/2027) يمر من هنا أيضاً، لكنه تحويل إلى حساب الشريك (personal.ts)، ورصيد حسابه الجاري مكان LIMIT.
 // القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
 
@@ -84,18 +85,13 @@ interface Row {
 const COLS = 'request_id, state, user_id, display_name, box, box_name, account_id, kind, amount, note, date, again, photo, decided_by, to_account, expense_id, message, created_at';
 const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cash_expenses WHERE request_id = ?`).bind(id).first<Row>();
 
-function repOnly(user: User) {
-  if (user.role === 'admin') throw new HttpError(403, 'المصروف يسجّله الموظف من صندوقه.');
-}
-
 // ——— ما يحتاجه النموذج: الأنواع والسيارات والمتاح ———
 
 export async function expenseOptions(env: Env, user: User): Promise<Response> {
-  repOnly(user);
   const box = await boxOf(env, user);
   const held = await heldOf(env, box.id);
   return json({
-    available: round2(box.balance - held), held, limit: LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN, personal: !!partnerOf(box.id),
+    available: round2(box.balance - held), held, limit: user.role === 'admin' ? null : LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN, personal: !!partnerOf(box.id),
     kinds: KINDS.map((k) => ({ id: k.id, title: k.title, hint: k.hint || null, cars: k.account ? null : VEHICLES.map((v) => ({ id: v.id, title: v.title })) })),
   });
 }
@@ -114,7 +110,7 @@ async function sameToday(env: Env, box: string, amount: number, date: string, pe
 }
 
 async function readPlan(env: Env, user: User, b: Body) {
-  repOnly(user);
+  const admin = user.role === 'admin';
   const amount = round2(Number(b.amount));
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
   const personal = str(b.kind) === 'personal';
@@ -136,11 +132,11 @@ async function readPlan(env: Env, user: User, b: Body) {
   if (available < amount) throw short(held);
   const date = todayAlgiers();
   const base = { amount, label, note, box, boxName: box.name, held, available, date, repeated: await sameToday(env, box.id, amount, date, personal) };
-  if (!partner) return { ...base, account: account!, to: null, credit: null, done: 0, approval: amount > LIMIT };
+  if (!partner) return { ...base, account: account!, to: null, credit: null, done: 0, approval: !admin && amount > LIMIT };
   // المبلغ كله في حساب واحد: الجاري إن كفاه رصيده، وإلا التسبيق بعد الموافقة
   const { credit, open, done } = await drawable(env, partner.current, '');
   const covered = round2(credit - open) >= amount;
-  return { ...base, account: partner.current, to: covered ? partner.current : partner.advance, credit: covered ? credit : null, done, approval: !covered };
+  return { ...base, account: partner.current, to: covered ? partner.current : partner.advance, credit: covered ? credit : null, done, approval: !admin && !covered };
 }
 // رصيد الحساب الجاري، وما خرج منه من التطبيق: open لا يُعرف بعد هل ظهر في الرصيد (قيد الكتابة، أو انقطع رده)، وdone ما سُجّل.
 // يُقرأ السجل قبل الرصيد: ما انتهى بينهما يُطرح مرتين على الأكثر، ولا يضيع
@@ -160,7 +156,6 @@ export async function handleExpensePreview(req: Request, env: Env, user: User): 
 
 export async function handleExpense(req: Request, env: Env, user: User): Promise<Response> {
   const b = await readJson<Body>(req);
-  repOnly(user);
   const id = str(b.request_id);
   if (!REQUEST_RE.test(id)) throw new HttpError(400, 'طلب غير صالح. أعد فتح الشاشة.');
   const again = await getRow(env, id);

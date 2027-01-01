@@ -81,7 +81,7 @@
 | `web/src/features/box/pick.tsx` | الاختيار من لوحة سفلية في نماذج الصندوق |
 | `web/src/features/box/handover.tsx` | نموذج تسليم النقد، وبطاقة التسليم: التأكيد والرفض والإلغاء والحذف |
 | `web/src/features/box/receipt.tsx` | نموذج القبض النقدي وبطاقة تأكيده، وبطاقة القبض المسجّل والحذف |
-| `web/src/features/box/BoxModule.tsx` | شاشة «الصندوق» الواحدة: صندوق الموظف بعملياته، وكل الصناديق للمدير |
+| `web/src/features/box/BoxModule.tsx` | شاشة «الصندوق» الواحدة: صندوق الموظف بعملياته، وكل الصناديق للمدير، وصندوقه هو (`#box/mine`) |
 | `web/src/features/box/ledger.tsx` | قائمة الصندوق الواحدة: مطابقة عمليات التطبيق بحركات زوهو، وسطر الحركة وبطاقتها |
 | `src/modules/collect.ts` | قسم التحصيل: أرصدة العملاء لكل مندوب، قراءة فقط |
 | `web/src/features/coll/CollModule.tsx` | شاشة الديون وصفحة العميل |

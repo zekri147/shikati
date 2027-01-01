@@ -1,5 +1,6 @@
 // المصروف النقدي من صندوق الموظف (بموافقة ZEKRI يوم 26/12/2026): النوع والمبلغ والوصف وصورة الوصل، ثم بطاقة تأكيد.
 // حتى 20,000 دج يُسجَّل فوراً، وفوقه ينتظر موافقة المدير من شاشة الصندوق دون أن يُكتب شيء في زوهو.
+// والمدير من صندوقه (1/1/2027) دون حد ولا موافقة (limit فارغ).
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ المصروف.
 // «مصروفي الشخصي» لأمين وإسماعيل وحدهما (1/1/2027): دون صورة ولا اختيار حساب. فوري ضمن رصيد حسابه الجاري، وفوقه ينتظر الموافقة.
 import { useEffect, useRef, useState } from 'react';
@@ -10,11 +11,11 @@ import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
-import { api, errText } from '@/lib/api';
+import { api, errText, type Me } from '@/lib/api';
 import { fmtDate, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
-import { placeHash } from '@/lib/places';
+import { boxHome } from '@/lib/places';
 import { shrink, Viewer } from '@/features/cheques/media';
 import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell, TextLine } from '@/features/cheques/regkit';
@@ -24,16 +25,17 @@ const PHOTO_SIDE = 1400;
 
 type Pick = { id: string; title: string };
 type Kind = Pick & { hint: string | null; cars: Pick[] | null };
-type Options = { available: number; held: number; limit: number; photo_from: number; note_min: number; personal: boolean; kinds: Kind[] };
+type Options = { available: number; held: number; limit: number | null; photo_from: number; note_min: number; personal: boolean; kinds: Kind[] };
 type Preview = { label: string; approval: boolean; repeated: number; after: number };
 
 const PERSONAL: Kind = { id: 'personal', title: 'مصروفي الشخصي', hint: 'على حسابك، لا على الشركة', cars: null };
 
 type Saved = { kind: Kind | null; car: Pick | null; amount: string; note: string };
 
-export const ExpenseForm = () => <WithDraft<Saved> form="expense">{(draft) => <Fields draft={draft} />}</WithDraft>;
+export const ExpenseForm = ({ me }: { me: Me }) => <WithDraft<Saved> form="expense">{(draft) => <Fields me={me} draft={draft} />}</WithDraft>;
 
-function Fields({ draft }: { draft: FormDraft<Saved> }) {
+function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
+  const isAdmin = me.user.role === 'admin';
   const was = draft.start;
   const [data, setData] = useState<Options | null>(null);
   const [kind, setKind] = useState<Kind | null>(was?.kind || null);
@@ -58,24 +60,24 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
   const body = { kind: kind?.id, car: car?.id, amount: value, note };
 
   const { confirm, ...rec } = useRecord<Preview>({
-    draft, missing, lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة، وأخبر المدير ليتحقق.',
+    draft, missing, lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة، ' + (isAdmin ? 'واحسمها من «الإدارة»، ثم «التحقق».' : 'وأخبر المدير ليتحقق.'),
     preview: () => api<Preview>('/api/m/box/expense/preview', { method: 'POST', body }),
   });
 
   return (
-    <RegisterShell title="صرفت من الصندوق" onClose={() => goTo(placeHash('box'))} draft={draft}
+    <RegisterShell title="صرفت من الصندوق" onClose={() => goTo(boxHome(me))} draft={draft}
       top={<div className="mb-0 mt-4 text-base text-muted">
         <p className="m-0">ما دفعته نقداً من صندوقك. يُسجَّل بتاريخ اليوم.</p>
         {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-foreground" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
       </div>}>
       <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={data ? [...(data.personal ? [PERSONAL] : []), ...data.kinds] : []} empty={rec.error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
-        foot={`${data?.personal ? 'الأجور' : 'السحب الشخصي والأجور'} والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. إن لم تجد النوع فاسأل المدير.`}
+        foot={`${data?.personal ? 'الأجور' : 'السحب الشخصي والأجور'} والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. ${isAdmin ? 'ما لا تجد نوعه يُسجَّل في زوهو.' : 'إن لم تجد النوع فاسأل المدير.'}`}
         meta={(k) => k.hint} onChange={(k) => { setKind(k); if (car && !k.cars?.some((c) => c.id === car.id)) setCar(null); }} />
       {kind?.cars ? <PickField label="السيارة" placeholder="لأي سيارة؟" value={car} options={kind.cars} onChange={setCar} /> : null}
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>
-        : personal ? <p className="-mt-2 mb-0 text-sm text-muted">إن كان أكبر من رصيد حسابك الجاري، ينتظر موافقة المدير.</p>
-        : data && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
+        : personal ? isAdmin ? null : <p className="-mt-2 mb-0 text-sm text-muted">إن كان أكبر من رصيد حسابك الجاري، ينتظر موافقة المدير.</p>
+        : data?.limit && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
       <TextLine label={personal ? 'الوصف: فيمَ صرفته' : 'الوصف: ماذا دفعت ولمن'} field="الوصف" maxLength={150} value={note} onChange={setNote} />
       {personal ? null : <ReceiptShot image={image} must={mustPhoto} from={data?.photo_from || 5000} onImage={setImage} onError={rec.setError} />}
       <RecordError rec={rec} />
@@ -85,7 +87,7 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
         <RecordConfirm<{ state: string; warning: string | null }> rec={rec} safe={confirm.approval} title={confirm.approval ? 'طلب مصروف' : 'تأكيد مصروف'} path="/api/m/box/expense"
           label={confirm.approval ? 'أرسله للموافقة' : confirm.repeated ? 'سجّله مرة ثانية' : 'سجّل المصروف'}
           body={{ ...body, image: (!personal && image) || undefined, again: confirm.repeated > 0 }}
-          done={(r) => (r.warning ? { text: r.warning, tone: 'err' } : { text: r.state === 'waiting' ? 'أُرسل إلى المدير، وينتظر موافقته' : 'سُجّل المصروف وخرج من صندوقك' })} onDone={() => goTo('#box')}>
+          done={(r) => (r.warning ? { text: r.warning, tone: 'err' } : { text: r.state === 'waiting' ? 'أُرسل إلى المدير، وينتظر موافقته' : 'سُجّل المصروف وخرج من صندوقك' })} onDone={() => goTo(boxHome(me))}>
           {confirm.repeated ? <Note tone="warn" className="mt-2">في صندوقك اليوم مصروف بالمبلغ نفسه. أكّد فقط إن دفعت المبلغ مرة ثانية.</Note> : null}
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="المبلغ"><Amount value={value} className="font-display text-lg" /></KV>
@@ -96,7 +98,7 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
           </dl>
           <p className="text-sm text-muted">{confirm.approval
             ? (personal ? 'المبلغ فوق رصيد حسابك الجاري. ' : '') + 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
-            : (personal ? 'يُحسب على حسابك الجاري، ويعلم به المدير. ' : '') + 'يخرج المبلغ من صندوقك الآن، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.'}</p>
+            : (personal ? `يُحسب على حسابك${isAdmin ? '' : ' الجاري، ويعلم به المدير'}. ` : '') + `يخرج المبلغ من صندوقك الآن، وتستطيع حذفه ${isAdmin ? 'متى شئت' : 'اليوم فقط'}: المسه في قائمة الصندوق.`}</p>
         </RecordConfirm>
       ) : null}
     </RegisterShell>

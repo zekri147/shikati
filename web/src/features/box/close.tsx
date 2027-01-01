@@ -9,10 +9,11 @@ import { FormError, Note } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
-import { api, errText, isRefused } from '@/lib/api';
+import { api, errText, isRefused, type Me } from '@/lib/api';
 import { fmtDate, fmtDateTime, newRequestId, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
+import { boxHome } from '@/lib/places';
 import { cn } from '@/lib/utils';
 import { haptic } from '@/lib/motion';
 import { KV } from '@/features/cheques/pickers';
@@ -57,16 +58,17 @@ export function CloseLine({ c, today }: { c: Close | null; today: string }) {
   );
 }
 
-// في شاشة الموظف: زر الإقفال حين يلزم، أو نتيجة آخر إقفال. الزر قوي لا أحمر: الأحمر لأول عملية في أعلى الشاشة
+// في شاشة صاحب الصندوق: زر الإقفال حين يلزم، أو نتيجة آخر إقفال. الزر قوي لا أحمر: الأحمر لأول عملية في أعلى الشاشة.
+// boss: المدير في صندوقه (1/1/2027)، فالقرار قراره، وما بقي في زوهو عليه
 export const mustClose = (c: Close | null | undefined) => !!c && ['never', 'open', 'changed', 'recount'].includes(c.state);
-export function CloseStrip({ c, today, onSynced }: { c: Close; today: string; onSynced?: () => void }) {
+export function CloseStrip({ c, today, boss = false, onSynced }: { c: Close; today: string; boss?: boolean; onSynced?: () => void }) {
   if (c.state === 'idle') return null;
   const l = c.last;
   if (mustClose(c)) {
     const again = c.state === 'changed' || c.state === 'recount';
     return (
       <section className="mt-7" data-strip={c.state}>
-        {c.state === 'recount' ? <Note tone="warn" className="mb-2 text-base">طلب منك المدير أن تعدّ النقد من جديد. آخر عدّ: {l!.diff ? <Gap diff={l!.diff} /> : 'مطابق'}.</Note>
+        {c.state === 'recount' ? <Note tone="warn" className="mb-2 text-base">{boss ? 'عُدّ النقد من جديد.' : 'طلب منك المدير أن تعدّ النقد من جديد.'} آخر عدّ: {l!.diff ? <Gap diff={l!.diff} /> : 'مطابق'}.</Note>
           : c.state === 'changed' ? <Note tone="warn" className="mb-2 text-base">تغيّر صندوقك بعد إقفال {l!.day === today ? 'اليوم' : <Num>{fmtDate(l!.day)}</Num>}. عُدّ النقد من جديد.</Note>
             : c.state === 'open' && c.since < today ? <Note tone="warn" className="mb-2 text-base">لم تُقفل صندوقك منذ <Num>{fmtDate(c.since)}</Num>. يكفي عدّ واحد الآن.</Note> : null}
         <Button asChild variant="strong" size="lg" className="w-full"><a href="#box/close" data-op="close">{again ? 'أعد العدّ' : 'أقفلت اليوم'}</a></Button>
@@ -77,7 +79,7 @@ export function CloseStrip({ c, today, onSynced }: { c: Close; today: string; on
   const isToday = l!.day === today;
   const recount = c.state === 'diff' || isToday
     ? <Button asChild className="mt-3 w-full"><a href="#box/close" data-op="close">{c.state === 'diff' ? 'وجدت السبب، أعد العدّ' : 'أعد العدّ'}</a></Button> : null;
-  if (c.state === 'match') return <Matched key={l!.id} l={l!} z={c.zoho} isToday={isToday} onSynced={onSynced}>{recount}</Matched>;
+  if (c.state === 'match') return <Matched key={l!.id} l={l!} z={c.zoho} boss={boss} isToday={isToday} onSynced={onSynced}>{recount}</Matched>;
   const day = isToday ? <>أُقفل اليوم، <Num>{clock(l!.at)}</Num></> : <>آخر إقفال: <Num>{fmtDate(l!.day)}</Num></>;
   return (
     <section className="mt-7 bg-tile px-4 py-4" data-strip={c.state}>
@@ -85,7 +87,7 @@ export function CloseStrip({ c, today, onSynced }: { c: Close; today: string; on
         {c.state === 'diff' ? <TriangleAlert aria-hidden className="size-5 flex-none text-warning" /> : <Check aria-hidden className="size-5 flex-none" />}
         <span className="min-w-0"><Gap diff={l!.diff} /></span>
       </p>
-      <p className="mb-0 mt-1 text-sm text-muted">{day}{c.state === 'diff' ? <>. ينتظر قرار المدير.</> : <>. قبله {l!.decided_by || 'المدير'}.</>}</p>
+      <p className="mb-0 mt-1 text-sm text-muted">{day}{c.state === 'diff' ? <>. ينتظر قرار المدير.</> : <>. {boss ? 'حُفظ الفرق، ويزول حين تسجّله في زوهو' : `قبله ${l!.decided_by || 'المدير'}`}.</>}</p>
       {recount}
     </section>
   );
@@ -104,9 +106,14 @@ const ZOHO_LINE: Partial<Record<NonNullable<Zoho['state']> | 'offline', { text: 
   undone: { text: 'حُفظ إقفالك. تراجع المدير عن تسجيله في زوهو.', Icon: Clock },
   carry: { text: 'حُفظ إقفالك. يُسجَّل في زوهو بعد أن يسجّل المدير الفرق المقبول.', Icon: Clock },
 };
+const BOSS_LINE: typeof ZOHO_LINE = {
+  failed: { text: 'حُفظ إقفالك، ولم يُسجَّل في زوهو. السبب في «المطابقة في زوهو».', Icon: Clock },
+  undone: { text: 'حُفظ إقفالك. تراجعت عن تسجيله في زوهو.', Icon: Clock },
+  carry: { text: 'حُفظ إقفالك. يُسجَّل في زوهو بعد أن تسجّل فيه الفرق المقبول.', Icon: Clock },
+};
 
 // العدّ المطابق: ختم، ثم تسجيله في زوهو أمام الموظف. الختم يُطبع مرة واحدة، بعد العدّ مباشرة
-function Matched({ l, z, isToday, onSynced, children }: { l: Count; z?: Zoho; isToday: boolean; onSynced?: () => void; children: React.ReactNode }) {
+function Matched({ l, z, isToday, boss, onSynced, children }: { l: Count; z?: Zoho; isToday: boolean; boss: boolean; onSynced?: () => void; children: React.ReactNode }) {
   const [now, setNow] = useState<Zoho['state'] | 'offline'>(null);
   const [fresh] = useState(z?.state === 'todo');
   const asked = useRef(false);
@@ -118,7 +125,7 @@ function Matched({ l, z, isToday, onSynced, children }: { l: Count; z?: Zoho; is
       .then((r) => { setNow(r.zoho.state === 'todo' ? 'offline' : r.zoho.state); onSynced?.(); }, () => setNow('offline'));
   }, [z?.state, onSynced]);
   const state = z?.state === 'todo' ? now || 'todo' : z?.state;
-  const line = state ? ZOHO_LINE[state] : null;
+  const line = state ? (boss && BOSS_LINE[state]) || ZOHO_LINE[state] : null;
   return (
     <section className="cut mt-7 bg-tile px-4 py-4" data-strip="match" data-zoho={state || ''}>
       <div className="flex items-center justify-between gap-4">
@@ -226,7 +233,7 @@ export function ZohoCard({ z, box, onClose }: { z: Zoho; box: string; onClose: (
         </dl>
       ) : z.state === 'unknown' || z.state === 'pending' ? null : <p className="mb-0 mt-2 text-base">لا مطابقة سجّلها التطبيق لهذا الصندوق الآن.</p>}
       {note && !asking && !failed ? <Note tone={zohoBad(z) ? 'warn' : undefined} className="mt-3 text-base">{note}</Note> : null}
-      {asking ? <Note tone="warn" className="mt-3 text-base">تعود حركاتها غير مطابَقة، فيمكن تصحيحها أو حذفها. لا يتغيّر أي مبلغ ولا رصيد، ويبقى إقفال الموظف كما هو.</Note> : null}
+      {asking ? <Note tone="warn" className="mt-3 text-base">تعود حركاتها غير مطابَقة، فيمكن تصحيحها أو حذفها. لا يتغيّر أي مبلغ ولا رصيد، ويبقى الإقفال كما هو.</Note> : null}
       {failed ? <FormError>{failed}</FormError> : null}
       {asking && !failed ? (
         <ModalActions>
@@ -317,8 +324,9 @@ type GapData = {
   moves: Move[]; more: boolean; reason: string;
 };
 // ما ينقص خرج ولم يُسجَّل، وما يزيد دخل ولم يُسجَّل
+const GIVE = '#box/give';
 const FORGOT = {
-  less: [{ href: '#box/spend', label: 'صرفت', Icon: ArrowUpFromLine }, { href: '#box/give', label: 'سلّمت', Icon: ArrowRightLeft }],
+  less: [{ href: '#box/spend', label: 'صرفت', Icon: ArrowUpFromLine }, { href: GIVE, label: 'سلّمت', Icon: ArrowRightLeft }],
   more: [{ href: '#box/in', label: 'قبضت', Icon: ArrowDownToLine }],
 };
 const SHOWN = 6;
@@ -326,7 +334,9 @@ const SHOWN = 6;
 // المبلغ المعدود، والصفر مقبول: صندوق فارغ
 const parseCount = (s: string) => (/^\s*0+([.,]0*)?\s*$/.test(s) ? 0 : parseAmount(s));
 
-export function CloseForm() {
+export function CloseForm({ me }: { me: Me }) {
+  const isAdmin = me.user.role === 'admin';
+  const home = boxHome(me);
   const [amount, setAmount] = useState('');
   const [gap, setGap] = useState<GapData | null>(null);
   const [reason, setReason] = useState('');
@@ -351,7 +361,7 @@ export function CloseForm() {
     try {
       const r = await api<GapData>('/api/m/box/close', { method: 'POST', body: { request_id: requestId.current, counted, ...(gap ? { reason: why, seen: gap.diff } : {}) } });
       if (r.state === 'gap') { setGap(r); setReason((x) => x.trim() || r.reason); setLoud(false); window.scrollTo(0, 0); }
-      else { if (r.diff) toast('أُقفل الصندوق، ووصل الفرق إلى المدير'); goTo('#box'); }
+      else { if (r.diff) toast(isAdmin ? 'أُقفل الصندوق، وحُفظ الفرق وسببه' : 'أُقفل الصندوق، ووصل الفرق إلى المدير'); goTo(home); }
     } catch (e) {
       setError(errText(e));
       if (isRefused(e)) requestId.current = newRequestId();
@@ -361,7 +371,7 @@ export function CloseForm() {
 
   if (!gap) {
     return (
-      <RegisterShell title="أقفلت اليوم" onClose={() => goTo('#box')}
+      <RegisterShell title="أقفلت اليوم" onClose={() => goTo(home)}
         top={<p className="mb-0 mt-4 text-base text-muted">عُدّ كل النقد الذي في يدك، ثم اكتب مجموعه. لا تعدّ ما سلّمته لغيرك، ولو لم يؤكده بعد.</p>}>
         <BigInput ref={amountRef} label="كم معك في يدك الآن؟ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
         <p className="m-0 text-sm text-muted">إن لم يكن معك شيء فاكتب 0.</p>
@@ -373,7 +383,7 @@ export function CloseForm() {
   const rows = buildLedger(gap.moves, { receipts: [], handovers: [], expenses: [] }, false, false).map((e) => (e.date === gap.today ? e : { ...e, sub: [fmtDate(e.date), e.sub].filter(Boolean).join(' · ') }));
   const forgot = gap.diff < 0 ? FORGOT.less : FORGOT.more;
   return (
-    <RegisterShell title="أقفلت اليوم" onClose={() => goTo('#box')}
+    <RegisterShell title="أقفلت اليوم" onClose={() => goTo(home)}
       top={<div className="mt-4" data-result={gap.diff}>
         <p className="m-0 text-base text-muted">{gap.diff < 0 ? 'ناقص عمّا يجب أن يكون معك' : 'زائد عمّا يجب أن يكون معك'}</p>
         <Money big value={Math.abs(gap.diff)} />
@@ -388,13 +398,13 @@ export function CloseForm() {
       <section>
         <h2 className="m-0 mb-2 text-base font-bold">{gap.diff < 0 ? 'هل خرج نقد ولم تسجّله؟' : 'هل دخل نقد ولم تسجّله؟'}</h2>
         <div className="grid grid-cols-2 gap-2">
-          {forgot.map((a) => <Button key={a.href} asChild><a href={a.href} data-forgot={a.href}><a.Icon aria-hidden className="me-2 size-5" />{a.label}</a></Button>)}
+          {forgot.map((a) => <Button key={a.href} asChild><a href={isAdmin && a.href === GIVE ? GIVE + '/mine' : a.href} data-forgot={a.href}><a.Icon aria-hidden className="me-2 size-5" />{a.label}</a></Button>)}
           <Button data-recount className={forgot.length === 2 ? 'col-span-2' : ''} disabled={busy} onClick={recount}>أعد العدّ</Button>
         </div>
       </section>
       <section>
         <h2 className="m-0 mb-1 text-base font-bold">أو اكتب السبب وأقفل</h2>
-        <label className="flex flex-col gap-0.5 text-sm text-muted">سبب الفرق، يصل إلى المدير
+        <label className="flex flex-col gap-0.5 text-sm text-muted">{isAdmin ? 'سبب الفرق' : 'سبب الفرق، يصل إلى المدير'}
           <input ref={reasonRef} dir="auto" autoComplete="off" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)}
             className="h-12 w-full border-0 border-b-2 border-foreground bg-transparent px-0 text-base text-foreground outline-offset-4" />
         </label>
@@ -406,7 +416,7 @@ export function CloseForm() {
         {!all && rows.length > SHOWN ? <Button className="mt-2 w-full" onClick={() => setAll(true)}>عرض الباقي</Button> : null}
         {gap.more && (all || rows.length <= SHOWN) ? <p className="mb-0 mt-2 text-sm text-muted">هذه آخر الحركات. الأقدم في «الصندوق».</p> : null}
       </section>
-      <FormBar missing={missing} ready="يصل الفرق وسببه إلى المدير." loud={loud} busy={busy} busyLabel="جارٍ الإقفال…" label="أقفل مع الفرق" amount={null} onSubmit={submit} />
+      <FormBar missing={missing} ready={isAdmin ? 'يُحفظ الفرق وسببه، ويُحسب في الإقفال القادم.' : 'يصل الفرق وسببه إلى المدير.'} loud={loud} busy={busy} busyLabel="جارٍ الإقفال…" label="أقفل مع الفرق" amount={null} onSubmit={submit} />
     </RegisterShell>
   );
 }
