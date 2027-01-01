@@ -20,7 +20,7 @@ const trial = (): Plugin => ({
   closeBundle() {
     const f = r('./dist/manifest.webmanifest');
     const m = JSON.parse(readFileSync(f, 'utf8'));
-    writeFileSync(f, JSON.stringify({ ...m, name: `${TRIAL_NAME} — إيلوناك`, short_name: TRIAL_NAME, theme_color: '#1a1a1a' }, null, 2));
+    writeFileSync(f, JSON.stringify({ ...m, name: `${TRIAL_NAME} — إيلوناك`, short_name: TRIAL_NAME, background_color: '#1a1a1a', theme_color: '#1a1a1a' }, null, 2));
     cpSync(r('./web/trial/icons'), r('./dist/icons'), { recursive: true });
   },
 });
