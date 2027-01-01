@@ -3,6 +3,7 @@
 // والمدير من صندوقه (1/1/2027) دون حد ولا موافقة (limit فارغ).
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ المصروف.
 // «مصروفي الشخصي» لأمين وإسماعيل وحدهما (1/1/2027): دون صورة ولا اختيار حساب. فوري ضمن رصيد حسابه الجاري، وفوقه ينتظر الموافقة.
+// و«راتب سمير» لهما أيضاً (1/1/2027): المبلغ وحده. فوري ضمن ما بقي له، وفوقه ينتظر الموافقة.
 import { useEffect, useRef, useState } from 'react';
 import { Camera, ImageIcon } from 'lucide-react';
 import { Amount, Num } from '@/components/ltr';
@@ -25,10 +26,11 @@ const PHOTO_SIDE = 1400;
 
 type Pick = { id: string; title: string; hint?: string | null };
 type Kind = Pick & { cars: Pick[] | null };
-type Options = { available: number; held: number; limit: number | null; photo_from: number; note_min: number; personal: boolean; kinds: Kind[] };
-type Preview = { label: string; approval: boolean; repeated: number; after: number };
+type Options = { available: number; held: number; limit: number | null; photo_from: number; note_min: number; personal: boolean; salary: boolean; kinds: Kind[] };
+type Preview = { label: string; approval: boolean; repeated: number; owed: number | null; after: number };
 
 const PERSONAL: Kind = { id: 'personal', title: 'مصروفي الشخصي', hint: 'على حسابك، لا على الشركة', cars: null };
+const SALARY: Kind = { id: 'salary', title: 'راتب سمير', hint: null, cars: null };
 
 type Saved = { kind: Kind | null; car: Pick | null; amount: string; note: string };
 
@@ -46,22 +48,33 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
   useEffect(() => { document.title = 'صرفت من الصندوق'; window.scrollTo(0, 0); api<Options>('/api/m/box/expense/options').then(setData).catch((e) => rec.setError(errText(e))); }, []);
   useFixedBottom(112, true);
   // ما عاد من المسودة قد يكون المدير أغلقه بعدها أو غيّر زوهو اسمه: القائمة التي وصلت الآن هي الحكم
-  const kinds = data ? [...(data.personal ? [PERSONAL] : []), ...data.kinds] : [];
+  const kinds = data ? [...(data.personal ? [PERSONAL] : []), ...(data.salary ? [SALARY] : []), ...data.kinds] : [];
   const kind = pickedKind && data ? kinds.find((k) => k.id === pickedKind.id) || null : pickedKind;
   const car = pickedCar && data ? kind?.cars?.find((c) => c.id === pickedCar.id) || null : pickedCar;
   useKeep(draft, { kind, car, amount, note }, !!(kind || amount || note), image, setImage);
 
   const value = parseAmount(amount);
   const personal = kind?.id === PERSONAL.id;
-  const mustPhoto = !personal && !!data && !!value && value > data.photo_from;
+  const salary = kind?.id === SALARY.id;
+  // ما بقي لسمير: يُقرأ من زوهو حين يُختار راتبه. null: تعذّرت قراءته، والمعاينة تقرؤه من جديد
+  const [owed, setOwed] = useState<number | null>();
+  useEffect(() => {
+    if (!salary) return;
+    let live = true;
+    setOwed(undefined);
+    api<{ owed: number }>('/api/m/box/expense/salary').then((r) => live && setOwed(r.owed), () => live && setOwed(null));
+    return () => { live = false; };
+  }, [salary]);
+  const noun = salary ? 'الراتب' : 'المصروف';
+  const mustPhoto = !personal && !salary && !!data && !!value && value > data.photo_from;
   const over = !!data && !!value && value > data.available;
   const missing: string[] = [];
   if (!kind) missing.push('النوع');
   if (kind?.cars && !car) missing.push('السيارة');
   if (!value) missing.push('المبلغ');
-  if (note.trim().length < (data?.note_min || 3)) missing.push('الوصف');
+  if (!salary && note.trim().length < (data?.note_min || 3)) missing.push('الوصف');
   if (mustPhoto && !image) missing.push('صورة الوصل');
-  const body = { kind: kind?.id, car: car?.id, amount: value, note };
+  const body = { kind: kind?.id, car: car?.id, amount: value, note: salary ? undefined : note };
 
   const { confirm, ...rec } = useRecord<Preview>({
     draft, missing, lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة، ' + (isAdmin ? 'واحسمها من «الإدارة»، ثم «التحقق».' : 'وأخبر المدير ليتحقق.'),
@@ -79,29 +92,33 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
       {kind?.cars ? <PickField label="السيارة" placeholder="لأي سيارة؟" value={car} options={kind.cars} onChange={setCar} /> : null}
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>
-        : personal ? isAdmin ? null : <p className="-mt-2 mb-0 text-sm text-muted">إن كان أكبر من رصيد حسابك الجاري، ينتظر موافقة المدير.</p>
+        : salary ? (
+          <p className="-mt-2 mb-0 text-sm text-muted">{owed === undefined ? 'جارٍ قراءة ما بقي له…' : owed === null ? 'تعذّرت قراءة ما بقي له.' : owed > 0 ? <>بقي له <Amount value={owed} className="font-semibold text-foreground" /></> : 'لم يبقَ له شيء من راتبه.'}
+            {typeof owed === 'number' && (!owed || (value && value > owed)) ? <span className="block">{owed ? 'المبلغ فوق ما بقي له' : 'أي مبلغ الآن'}، ينتظر موافقة المدير.</span> : null}</p>
+        ) : personal ? isAdmin ? null : <p className="-mt-2 mb-0 text-sm text-muted">إن كان أكبر من رصيد حسابك الجاري، ينتظر موافقة المدير.</p>
         : data?.limit && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
-      <TextLine label={personal ? 'الوصف: فيمَ صرفته' : 'الوصف: ماذا دفعت ولمن'} field="الوصف" maxLength={150} value={note} onChange={setNote} />
-      {personal ? null : <ReceiptShot image={image} must={mustPhoto} from={data?.photo_from || 5000} onImage={setImage} onError={rec.setError} />}
+      {salary ? null : <TextLine label={personal ? 'الوصف: فيمَ صرفته' : 'الوصف: ماذا دفعت ولمن'} field="الوصف" maxLength={150} value={note} onChange={setNote} />}
+      {personal || salary ? null : <ReceiptShot image={image} must={mustPhoto} from={data?.photo_from || 5000} onImage={setImage} onError={rec.setError} />}
       <RecordError rec={rec} />
-      <FormBar {...rec.bar} busyLabel="جارٍ قراءة الرصيد…" label="سجّل المصروف" amount={value} />
+      <FormBar {...rec.bar} busyLabel="جارٍ قراءة الرصيد…" label={`سجّل ${noun}`} amount={value} />
       {confirm && value ? (
         // ما ينتظر الموافقة لا يكتب في زوهو: معرّفه يمنع التكرار، فتصح إعادة المحاولة بعد انقطاع الشبكة
-        <RecordConfirm<{ state: string; warning: string | null }> rec={rec} safe={confirm.approval} title={confirm.approval ? 'طلب مصروف' : 'تأكيد مصروف'} path="/api/m/box/expense"
-          label={confirm.approval ? 'أرسله للموافقة' : confirm.repeated ? 'سجّله مرة ثانية' : 'سجّل المصروف'}
-          body={{ ...body, image: (!personal && image) || undefined, again: confirm.repeated > 0 }}
-          done={(r) => (r.warning ? { text: r.warning, tone: 'err' } : { text: r.state === 'waiting' ? 'أُرسل إلى المدير، وينتظر موافقته' : 'سُجّل المصروف وخرج من صندوقك' })} onDone={() => goTo(boxHome(me))}>
+        <RecordConfirm<{ state: string; warning: string | null }> rec={rec} safe={confirm.approval} title={salary ? (confirm.approval ? 'طلب دفع راتب' : 'تأكيد دفع راتب') : confirm.approval ? 'طلب مصروف' : 'تأكيد مصروف'} path="/api/m/box/expense"
+          label={confirm.approval ? 'أرسله للموافقة' : confirm.repeated ? 'سجّله مرة ثانية' : `سجّل ${noun}`}
+          body={{ ...body, image: (!personal && !salary && image) || undefined, again: confirm.repeated > 0 }}
+          done={(r) => (r.warning ? { text: r.warning, tone: 'err' } : { text: r.state === 'waiting' ? 'أُرسل إلى المدير، وينتظر موافقته' : `سُجّل ${noun} وخرج من صندوقك` })} onDone={() => goTo(boxHome(me))}>
           {confirm.repeated ? <Note tone="warn" className="mt-2">في صندوقك اليوم مصروف بالمبلغ نفسه. أكّد فقط إن دفعت المبلغ مرة ثانية.</Note> : null}
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="المبلغ"><Amount value={value} className="font-display text-lg" /></KV>
             <KV label="النوع"><bdi>{personal ? PERSONAL.title : confirm.label}</bdi></KV>
-            <KV label="الوصف"><bdi>{note.trim()}</bdi></KV>
-            {personal ? null : <KV label="صورة الوصل">{image ? 'موجودة' : 'دون صورة'}</KV>}
+            {salary ? null : <KV label="الوصف"><bdi>{note.trim()}</bdi></KV>}
+            {confirm.owed === null ? null : <KV label={confirm.approval ? 'ما بقي لسمير' : 'يبقى لسمير بعده'}><Amount value={confirm.approval ? confirm.owed : confirm.owed - value} /></KV>}
+            {personal || salary ? null : <KV label="صورة الوصل">{image ? 'موجودة' : 'دون صورة'}</KV>}
             <KV label={confirm.approval ? 'المتاح لك بعده' : 'يبقى لك بعده'}><Amount value={confirm.after} /></KV>
           </dl>
           <p className="text-sm text-muted">{confirm.approval
-            ? (personal ? 'المبلغ فوق رصيد حسابك الجاري. ' : '') + 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
-            : (personal ? `يُحسب على حسابك${isAdmin ? '' : ' الجاري، ويعلم به المدير'}. ` : '') + `يخرج المبلغ من صندوقك الآن، وتستطيع حذفه ${isAdmin ? 'متى شئت' : 'اليوم فقط'}: المسه في قائمة الصندوق.`}</p>
+            ? (personal ? 'المبلغ فوق رصيد حسابك الجاري. ' : salary ? 'المبلغ فوق ما بقي لسمير من راتبه. ' : '') + 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
+            : (personal ? `يُحسب على حسابك${isAdmin ? '' : ' الجاري، ويعلم به المدير'}. ` : salary ? 'يصل إشعار إلى المدير. ' : '') + `يخرج المبلغ من صندوقك الآن، وتستطيع حذفه ${isAdmin ? 'متى شئت' : 'اليوم فقط'}: المسه في قائمة الصندوق.`}</p>
         </RecordConfirm>
       ) : null}
     </RegisterShell>
@@ -136,7 +153,7 @@ function ReceiptShot({ image, must, from, onImage, onError }: { image: string; m
 }
 
 export type Expense = {
-  id: string; txn: string | null; personal: boolean; account: string | null; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; kind: string; amount: number; note: string; by: string | null; box: string; date: string; at: string;
+  id: string; txn: string | null; personal: boolean; salary: boolean; account: string | null; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; kind: string; amount: number; note: string; by: string | null; box: string; date: string; at: string;
   again: boolean; photo: 'none' | 'held' | 'sent'; decided_by: string | null; approve: boolean; cancel: boolean; remove: boolean; resend: boolean; message: string | null; blocker: string | null;
 };
 export const kindOf = (x: Expense) => (x.personal ? 'مصروف شخصي' : x.kind);
@@ -188,19 +205,19 @@ export function ExpenseCard({ x, isAdmin, onClose }: { x: Expense; isAdmin: bool
         <KV label="المبلغ"><Amount value={x.amount} className="font-display text-lg" /></KV>
         <KV label="النوع"><bdi>{kindOf(x)}</bdi></KV>
         {x.account && x.state === 'done' ? <KV label="الحساب"><bdi>{x.account}</bdi></KV> : null}
-        <KV label="الوصف"><bdi>{x.note}</bdi></KV>
+        {x.note ? <KV label="الوصف"><bdi>{x.note}</bdi></KV> : null}
         <KV label="التاريخ"><Num>{fmtDate(x.date)}</Num></KV>
         {isAdmin ? <KV label="الصندوق"><bdi>{x.box}</bdi></KV> : null}
         {isAdmin ? <KV label="سجّله">{x.by}</KV> : null}
         {x.state === 'done' && x.decided_by ? <KV label="وافق عليه">{x.decided_by}</KV> : null}
-        {photo || x.personal ? null : <KV label="صورة الوصل">دون صورة</KV>}
+        {photo || x.personal || x.salary ? null : <KV label="صورة الوصل">دون صورة</KV>}
       </dl>
       {photo && !asking ? noPhoto ? <p className="text-sm text-muted">تعذّر تحميل صورة الوصل.</p> : (
         <button type="button" onClick={() => setView(true)} className="mt-3 block w-full" aria-label="تكبير صورة الوصل">
           <img src={photo} alt="صورة الوصل" onError={() => setNoPhoto(true)} className="block max-h-[180px] min-h-20 w-full border border-line bg-surface-alt object-contain" />
         </button>
       ) : null}
-      {x.approve && !asking && !failed ? <p className="mb-0 mt-3 text-base">بعد الموافقة يخرج المبلغ من {x.box} ويُسجَّل في زوهو{x.personal ? <> على <bdi>{x.account}</bdi>، لأن رصيد حسابه الجاري لا يكفيه. إن صار يكفيه عند الموافقة سُجّل عليه</> : null}.</p> : null}
+      {x.approve && !asking && !failed ? <p className="mb-0 mt-3 text-base">بعد الموافقة يخرج المبلغ من {x.box} ويُسجَّل في زوهو{x.personal ? <> على <bdi>{x.account}</bdi>، لأن رصيد حسابه الجاري لا يكفيه. إن صار يكفيه عند الموافقة سُجّل عليه</> : x.salary ? '. وهو فوق ما كان باقياً لسمير من راتبه حين طُلب' : null}.</p> : null}
       {notes[x.state] && !asking ? <Note tone={x.state === 'unknown' ? 'warn' : undefined} className="mt-3">{notes[x.state]}</Note> : null}
       {x.resend && !asking ? <Note tone="warn" className="mt-3">المصروف مسجَّل، وصورة وصله لم تصل إلى زوهو.</Note> : null}
       {x.message && x.state === 'waiting' && !failed && !asking ? <Note tone="warn" className="mt-3">آخر محاولة: {x.message}</Note> : null}

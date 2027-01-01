@@ -250,6 +250,23 @@ async function personal() {
   await b.waitFor(); await b.dblclick();
   await p.waitForFunction(() => location.hash === '#box'); await settle(p);
   ok('لمستان: تحويل واحد، وسطره باسمه في الصندوق', (await made()) === 'FUND' && (await p.locator('main [data-entry=expense]').filter({ hasText: 'مصروفي الشخصي' }).count()) === 1, await made());
+  // راتب سمير: المبلغ وحده، وما بقي له ظاهر قبل الدفع
+  await kinds(p); await p.locator('[role=dialog]').getByText('راتب سمير').click();
+  await p.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await p.locator('main').getByText(/^بقي له/).waitFor();
+  await field(p, 'المبلغ').fill('20001');
+  ok('راتب سمير: فوق ما بقي له يُذكر أنه ينتظر الموافقة', (await p.locator('main').innerText()).includes('ينتظر موافقة المدير'));
+  await field(p, 'المبلغ').fill('8000');
+  ok('لا وصف ولا صورة', !(await p.locator('main [data-field="صورة الوصل"], main [data-field="الوصف"]').count()) && !(await p.locator('.formbar').innerText()).includes('ينقص') && !(await p.locator('main').innerText()).includes('ينتظر موافقة'));
+  await p.locator('.formbar button').click();
+  const s = p.locator('[role=dialog]').getByRole('button', { name: 'سجّل الراتب', exact: true });
+  await s.waitFor(); await s.dblclick();
+  await p.waitForFunction(() => location.hash === '#box'); await settle(p);
+  const paid = (await (await fetch(Z + '/__log')).json()).filter((l) => /^EXPENSE .*راتب سمير/.test(l)).length;
+  // القائمة المحفوظة تظهر أولاً، ثم الجديدة
+  const line = p.locator('main [data-entry=expense]').filter({ hasText: 'دفعت راتب سمير' });
+  await line.first().waitFor().catch(() => {});
+  ok('لمستان: مصروف واحد، وسطره باسمه', paid === 1 && (await line.count()) === 1, [paid, await p.locator('main').innerText()]);
   await c.close();
   const y = await open('yacine');
   ok('ولا يراه ياسين بين الأنواع', !(await (await kinds(y.p)).count()) && (await y.p.locator('[role=dialog]').getByText('Transport of Goods').count()) === 1);

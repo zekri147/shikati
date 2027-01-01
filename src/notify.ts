@@ -10,6 +10,7 @@ import { hasSubscribers, notifyMany, notifySafe, type PushMessage } from './push
 import { processBankNotices } from './modules/bankmail';
 import { cleanPhotos } from './modules/cashexpense';
 import { newAccounts, syncAccounts } from './modules/expenseaccounts';
+import { SALARY } from './modules/salary';
 import { closeStates, syncCloses } from './modules/boxclose';
 import { admins as adminIds, confirmers } from './modules/cashhandover';
 import { isTrial } from './trial';
@@ -155,14 +156,15 @@ export async function notifyExpense(env: Env, actor: User, kind: 'ask' | 'approv
     const m = money(r.amount);
     const name = r.to_account ? 'مصروف شخصي' : `\u2068${r.kind}\u2069`;
     const note = `\u2068${r.note}\u2069`;
+    const salary = r.kind === SALARY.kind;
     const text: Record<typeof kind, [string, string]> = {
-      ask: ['مصروف ينتظر موافقتك', `${r.display_name}: ${name}، ${m}. ${r.to_account ? `${note}. فوق رصيد حسابه الجاري: وافق أو ارفض.` : 'راجع الوصف والوصل، ثم وافق أو ارفض.'}`],
-      // المصروف الشخصي ضمن رصيد الحساب الجاري: سُجّل دون موافقة، فيعرف به المدير
-      done: ['مصروف شخصي', `سجّل ${r.display_name} ${m}: ${note}. من رصيد حسابه الجاري.`],
+      ask: ['مصروف ينتظر موافقتك', `${r.display_name}: ${name}، ${m}. ${r.to_account ? `${note}. فوق رصيد حسابه الجاري: وافق أو ارفض.` : salary ? 'فوق ما بقي له: وافق أو ارفض.' : 'راجع الوصف والوصل، ثم وافق أو ارفض.'}`],
+      // ضمن رصيد الحساب الجاري، أو ما بقي من الراتب: سُجّل دون موافقة، فيعرف به المدير
+      done: salary ? [r.kind, `دفع له ${r.display_name} ${m} من صندوقه.`] : ['مصروف شخصي', `سجّل ${r.display_name} ${m}: ${note}. من رصيد حسابه الجاري.`],
       approve: ['وُوفق على مصروفك', `وافق ${actor.display_name} على ${name}، ${m}، فخرج المبلغ من صندوقك.`],
       refuse: ['رُفض مصروفك', `رفض ${actor.display_name} ${name}، ${m}${r.message ? `: ${r.message}` : ''}. لم يُسجَّل شيء.`],
     };
-    await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: EXPENSE_URL, tag: kind === 'done' ? 'expense-personal' : kind === 'ask' ? 'expense-in' : 'expense-out', chime: kind !== 'done' });
+    await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: EXPENSE_URL, tag: kind === 'done' ? (salary ? 'expense-salary' : 'expense-personal') : kind === 'ask' ? 'expense-in' : 'expense-out', chime: kind !== 'done' });
   } catch (e) {
     console.error('notify expense', e instanceof Error ? e.message : e);
   }
