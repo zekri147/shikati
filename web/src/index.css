@@ -293,6 +293,38 @@ html[data-vt="back"]::view-transition-new(root) { animation: 240ms var(--ease-ou
   html, body { overscroll-behavior-y: contain; }
 }
 
+/* ——— افتتاحية الشعار (بطلب ZEKRI يوم 1/1/2027، خارج حدود المدد أعلاه) ———
+   تبدأ من شكل شاشة الفتح في أندرويد (رمز أبيض في وسط الأحمر): الرمز ينتقل إلى مكانه، ثم تصعد الحروف، ثم ينسحب الأحمر بحافة 45 درجة.
+   الحركة بـ transform وopacity وحدهما، فتبقى سلسة والتطبيق يُحمَّل تحتها. */
+#intro { display: none; --intro-bg: var(--brand); }
+html[data-trial] #intro { --intro-bg: var(--black); }
+html.intro #intro { display: block; position: fixed; inset: 0; z-index: 100; overflow: hidden; direction: ltr; }
+html.intro body { overflow: hidden; }
+.intro-panel { position: absolute; top: 0; bottom: 0; left: 0; width: calc(100vw + 100vh); background: var(--intro-bg); clip-path: polygon(0 0, 100% 0, 100vw 100%, 0 100%); }
+.intro-logo { position: absolute; top: 50%; left: 50%; width: min(68vw, 340px); aspect-ratio: 270.91 / 50.01; transform: translate(-50%, -50%); }
+.intro-logo svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: var(--white); }
+.intro-word { position: absolute; inset: 0; overflow: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .intro-e { transform-origin: 7.2% 57%; animation: intro-e 520ms cubic-bezier(.7, 0, .2, 1) 300ms both; }
+  .intro-l { animation: intro-l 480ms var(--ease-out-quick) both; }
+  .intro-l:nth-child(1) { animation-delay: 680ms; }
+  .intro-l:nth-child(2) { animation-delay: 760ms; }
+  .intro-l:nth-child(3) { animation-delay: 840ms; }
+  .intro-l:nth-child(4) { animation-delay: 920ms; }
+  .intro-l:nth-child(5) { animation-delay: 1000ms; }
+  .intro-r { animation: fade-in 200ms ease-out 1400ms both; }
+  .intro-panel { animation: intro-out 500ms cubic-bezier(.7, 0, .3, 1) 2200ms both; }
+  .intro-logo { animation: intro-logo-out 260ms ease-in 2160ms both; }
+  html.intro-skip .intro-panel { animation: intro-skip 280ms ease-in both; }
+  html.intro-skip .intro-logo { animation: fade-out 120ms ease-in both; }
+}
+/* الرمز في وسط الشاشة: مركزه في الشعار 7.2% عرضاً و57% ارتفاعاً */
+@keyframes intro-e { from { transform: translate(42.8%, -7%) scale(2); } }
+@keyframes intro-l { from { transform: translateY(105%); } }
+@keyframes intro-out { to { transform: translateX(-100%); } }
+@keyframes intro-skip { to { transform: translateX(-100%); } }
+@keyframes intro-logo-out { to { opacity: 0; transform: translate(calc(-50% - 24vw), -50%); } }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }

@@ -2,7 +2,7 @@
 // لا يحفظ أبداً بيانات الشيكات ولا الصفحات المحمية ولا أي طلب إلى /api.
 // آخر البيانات للعرض الفوري تحفظها الواجهة نفسها (web/src/lib/cache.ts)، وتُحدَّث من الخادم عند كل فتح.
 const VERSION = 'shikati-v116';
-const STATIC = /^\/(assets|fonts|img|icons)\//;
+const STATIC = /^\/(assets|fonts|img|icons)\/|^\/intro\.js$/;
 
 self.addEventListener('install', () => self.skipWaiting());
 

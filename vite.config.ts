@@ -25,9 +25,15 @@ const trial = (): Plugin => ({
   },
 });
 
+// افتتاحية الشعار (web/intro.html) في صفحتي التطبيق والدخول
+const intro = (): Plugin => ({
+  name: 'midani-intro',
+  transformIndexHtml: { order: 'pre', handler: (html) => html.replace('<!-- intro -->', () => readFileSync(r('./web/intro.html'), 'utf8').replace(/<!--[\s\S]*?-->\s*/g, '')) },
+});
+
 export default defineConfig(({ mode }) => ({
   root: r('./web'),
-  plugins: [react(), tailwindcss(), ...(mode === 'trial' ? [trial()] : [])],
+  plugins: [react(), tailwindcss(), intro(), ...(mode === 'trial' ? [trial()] : [])],
   resolve: {
     alias: [
       { find: '@', replacement: r('./web/src') },
