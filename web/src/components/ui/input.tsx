@@ -26,7 +26,8 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, Omit<React.Input
   const [shown, setShown] = React.useState(false);
   return (
     <span className="relative block">
-      <Input ref={ref} type={shown ? 'text' : 'password'} className={cn('pe-12', className)} {...props} />
+      {/* pl لا pe: العين يساراً دائماً، والحقل قد يكون باتجاه لاتيني فينقلب طرفه وتغطي ما كُتب */}
+      <Input ref={ref} type={shown ? 'text' : 'password'} className={cn('pl-12', className)} {...props} />
       <button type="button" onClick={() => setShown(!shown)} aria-pressed={shown} aria-label={shown ? 'إخفاء الرمز السري' : 'إظهار الرمز السري'}
         className="absolute inset-y-0 end-0 flex w-11 items-center justify-center text-muted active:bg-surface-alt">
         {shown ? <EyeOff aria-hidden className="size-5" /> : <Eye aria-hidden className="size-5" />}

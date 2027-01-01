@@ -35,7 +35,7 @@ const REQUEST_RE = /^[a-zA-Z0-9-]{16,64}$/;
 // والموقع من فرع صاحب الصندوق (users.branch)، يختاره المدير مع ربط الصندوق
 const branchOf = async (env: Env, box: string): Promise<string | undefined> =>
   LOCATIONS[(await env.DB.prepare('SELECT branch FROM users WHERE box_account = ?').bind(box).first<string>('branch')) || '']?.id;
-const NO_BRANCH = 'لم يُحدَّد فرع صاحب هذا الصندوق. لم يُسجَّل شيء. يحدده المدير من «المستخدمون»، ثم «ربط الصندوق».';
+const NO_BRANCH = 'لم يُحدَّد فرع صاحب هذا الصندوق. لم يُسجَّل شيء. يحدده المدير من «الموظفون»، ثم «ربط الصندوق».';
 
 const str = (v: unknown) => String(v ?? '').trim();
 const round2 = (n: number) => Math.round(n * 100) / 100;

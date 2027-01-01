@@ -90,7 +90,7 @@ export async function linkedBox(env: Env, user: User): Promise<string> {
 export async function boxOf(env: Env, user: User): Promise<Box> {
   const id = await linkedBox(env, user);
   if (!id) throw new HttpError(409, user.role === 'admin'
-    ? 'لم تربط صندوقك بحسابك بعد. اربطه من «الإدارة»، ثم «المستخدمون».' : 'لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».');
+    ? 'لم تربط صندوقك بحسابك بعد. اربطه من «الإدارة»، ثم «الموظفون».' : 'لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «الموظفون».');
   const box = (await listBoxes(env)).data.find((b) => b.id === id);
   if (!box || !isStaffBox(box)) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
   return box;

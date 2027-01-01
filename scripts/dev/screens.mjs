@@ -452,7 +452,7 @@ async function boxes() {
   ok('يُحفظ، ويخرج من الجديدة', await box.waitFor({ state: 'detached' }).then(() => true, () => false));
   const y = await open('yacine');
   await jump(y.p, '#box');
-  await y.p.locator('[data-others] a').click();
+  await y.p.locator('[data-others] a').filter({ hasText: 'Karim' }).click();
   await y.p.waitForFunction(() => /Karim/.test(document.querySelector('main h1')?.textContent || ''));
   await settle(y.p);
   ok('من أُذن له يفتحه دون أزرار تسجيل', !(await y.p.locator('main [data-op]').count()));
@@ -462,11 +462,40 @@ async function boxes() {
   await y.c.close(); await c.close();
 }
 
+// ——— صفحة الموظف: إذن يتغيّر منها، وموظف جديد «يعمل مثل» زميله ———
+async function staff() {
+  const { c, p } = await open('admin1');
+  await jump(p, '#admin/users');
+  await p.locator('.user-row').filter({ hasText: 'yacine' }).click();
+  await p.waitForFunction(() => /ياسين/.test(document.querySelector('main h1')?.textContent || ''));
+  await settle(p);
+  await p.getByRole('button', { name: /^يرى رصيد/ }).click();
+  const sheet = p.locator('[role=dialog]');
+  await sheet.getByRole('switch', { name: 'يرى رصيد COFFER ALGER' }).click();
+  ok('صفحة الموظف: الإذن يُحفظ فور لمسه', await sheet.locator('[role=switch][aria-checked=true][aria-label="يرى رصيد COFFER ALGER"]').waitFor().then(() => true, () => false));
+  await sheet.getByRole('button', { name: 'إغلاق' }).click();
+  await sheet.waitFor({ state: 'detached' });
+  ok('ويظهر في سطره', (await p.getByRole('button', { name: /^يرى رصيد/ }).innerText()).includes('COFFER ALGER'));
+  await p.getByRole('button', { name: 'رجوع' }).click();
+  await p.waitForFunction(() => location.hash === '#admin/users');
+  await p.getByRole('button', { name: 'أضف موظفاً' }).click();
+  await p.getByLabel('الاسم', { exact: true }).fill('كريم');
+  await p.getByLabel('اسم الدخول').fill('karim');
+  await p.locator('main input[type=password]').fill('KarimPass123');
+  await p.getByLabel(/^رمز المندوب/).fill('KARIM');
+  await p.getByLabel('يعمل مثل').selectOption({ label: 'ياسين' });
+  await p.waitForFunction(() => /للموردين/.test(document.querySelector('[data-summary]')?.textContent || '') && !document.querySelector('main button[type=submit]').disabled);
+  ok('موظف جديد: الملخّص يقول ما سيراه قبل الحفظ', (await p.locator('[data-summary]').innerText()).includes('دون صندوق'));
+  await p.getByRole('button', { name: 'أضف كريم' }).click();
+  ok('وبعد إضافته تُفتح صفحته', await p.waitForFunction(() => /^#admin\/users\/\d+$/.test(location.hash) && /كريم/.test(document.querySelector('main h1')?.textContent || '')).then(() => true, () => false));
+  await c.close();
+}
+
 const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, false, e.message.split('\n').slice(0, 3).join(' ')));
 // وحدها أولاً: توقيتها يختل إن شاركها غيرها المعالج
 await guarded('الافتتاحية', intro());
 await Promise.all([
-  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#box/mine', '#box/in', '#box/spend', '#box/give/mine', '#coll', '#s/admin', '#admin/accounts', '#s/me'])),
+  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#box/mine', '#box/in', '#box/spend', '#box/give/mine', '#coll', '#s/admin', '#admin/accounts', '#admin/users', '#s/me'])),
   guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#coll', '#s/me'])),
   guarded('المسودة', drafts()),
   guarded('النماذج', forms()),
@@ -476,6 +505,7 @@ await Promise.all([
   guarded('صندوق المدير', own()),
   guarded('الحسابات', accounts()),
   guarded('الصناديق', boxes()),
+  guarded('الموظفون', staff()),
 ]);
 await browser.close();
 end('نجح فحص الشاشات');

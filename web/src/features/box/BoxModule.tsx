@@ -152,7 +152,7 @@ function AllBoxes({ me }: { me: Me }) {
 
 // المدير دون صندوق: يربطه بنفسه، ولا يُستنتج من اسمه
 const LinkHint = () => (
-  <p className="mb-0 mt-4 text-sm text-muted">لتسجّل في صندوقك ما تقبضه وتصرفه وتسلّمه: افتح <a href="#admin/users" data-link-box className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4">المستخدمون</a>، ثم اسمك، ثم «ربط الصندوق».</p>
+  <p className="mb-0 mt-4 text-sm text-muted">لتسجّل في صندوقك ما تقبضه وتصرفه وتسلّمه: افتح <a href="#admin/users" data-link-box className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4">الموظفون</a>، ثم اسمك، ثم «ربط الصندوق».</p>
 );
 
 // ما ينتظر جواب المستخدم بأزراره، ثم ما سجّله ولم ينتهِ
@@ -239,7 +239,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
       {d && !review ? <IconActs items={acts(boss)} /> : null}
     </Head>
   );
-  if (data && !data.linked) return <>{head}{boss ? <LinkHint /> : <Note tone="warn" className="mt-4">لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».</Note>}</>;
+  if (data && !data.linked) return <>{head}{boss ? <LinkHint /> : <Note tone="warn" className="mt-4">لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «الموظفون».</Note>}</>;
   if (!d) return <>{head}{error ? <ErrorBox onRetry={() => load(true)}>{error}</ErrorBox> : <SkeletonList rows={7} />}</>;
   const pick = (e: Entry, refuse?: boolean) => setPicked({ e, refuse });
   const c = d.close || null;

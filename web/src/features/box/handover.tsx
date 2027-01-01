@@ -64,7 +64,7 @@ function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Sav
   const targets = all.filter((b) => !isAdmin || !from || canPair(from, b));
 
   const { confirm, ...rec } = useRecord<Preview>({
-    draft, missing, check: () => (own && !from ? (data ? 'صندوقك غير مربوط بحسابك، أو أُوقف في زوهو. راجع «المستخدمون».' : 'جارٍ تحميل صندوقك. حاول بعد لحظة.') : null), lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة قبل أن تُحسم من «التحقق».',
+    draft, missing, check: () => (own && !from ? (data ? 'صندوقك غير مربوط بحسابك، أو أُوقف في زوهو. راجع «الموظفون».' : 'جارٍ تحميل صندوقك. حاول بعد لحظة.') : null), lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة قبل أن تُحسم من «التحقق».',
     preview: () => api<Preview>('/api/m/box/handover/preview', { method: 'POST', body }),
   });
 

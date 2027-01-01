@@ -44,13 +44,14 @@ export async function newBoxes(env: Env): Promise<Box[]> {
 const openRule = (env: Env, account: string) => env.DB.prepare(
   'INSERT INTO box_rules (account_id, open, give_all) VALUES (?, 1, 1) ON CONFLICT (account_id) DO UPDATE SET open = 1, give_all = 1 WHERE open = 0').bind(account);
 // صاحب الصندوق لا يسلّم إلى نفسه، ويراه دون إذن
-const dropSelf = (env: Env, account: string, user: number) => env.DB.prepare('DELETE FROM box_users WHERE account_id = ? AND user_id = ?').bind(account, user);
-export const linkRows = (env: Env, user: number, account: string, branch: string) => [
-  env.DB.prepare('UPDATE users SET box_account = ?, branch = ? WHERE id = ?').bind(account, branch, user),
+const dropSelf = (env: Env, account: string, username: string) => env.DB.prepare('DELETE FROM box_users WHERE account_id = ? AND user_id = (SELECT id FROM users WHERE username = ?)').bind(account, username);
+// باسم الدخول لا بالرقم: الموظف الجديد يُربط في الدفعة التي تُنشئه
+export const linkRows = (env: Env, username: string, account: string, branch: string) => [
+  env.DB.prepare('UPDATE users SET box_account = ?, branch = ? WHERE username = ?').bind(account, branch, username),
   // القسم يُفتح مع الربط: صاحب صندوق لا يرى صندوقه لا معنى له. ويُغلق بعدها من صفحة الموظف إن أراد المدير
-  env.DB.prepare("INSERT OR IGNORE INTO user_sections (user_id, section) SELECT id, 'box' FROM users WHERE id = ? AND role = 'rep'").bind(user),
+  env.DB.prepare("INSERT OR IGNORE INTO user_sections (user_id, section) SELECT id, 'box' FROM users WHERE username = ? AND role = 'rep'").bind(username),
   openRule(env, account),
-  dropSelf(env, account, user),
+  dropSelf(env, account, username),
 ];
 export const unlinkRows = (env: Env, user: number) => [
   env.DB.prepare('UPDATE users SET box_account = NULL, branch = NULL WHERE id = ?').bind(user),
@@ -59,11 +60,11 @@ export const unlinkRows = (env: Env, user: number) => [
 
 // ——— شاشة المدير ———
 
-interface Person { id: number; display_name: string; role: string; box_account: string | null; branch: string | null; active: number; on: number }
+interface Person { id: number; username: string; display_name: string; role: string; box_account: string | null; branch: string | null; active: number; on: number }
 
 async function listAll(env: Env, refresh: boolean): Promise<Response> {
   const [s, rules, { results }] = await Promise.all([listBoxes(env, refresh), boxRules(env), env.DB.prepare(
-    "SELECT id, display_name, role, box_account, branch, active, (role = 'admin' OR EXISTS (SELECT 1 FROM user_sections s WHERE s.user_id = users.id AND s.section = 'box')) AS \"on\" FROM users WHERE active = 1 OR box_account IS NOT NULL ORDER BY id").all<Person>()]);
+    "SELECT id, username, display_name, role, box_account, branch, active, (role = 'admin' OR EXISTS (SELECT 1 FROM user_sections s WHERE s.user_id = users.id AND s.section = 'box')) AS \"on\" FROM users WHERE active = 1 OR box_account IS NOT NULL ORDER BY id").all<Person>()]);
   const reps = results.filter((u) => u.role !== 'admin' && u.active);
   const here = (ids: number[]) => ids.filter((id) => reps.some((u) => u.id === id));
   return json({
@@ -91,7 +92,7 @@ async function saveBox(req: Request, env: Env, admin: User, id: string): Promise
   if (!box) throw new HttpError(404, 'هذا الصندوق غير موجود في زوهو أو أُوقف. حدّث القائمة.');
   if (typeof b.open !== 'boolean' || (b.open && !['me', 'some', 'all'].includes(String(b.give)))) throw new HttpError(400, 'طلب غير صالح.');
   const deny = async (message: string, status = 409): Promise<never> => { await audit(env, admin, 'box.access', 'denied', box.name, message); throw new HttpError(status, message); };
-  const { results: users } = await env.DB.prepare('SELECT id, display_name, role, box_account, branch, active FROM users').all<Person>();
+  const { results: users } = await env.DB.prepare('SELECT id, username, display_name, role, box_account, branch, active FROM users').all<Person>();
   const was = users.find((u) => u.box_account === id);
   const owner = b.open && b.owner ? users.find((u) => u.id === b.owner) : undefined;
   const branch = String(b.branch || '');
@@ -118,7 +119,7 @@ async function saveBox(req: Request, env: Env, admin: User, id: string): Promise
   const people = (can: string, list: number[]) => env.DB.prepare('INSERT INTO box_users (account_id, user_id, can) SELECT ?1, value, ?3 FROM json_each(?2)').bind(id, JSON.stringify(list), can);
   await env.DB.batch([
     ...(moved && was ? unlinkRows(env, was.id) : []),
-    ...(owner ? (moved ? linkRows(env, owner.id, id, branch) : [env.DB.prepare('UPDATE users SET branch = ? WHERE id = ?').bind(branch, owner.id)]) : []),
+    ...(owner ? (moved ? linkRows(env, owner.username, id, branch) : [env.DB.prepare('UPDATE users SET branch = ? WHERE id = ?').bind(branch, owner.id)]) : []),
     env.DB.prepare('INSERT INTO box_rules (account_id, open, give_all) VALUES (?1, ?2, ?3) ON CONFLICT (account_id) DO UPDATE SET open = ?2, give_all = ?3').bind(id, b.open ? 1 : 0, b.open && b.give === 'all' ? 1 : 0),
     env.DB.prepare('DELETE FROM box_users WHERE account_id = ?').bind(id),
     people('give', give), people('view', view),
