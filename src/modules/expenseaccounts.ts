@@ -161,19 +161,21 @@ async function listAccounts(env: Env, force: boolean): Promise<Response> {
     people: people.results.map((p) => ({ id: p.id, name: p.display_name, box: !!p.box_account })),
     accounts: list.results.map((a) => {
       const lock = lockOf(a);
+      const users = allowed.results.filter((x) => x.account_id === a.account_id && here.has(x.user_id)).map((x) => x.user_id);
       return {
-        id: a.account_id, name: a.name, code: a.code, group: a.parent_name, access: lock ? 'closed' : a.access, hint: a.hint, lock, fresh: !a.seen && !lock,
-        users: allowed.results.filter((x) => x.account_id === a.account_id && here.has(x.user_id)).map((x) => x.user_id),
+        id: a.account_id, name: a.name, code: a.code, group: a.parent_name, access: lock ? 'closed' : a.access === 'some' && !users.length ? 'me' : a.access, hint: a.hint, lock, fresh: !a.seen && !lock,
+        users,
       };
     }),
   });
 }
 
-const STATE: Record<Access, string> = { closed: 'مغلق', all: 'للجميع', some: 'لموظفين محددين' };
+// المدير يسجّل في كل مفتوح، فـ«له وحده» حساب لمحددين لم يُختر فيه أحد (يُحفظ some بلا أسماء). ويُطلب باسمه me، فلا يُفتح له وحده سهواً
+const STATE: Record<Access | 'me', string> = { closed: 'مغلق', me: 'للمدير وحده', all: 'للجميع', some: 'لموظفين محددين' };
 
 async function saveAccount(req: Request, env: Env, admin: User, id: string): Promise<Response> {
   const b = await readJson<{ access?: string; users?: unknown; hint?: string }>(req);
-  const access = str(b.access) as Access;
+  const access = str(b.access) as Access | 'me';
   if (!(access in STATE)) throw new HttpError(400, 'طلب غير صالح.');
   const a = await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND a.account_id = ?`).bind(id).first<Row>();
   if (!a) throw new HttpError(404, 'هذا الحساب غير موجود في زوهو أو أُوقف. حدّث القائمة.');
@@ -190,7 +192,7 @@ async function saveAccount(req: Request, env: Env, admin: User, id: string): Pro
   if (access === 'some' && !who.length) throw new HttpError(400, 'اختر موظفاً واحداً على الأقل، أو اجعل الحساب مغلقاً.');
   const hint = str(b.hint).replace(/\s+/g, ' ').slice(0, HINT_MAX);
   await env.DB.batch([
-    env.DB.prepare('UPDATE expense_accounts SET access = ?, hint = ?, seen = 1 WHERE account_id = ?').bind(access, hint, id),
+    env.DB.prepare('UPDATE expense_accounts SET access = ?, hint = ?, seen = 1 WHERE account_id = ?').bind(access === 'me' ? 'some' : access, hint, id),
     env.DB.prepare('DELETE FROM expense_account_users WHERE account_id = ?').bind(id),
     env.DB.prepare('INSERT INTO expense_account_users (account_id, user_id) SELECT ?1, value FROM json_each(?2)').bind(id, JSON.stringify(who.map((w) => w.id))),
   ]);

@@ -368,6 +368,9 @@ ok('ولا يُسجَّل فيه بطلب مباشر', (await amine('/api/m/box/
 ok('ما يُمنع دائماً لا يفتحه حتى المدير', (await boss(acc(COGS), { access: 'all' })).s === 403 && (await boss(acc(DEPREC), { access: 'all' })).s === 403 && (await tryKind(boss, COGS)).s !== 200);
 ok('والشاشة مغلقة للموظف', (await amine('/api/admin/accounts')).s === 403 && (await amine(acc(DIGITAL), { access: 'all' })).s === 403);
 ok('لموظف محدد: يُختار واحد على الأقل', (await boss(acc(DIGITAL), { access: 'some', users: [] })).s === 400);
+r = await boss(acc(DIGITAL), { access: 'me' });
+ok('للمدير وحده: يجده في نموذجه، ولا يراه موظف ولا يسجّل فيه', r.s === 200 && (await boss('/api/admin/accounts')).d.accounts.find((a) => a.id === DIGITAL).access === 'me' && (await kindIds(boss)).includes(DIGITAL) && (await tryKind(boss, DIGITAL)).s === 200 && !(await kindIds(amine)).includes(DIGITAL) && !(await kindIds(yacine)).includes(DIGITAL)
+  && (await tryKind(yacine, DIGITAL)).s === 403, r);
 await boss(acc(DIGITAL), { access: 'some', users: [uy], hint: 'اشتراكات' });
 ok('ويراه وحده', (await kindIds(yacine)).includes(DIGITAL) && (await tryKind(yacine, DIGITAL)).s === 200 && !(await kindIds(amine)).includes(DIGITAL) && (await tryKind(amine, DIGITAL)).s === 403);
 await boss(acc(DIGITAL), { access: 'all' });

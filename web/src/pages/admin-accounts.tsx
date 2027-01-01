@@ -16,16 +16,17 @@ import { toast } from '@/components/toast';
 import { api, errText } from '@/lib/api';
 import { countNoun } from '@/lib/format';
 
-type Access = 'closed' | 'all' | 'some';
+type Access = 'closed' | 'me' | 'some' | 'all';
 type Account = { id: string; name: string; code: string; group: string; access: Access; hint: string; lock: string | null; fresh: boolean; users: number[] };
 type Person = { id: number; name: string; box: boolean };
 type Data = { ok_at: number; problem: '' | 'denied' | 'failed'; hint_max: number; people: Person[]; accounts: Account[] };
 
-const peopleWord = (n: number) => (n === 0 ? 'لا أحد الآن' : n === 1 ? 'موظف واحد' : n === 2 ? 'موظفان' : countNoun(n, 'موظفين', 'موظفاً'));
+const peopleWord = (n: number) => (n === 1 ? 'موظف واحد' : n === 2 ? 'موظفان' : countNoun(n, 'موظفين', 'موظفاً'));
 const WHO: Record<Access, string> = {
   closed: 'لا يراه أحد ولا يسجّل فيه. ما سُجّل من قبل يبقى كما هو.',
+  me: 'أنت وحدك، من صندوقك. لا يراه أي موظف.',
   all: 'كل موظف له قسم «الصندوق»، ومن يأتي بعدهم.',
-  some: 'من تختارهم هنا وحدهم. الموظف الجديد لا يراه حتى تضيفه.',
+  some: 'أنت ومن تختارهم هنا وحدهم. الموظف الجديد لا يراه حتى تضيفه.',
 };
 
 export function AccountsTab() {
@@ -72,7 +73,7 @@ export function AccountsTab() {
         {a.lock ? <div className="flex min-h-15 items-center gap-3 py-3">{text}</div> : (
           <button type="button" className="flex min-h-15 w-full items-center justify-between gap-3 py-3 text-start active:bg-surface-alt" onClick={() => setEdit(a)}>
             {text}
-            <Badge tone="neutral">{a.access === 'all' ? 'للجميع' : a.access === 'some' ? peopleWord(a.users.length) : 'مغلق'}</Badge>
+            <Badge tone="neutral">{a.access === 'all' ? 'للجميع' : a.access === 'me' ? 'لك وحدك' : a.access === 'some' ? peopleWord(a.users.length) : 'مغلق'}</Badge>
           </button>
         )}
       </li>
@@ -136,7 +137,7 @@ function AccountCard({ a, data, onClose }: { a: Account; data: Data; onClose: (s
     setBusy(true); setError('');
     try {
       await api('/api/admin/accounts/' + a.id, { method: 'POST', body: { access, users: [...who], hint } });
-      toast(access === 'closed' ? 'الحساب مغلق' : access === 'all' ? 'الحساب مفتوح للجميع' : `الحساب مفتوح: ${peopleWord(who.size)}`);
+      toast(access === 'closed' ? 'الحساب مغلق' : access === 'all' ? 'الحساب مفتوح للجميع' : access === 'me' ? 'الحساب مفتوح لك وحدك' : `الحساب مفتوح: ${peopleWord(who.size)}`);
       setBusy(false);
       finish(true);
     } catch (e) { setError(errText(e)); setBusy(false); }
@@ -145,7 +146,7 @@ function AccountCard({ a, data, onClose }: { a: Account; data: Data; onClose: (s
     <Modal open={open} onClose={() => finish(false)} busy={busy} title={<bdi className="block text-right">{a.name}</bdi>}>
       <p className="m-0 mb-2 text-base font-semibold">من يسجّل فيه؟</p>
       <Segmented label="من يسجّل فيه" value={access} onChange={(v) => { setAccess(v); setError(''); }}
-        options={[{ value: 'closed', label: 'مغلق' }, { value: 'all', label: 'للجميع' }, { value: 'some', label: 'محددون' }]} />
+        options={[{ value: 'closed', label: 'مغلق' }, { value: 'me', label: 'لي وحدي' }, { value: 'some', label: 'محددون' }, { value: 'all', label: 'للجميع' }]} />
       <p className="mb-0 mt-2 text-sm text-muted">{WHO[access]}</p>
       {access === 'some' ? (
         <ul className={`${LINES} mt-2`}>
@@ -158,10 +159,11 @@ function AccountCard({ a, data, onClose }: { a: Account; data: Data; onClose: (s
         </ul>
       ) : null}
       {access === 'closed' ? null : (
-        <Field label="متى يُستعمل؟ (اختياري)" hint="يظهر للموظف تحت اسم الحساب حين يختار النوع." className="mt-2">
+        <Field label="متى يُستعمل؟ (اختياري)" hint="يظهر تحت اسم الحساب عند اختيار النوع." className="mt-2">
           <Input dir="auto" autoComplete="off" maxLength={data.hint_max} placeholder="مثال: نقل السلعة بشاحنة نستأجرها" value={hint} onChange={(e) => setHint(e.target.value)} />
         </Field>
       )}
+      {access === 'some' && !who.size ? <p className="mb-0 mt-2 text-sm text-muted">إن أردته لك دون موظف فاختر «لي وحدي».</p> : null}
       {error ? <FormError>{error}</FormError> : null}
       <ModalActions>
         <Button variant="primary" disabled={busy} onClick={save}>{busy ? 'جارٍ الحفظ…' : 'احفظ'}</Button>
