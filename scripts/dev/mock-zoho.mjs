@@ -58,6 +58,7 @@
 
 import http from 'node:http';
 import fs from 'node:fs';
+import { CHART } from './mock-chart.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 8788);
 // GET /__rec/<refuse|refuse-put|cut-post|cut-put|cut-delete|scope|off>: ما يحدث في كتابة المطابقة القادمة (scope يبقى حتى off). وGET /__recs/<صندوق>: مطابقاته
@@ -255,6 +256,10 @@ const CREDIT = { '7418406000001453651': 100000, '7418406000001453904': 0, '74184
 const creditLeft = (id) => CREDIT[id] - Object.values(expenses).filter((x) => x.account_id === id).reduce((t, x) => t + x.amount, 0) + fundsOf(id).reduce((t, [, f]) => t + (f.from_account_id === id ? f.amount : -f.amount), 0);
 // GET /__credit/<how>: direct من عنوان الرصيد، أو chart من شجرة الحسابات وحدها، أو off لا يُقرأ (الرمز 57)
 let creditFrom = 'direct';
+// شجرة حسابات المصاريف. GET /__chart/<how>: on، أو off الرمز دون صلاحية، أو short رد ناقص.
+// و/__chart/new/<id>/<group>/<name> حساب جديد، و/__chart/name/<id>/<name> تغيير اسم، و/__chart/gone/<id> إيقاف
+let chartNow = 'on';
+const chartNew = [], chartNames = {}, chartGone = new Set();
 const typeName = (t) => t.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 function boxMoves(id) {
   const box = BOXES.find((b) => b[0] === id);
@@ -406,6 +411,13 @@ http.createServer((req, res) => {
     if ((m = path.match(/^\/__rec\/([a-z-]+)$/))) { recNext = m[1] === 'off' ? '' : m[1]; return send({ rec: recNext }); }
     if ((m = path.match(/^\/__recs\/(\d+)$/))) return send(recsOf(m[1]).map((x) => ({ ...x, ids: [...x.ids].length })));
     if ((m = path.match(/^\/__credit\/(direct|chart|off)$/))) { creditFrom = m[1]; return send({ creditFrom }); }
+    if ((m = path.match(/^\/__chart\/(on|off|short)$/))) { chartNow = m[1]; return send({ chartNow }); }
+    if ((m = path.match(/^\/__chart\/(new|name|gone)\/(\d+)(?:\/(\d+))?(?:\/(.+))?$/))) {
+      if (m[1] === 'new') chartNew.push([m[2], '', decodeURIComponent(m[4]), 'expense', m[3] || '']);
+      if (m[1] === 'name') chartNames[m[2]] = decodeURIComponent(m[4]);
+      if (m[1] === 'gone') chartGone.add(m[2]);
+      return send({ ok: true });
+    }
     if ((m = path.match(/^\/__cut\/(all|write|off)$/))) { cut = m[1]; return send({ cut }); }
     if (path.startsWith('/books/') && (cut === 'all' || (cut === 'write' && req.method !== 'GET'))) return send({ code: 57, message: 'You are not authorized' }, 401);
     // خدمة إشعارات وهمية (Web Push): تحفظ ما يصلها مشفّراً، و/push/gone ترد 410 كاشتراك منتهٍ
@@ -470,6 +482,15 @@ http.createServer((req, res) => {
     if ((m = path.match(/^\/books\/v3\/bankaccounts\/(\d+)\/balance$/)) && req.method === 'GET') {
       if (creditFrom !== 'direct' || !(m[1] in CREDIT)) return send({ code: 5, message: 'Invalid URL Passed' }, 404);
       return send({ code: 0, bank_balance: { balance: creditLeft(m[1]), bcy_balance: creditLeft(m[1]), bank_balance: 0 } });
+    }
+    if (path === '/books/v3/chartofaccounts' && req.method === 'GET' && url.searchParams.get('filter_by') === 'AccountType.Expense') {
+      log.push('CHART');
+      if (chartNow === 'off') return send({ code: 57, message: 'You are not authorized to perform this operation' }, 401);
+      const rows = [...CHART, ...chartNew].filter((a) => !chartGone.has(a[0]));
+      const list = chartNow === 'short' ? rows.slice(0, 5) : rows;
+      const kids = new Set(list.map((a) => a[4]));
+      return send({ code: 0, page_context: { page: 1, has_more_page: false }, chartofaccounts: list.map(([id, account_code, name, account_type, parent_account_id]) => ({
+        account_id: id, account_name: chartNames[id] || name, account_code, account_type, parent_account_id, parent_account_name: CHART.find((x) => x[0] === parent_account_id)?.[2] || '', is_active: true, is_child_present: kids.has(id) })) });
     }
     if (path === '/books/v3/chartofaccounts' && req.method === 'GET') {
       if (creditFrom === 'off') return send({ code: 57, message: 'You are not authorized to perform this operation' }, 401);

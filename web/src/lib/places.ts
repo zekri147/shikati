@@ -2,7 +2,7 @@
 // كل قسم أو عملية جديدة تُضاف هنا وحده، فتظهر في الرئيسية وفي شاشة قسمها، وتأخذ شاشتها زر الرجوع إليه.
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
-import { ArrowDownToLine, ArrowUpFromLine, Bell, BellRing, ChartColumn, ClipboardList, Fingerprint, HandCoins, HelpCircle, LogOut,
+import { ArrowDownToLine, ArrowUpFromLine, Bell, BellRing, ChartColumn, ClipboardList, Fingerprint, HandCoins, HelpCircle, ListChecks, LogOut,
   Scale, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
@@ -11,7 +11,7 @@ export type PlaceId = 'cheques' | 'vendors' | 'box' | 'customers' | 'admin' | 'm
 export const placeHash = (id: PlaceId): string => PLACES.find((p) => p.id === id)?.screen || '#s/' + id;
 
 // ما ينتظر المستخدم: يُحسب في counts.ts. العدد على العملية التي يُنهى منها، ومجموعها على القسم
-export type CountKey = 'custody' | 'alerts' | 'transfers' | 'cash' | 'expense' | 'gap' | 'verify';
+export type CountKey = 'custody' | 'alerts' | 'transfers' | 'cash' | 'expense' | 'gap' | 'verify' | 'accounts';
 // account: ليست شاشة، بل فعل في «حسابي» (النافذة أو الوضع أو الخروج) تنفّذه places.tsx
 export type AccountAct = 'passkey' | 'notify' | 'theme' | 'logout';
 export type Op = {
@@ -37,7 +37,8 @@ export const PLACES: Place[] = [
   { id: 'customers', title: 'ديون الزبائن', sub: () => 'الأرصدة والفواتير', Icon: HandCoins, show: hasColl, screen: '#coll', ops: [] },
   { id: 'admin', title: 'الإدارة', sub: () => 'نشاط الموظفين والتحقق', Icon: ShieldCheck, show: isAdmin, ops: [
     { id: 'day', title: 'نشاط اليوم', sub: 'ما وصل، وما سجّله كل موظف', Icon: ChartColumn, href: '#admin/day' },
-    { id: 'users', title: 'المستخدمون', sub: 'الحسابات والأدوار والأذونات', Icon: Users, href: '#admin/users' },
+    { id: 'users', title: 'المستخدمون', sub: 'الأدوار والأقسام والصناديق', Icon: Users, href: '#admin/users' },
+    { id: 'accounts', title: 'الحسابات', sub: 'من يسجّل مصروفاً في كل حساب', Icon: ListChecks, href: '#admin/accounts', count: 'accounts' },
     { id: 'verify', title: 'التحقق', sub: 'عمليات معلّقة، وإشعارات البنك، والربط', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
     { id: 'reconcile', title: 'المطابقة', sub: 'إيداعات الأسبوع مع زوهو', Icon: Scale, href: '#admin/reconcile' },
     { id: 'notify', title: 'إعدادات الإشعارات', sub: 'المواعيد، وإشعار يدوي للفريق', Icon: BellRing, href: '#admin/notify', show: () => !TRIAL },

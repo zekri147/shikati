@@ -13,10 +13,11 @@ import { probeImage } from './modules/image';
 import { handleNotifyAdmin } from './notifysettings';
 import { importReps, listMissingReps } from './reps';
 import { getView } from './modules/cheques';
-import { STATUS } from './modules/constants';
+import { LOCATIONS, STATUS } from './modules/constants';
 import { custodyHeld } from './modules/custody';
 import { isStaffBox, listBoxes } from './modules/box';
 import { boxOpen } from './modules/boxheld';
+import { handleAccounts } from './modules/expenseaccounts';
 import { isSection, openDefaults, SECTIONS, sectionsOf, sectionsSql } from './sections';
 
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
@@ -53,7 +54,7 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
   // GET /api/admin/users
   if (req.method === 'GET' && path === '/users') {
     const { results } = await env.DB.prepare(
-      `SELECT id, username, display_name, role, rep_code, box_account, ${sectionsSql('users')}, active, created_at, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = users.id) AS passkeys, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = users.id) AS push FROM users ORDER BY id`,
+      `SELECT id, username, display_name, role, rep_code, box_account, branch, ${sectionsSql('users')}, active, created_at, (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = users.id) AS passkeys, (SELECT COUNT(*) FROM push_subs s WHERE s.user_id = users.id) AS push FROM users ORDER BY id`,
     ).all<User>();
     return json({ users: results.map((u) => ({ ...u, sections: sectionsOf(u) })) });
   }
@@ -140,20 +141,24 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
       return json({ ok: true });
     }
 
-    // ربط الموظف بصندوقه في زوهو (26/12/2026، بموافقة ZEKRI): في قاعدة التطبيق وحدها. الفارغ يلغي الربط ويغلق القسم
+    // ربط الموظف بصندوقه في زوهو (26/12/2026، بموافقة ZEKRI): في قاعدة التطبيق وحدها. الفارغ يلغي الربط ويغلق القسم.
+    // ومعه فرعه (1/1/2027): موقع مصاريفه في زوهو
     if (action === 'box') {
-      const account = String((await readJson<{ account?: string }>(req)).account || '');
+      const b = await readJson<{ account?: string; branch?: string }>(req);
+      const account = String(b.account || '');
+      const branch = String(b.branch || '');
+      if (account && !Object.hasOwn(LOCATIONS, branch)) throw new HttpError(400, 'اختر فرعه: منه يُعرف موقع مصاريفه في زوهو.');
       if (account !== (target.box_account || '')) await noOpenBox(target, 'لا يُغيَّر ربط الصندوق');
       if (account) {
         const box = (await listBoxes(env)).data.find((b) => b.id === account);
         if (!box || !isStaffBox(box)) throw new HttpError(400, 'هذا الحساب ليس صندوق موظف.');
         const taken = await env.DB.prepare('SELECT display_name FROM users WHERE box_account = ? AND id != ?').bind(account, id).first<{ display_name: string }>();
         if (taken) throw new HttpError(409, `هذا الصندوق مربوط بـ ${taken.display_name}. ألغِ ربطه هناك أولاً.`);
-        await env.DB.prepare('UPDATE users SET box_account = ? WHERE id = ?').bind(account, id).run();
-        await audit(env, admin, 'user.box', 'ok', target.username, box.name);
+        await env.DB.prepare('UPDATE users SET box_account = ?, branch = ? WHERE id = ?').bind(account, branch, id).run();
+        await audit(env, admin, 'user.box', 'ok', target.username, `${box.name}، ${LOCATIONS[branch].label}`);
       } else {
         await env.DB.batch([
-          env.DB.prepare('UPDATE users SET box_account = NULL WHERE id = ?').bind(id),
+          env.DB.prepare('UPDATE users SET box_account = NULL, branch = NULL WHERE id = ?').bind(id),
           env.DB.prepare("DELETE FROM user_sections WHERE user_id = ? AND section = 'box'").bind(id),
         ]);
         await audit(env, admin, 'user.box', 'ok', target.username, '—');
@@ -214,6 +219,9 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
 
   // صناديق الموظفين في زوهو، ليختار المدير منها
   if (req.method === 'GET' && path === '/boxes') return json({ boxes: (await listBoxes(env)).data.filter(isStaffBox).map((b) => ({ id: b.id, name: b.name })) });
+
+  // حسابات المصروف النقدي: من يسجّل في كل حساب
+  if (path === '/accounts' || path.startsWith('/accounts/')) return handleAccounts(req, env, admin, path);
 
   // المندوبون في زوهو بلا حساب، وإضافتهم
   if (req.method === 'GET' && path === '/reps') return listMissingReps(env);

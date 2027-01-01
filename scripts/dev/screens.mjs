@@ -15,13 +15,13 @@ const { B, Z, boss } = await boot(8793, 8794);
 const users = (await boss('/api/admin/users')).d.users;
 for (const [name, account] of [['amine', '7418406000000000361'], ['yacine', '7418406000000260460']]) {
   const { id } = users.find((u) => u.username === name);
-  await boss(`/api/admin/users/${id}/box`, { account });
+  await boss(`/api/admin/users/${id}/box`, { account, branch: 'EL EULMA' });
   for (const section of ['cheques', 'transfers', 'customers', 'vendors', 'box']) await boss(`/api/admin/users/${id}/section`, { section, on: true });
 }
 
 // وصندوق المدير نفسه، وفيه نقد
 const OWN = '7418406000004604696';
-await boss(`/api/admin/users/${users.find((u) => u.username === 'admin1').id}/box`, { account: OWN });
+await boss(`/api/admin/users/${users.find((u) => u.username === 'admin1').id}/box`, { account: OWN, branch: 'EL EULMA' });
 await boss('/api/m/box/handover', { request_id: crypto.randomUUID(), from: '7418406000000811491', to: OWN, amount: 90000 });
 
 const browser = await chromium.launch();
@@ -400,11 +400,41 @@ async function renew() {
   await c.close();
 }
 
+// ——— «الحسابات»: المدير يفتح حساباً جديداً لموظف، فيجده في نموذجه، وما أُغلق لا يعود من المسودة ———
+async function accounts() {
+  const { c, p } = await open('admin1');
+  await jump(p, '#admin/accounts');
+  await fetch(`${Z}/__chart/new/7418406000019000009/7418406000013572123/${encodeURIComponent('Printing Services')}`);
+  await p.getByRole('button', { name: /^تحديث/ }).click();
+  const box = p.locator('[data-new-accounts]');
+  await box.getByText('Printing Services').click();
+  const card = p.locator('[role=dialog]');
+  await card.getByText('محددون').click();
+  await card.getByRole('button', { name: 'احفظ' }).click();
+  ok('الحسابات: لمحددين دون اختيار أحد لا يُحفظ', (await card.locator('[role=alert]').innerText()).includes('اختر موظفاً'));
+  await card.getByRole('switch', { name: 'ياسين' }).click();
+  await card.locator('input').fill('طباعة الفواتير');
+  await card.getByRole('button', { name: 'احفظ' }).click();
+  ok('يُحفظ، ويخرج من الجديدة', await box.waitFor({ state: 'detached' }).then(() => true, () => false));
+  const y = await open('yacine');
+  const pick = async () => { await jump(y.p, '#box/spend'); await y.p.waitForSelector('main [data-field="المبلغ"] input'); await settle(y.p); };
+  await pick();
+  await y.p.locator('[data-pick="النوع"]').click();
+  await y.p.locator('[role=dialog]').getByText('طباعة الفواتير').click();
+  await y.p.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await field(y.p, 'المبلغ').fill('900');
+  ok('ويجده الموظف بشرحه', (await y.p.locator('main [data-field="النوع"]').innerText()).includes('Printing Services'));
+  await boss('/api/admin/accounts/7418406000019000009', { access: 'closed' });
+  await jump(y.p, '#box'); await pick();
+  ok('وما أُغلق لا يعود من المسودة، والباقي يعود', (await field(y.p, 'المبلغ').inputValue()) === '900' && !(await y.p.locator('main [data-field="النوع"]').innerText()).includes('Printing'));
+  await y.c.close(); await c.close();
+}
+
 const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, false, e.message.split('\n').slice(0, 3).join(' ')));
 // وحدها أولاً: توقيتها يختل إن شاركها غيرها المعالج
 await guarded('الافتتاحية', intro());
 await Promise.all([
-  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#box/mine', '#box/in', '#box/spend', '#box/give/mine', '#coll', '#s/admin', '#s/me'])),
+  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#box/mine', '#box/in', '#box/spend', '#box/give/mine', '#coll', '#s/admin', '#admin/accounts', '#s/me'])),
   guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#coll', '#s/me'])),
   guarded('المسودة', drafts()),
   guarded('النماذج', forms()),
@@ -412,6 +442,7 @@ await Promise.all([
   guarded('النسخة', renew()),
   guarded('المصروف الشخصي', personal()),
   guarded('صندوق المدير', own()),
+  guarded('الحسابات', accounts()),
 ]);
 await browser.close();
 end('نجح فحص الشاشات');
