@@ -396,6 +396,14 @@ r = await accounts();
 ok('رد ناقص من زوهو لا يُخفي الحسابات', r.problem === 'failed' && (await kindIds(amine)).length === 32, r.problem);
 await chartNow('on'); await chartNow('gone/' + CAR2); await accounts();
 ok('وما أُوقف في زوهو يختفي', !(await kindIds(amine)).includes(CAR2) && (await tryKind(amine, 'vehicle', CAR2)).s === 403);
+// حساب الأب: مغلق دائماً، ولو كان مفتوحاً قبل أن يصير أباً
+const RENT = '7418406000013557088', CHILD = '7418406000019000003';
+ok('حساب الأب لا يُعرض ولا يُفتح ولا يُسجَّل فيه', !(await accounts()).accounts.some((a) => a.id === RENT) && (await boss(acc(RENT), { access: 'all' })).s === 404 && (await tryKind(boss, RENT)).s === 403 && (await tryKind(amine, RENT)).s === 403);
+await boss(acc(DIGITAL), { access: 'all' });
+await chartNow(`new/${CHILD}/${DIGITAL}/${encodeURIComponent('Hosting')}`); r = await accounts();
+ok('مفتوح صار أباً: يُغلق، وفرعه الجديد مغلق', !r.accounts.some((a) => a.id === DIGITAL) && r.accounts.find((a) => a.id === CHILD).access === 'closed' && (await tryKind(amine, DIGITAL)).s === 403);
+await chartNow('gone/' + CHILD); r = await accounts();
+ok('ولا يعود مفتوحاً وحده إن حُذف فرعه', r.accounts.find((a) => a.id === DIGITAL).access === 'closed' && (await tryKind(amine, DIGITAL)).s === 403);
 // طلب ينتظر الموافقة وأُغلق حسابه بعده
 const waitId = randomUUID();
 await amine('/api/m/box/expense', { request_id: waitId, kind: OFFICE, amount: 20001, note: 'ورق', image });
