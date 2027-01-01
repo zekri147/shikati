@@ -38,7 +38,7 @@ export const PLACES: Place[] = [
   { id: 'admin', title: 'الإدارة', sub: () => 'نشاط الموظفين والتحقق', Icon: ShieldCheck, show: isAdmin, ops: [
     { id: 'day', title: 'نشاط اليوم', sub: 'ما وصل، وما سجّله كل موظف', Icon: ChartColumn, href: '#admin/day' },
     { id: 'users', title: 'المستخدمون', sub: 'الأدوار والأقسام والصناديق', Icon: Users, href: '#admin/users' },
-    { id: 'accounts', title: 'الحسابات', sub: 'من يسجّل مصروفاً في كل حساب', Icon: ListChecks, href: '#admin/accounts', count: 'accounts' },
+    { id: 'accounts', title: 'الحسابات والصناديق', sub: 'من يصرف في كل حساب، ومن يستعمل كل صندوق', Icon: ListChecks, href: '#admin/accounts', count: 'accounts' },
     { id: 'verify', title: 'التحقق', sub: 'عمليات معلّقة، وإشعارات البنك، والربط', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
     { id: 'reconcile', title: 'المطابقة', sub: 'إيداعات الأسبوع مع زوهو', Icon: Scale, href: '#admin/reconcile' },
     { id: 'notify', title: 'إعدادات الإشعارات', sub: 'المواعيد، وإشعار يدوي للفريق', Icon: BellRing, href: '#admin/notify', show: () => !TRIAL },

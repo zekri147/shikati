@@ -88,7 +88,7 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
         {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-foreground" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
       </div>}>
       <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={kinds} empty={data ? 'لا نوع مفتوح لك بعد. اسأل المدير.' : rec.error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
-        foot={isAdmin ? 'ما لا تجده هنا تفتحه من «الإدارة»، ثم «الحسابات».' : 'إن لم تجد النوع فلا تختر نوعاً قريباً منه: اسأل المدير.'} onChange={setKind} />
+        foot={isAdmin ? 'ما لا تجده هنا تفتحه من «الإدارة»، ثم «الحسابات والصناديق».' : 'إن لم تجد النوع فلا تختر نوعاً قريباً منه: اسأل المدير.'} onChange={setKind} />
       {kind?.cars ? <PickField label="السيارة" placeholder="لأي سيارة؟" value={car} options={kind.cars} onChange={setCar} /> : null}
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>

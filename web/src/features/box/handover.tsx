@@ -19,14 +19,14 @@ import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell, TextLine } from '@/features/cheques/regkit';
 import { PickField } from './pick';
 
-type Option = { id: string; title: string; confirmer?: string | null; safe?: boolean; staff?: boolean; mine?: boolean; balance?: number; group?: string; account?: boolean };
+type Option = { id: string; title: string; confirmer?: string | null; safe?: boolean; staff?: boolean; mine?: boolean; balance?: number; group?: string; account?: boolean; closed?: boolean; hint?: string };
 type Boxes = { from: { id: string; balance: number; held: number; available: number } | null; boxes: Option[]; accounts?: Option[] };
 type Preview = { from: string; to: string; direct: boolean; account: boolean; confirmer: string | null; held: number; balance: number | null; after: number | null; to_after: number | null };
 
 const boxMeta = (o: Option) => (o.account ? null : o.balance !== undefined ? <Amount value={o.balance} /> : o.confirmer ? null : 'يؤكده المدير');
 // للمدير: أحد الطرفين خزنة، أو يسلّم من صندوقه هو إلى موظف، أو صندوق وحساب آخر
-const canPair = (from: Option, to: Option) => from.id !== to.id && (from.account ? !to.account : !!(to.account || from.safe || to.safe || (from.mine && to.staff)));
-const NO_BOX = 'لا صندوق آخر يُسلَّم إليه.';
+const canPair = (from: Option, to: Option) => from.id !== to.id && !to.closed && (from.account ? !to.account : !!(to.account || from.safe || to.safe || (from.mine && to.staff)));
+const NO_BOX = 'لا صندوق آخر يُسلَّم إليه. يفتحه المدير من «الحسابات والصناديق».';
 
 type Saved = { from: Option | null; to: Option | null; amount: string; note: string };
 
@@ -43,7 +43,12 @@ function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Sav
   const [to, setTo] = useState<Option | null>(was?.to || null);
   const [amount, setAmount] = useState(was?.amount || '');
   const [note, setNote] = useState(was?.note || '');
-  useEffect(() => { document.title = any ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then(setData).catch((e) => rec.setError(errText(e))); }, []);
+  useEffect(() => { document.title = any ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then((d) => {
+    setData(d);
+    // ما أُغلق بعد أن كُتب لا يعود من المسودة
+    const has = (o: Option | null) => (o && [...d.boxes, ...(d.accounts || [])].some((x) => x.id === o.id && !(x.closed && o === was?.to)) ? o : null);
+    setFrom(has); setTo(has);
+  }).catch((e) => rec.setError(errText(e))); }, []);
   useFixedBottom(112, true);
   const from = own ? data?.boxes.find((b) => b.mine) || null : picked;
   useKeep(draft, { from: picked, to, amount, note }, !!(picked || to || amount || note));
@@ -55,7 +60,7 @@ function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Sav
   if (!value) missing.push('المبلغ');
   const body = { from: from?.id, to: to?.id, amount: value, note };
 
-  const all = [...(data?.boxes || []).map((b) => (isAdmin ? { ...b, group: b.safe ? 'الخزنتان' : 'الصناديق' } : b)), ...(data?.accounts || [])];
+  const all = [...(data?.boxes || []).map((b) => (isAdmin ? { ...b, group: b.safe ? 'الخزائن' : 'الصناديق', hint: b.closed ? 'مغلق: تُخرج ما فيه ولا تسلّم إليه' : undefined } : b)), ...(data?.accounts || [])];
   const targets = all.filter((b) => !isAdmin || !from || canPair(from, b));
 
   const { confirm, ...rec } = useRecord<Preview>({

@@ -418,6 +418,8 @@ http.createServer((req, res) => {
       if (m[1] === 'gone') chartGone.add(m[2]);
       return send({ ok: true });
     }
+    // صندوق جديد في زوهو: ‎/__box/<id>/<code>/<name>
+    if ((m = path.match(/^\/__box\/(\d+)\/([\d-]+)\/(.+)$/))) { BOXES.push([m[1], decodeURIComponent(m[3]), m[2], 'cash', 0]); return send({ ok: true }); }
     if ((m = path.match(/^\/__cut\/(all|write|off)$/))) { cut = m[1]; return send({ cut }); }
     if (path.startsWith('/books/') && (cut === 'all' || (cut === 'write' && req.method !== 'GET'))) return send({ code: 57, message: 'You are not authorized' }, 401);
     // خدمة إشعارات وهمية (Web Push): تحفظ ما يصلها مشفّراً، و/push/gone ترد 410 كاشتراك منتهٍ

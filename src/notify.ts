@@ -9,6 +9,7 @@ import { getSnapshot, isOld, normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifyMany, notifySafe, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
 import { cleanPhotos } from './modules/cashexpense';
+import { newBoxes } from './modules/boxaccess';
 import { newAccounts, syncAccounts } from './modules/expenseaccounts';
 import { SALARY } from './modules/salary';
 import { closeStates, syncCloses } from './modules/boxclose';
@@ -247,10 +248,20 @@ async function notifyExpensePending({ env, users, today, out }: Run): Promise<vo
 
 // حساب مصروف جديد في زوهو: مغلق حتى يقرر المدير من يسجّل فيه. مرة واحدة لكل حساب جديد
 async function notifyNewAccounts({ env, users, out }: Run): Promise<void> {
-  const list = await newAccounts(env);
+  const [list, boxes] = await Promise.all([newAccounts(env), newBoxes(env).catch(() => [])]);
+  const admins = users.filter((x) => x.role === 'admin');
+  // والصندوق الجديد مثله: لا يراه موظف حتى يقرر المدير
+  if (boxes.length) {
+    const last = boxes.map((b) => b.id).sort().pop();
+    for (const u of admins) out.push({ key: `boxes:${last}:${u.id}`, to: [u.id], msg: {
+      title: boxes.length === 1 ? 'صندوق جديد في زوهو' : 'صناديق جديدة في زوهو',
+      body: `${boxes.map((b) => b.name).join('، ').slice(0, 120)}. ${boxes.length === 1 ? 'مغلق' : 'مغلقة'} حتى تقرر من يستعمل${boxes.length === 1 ? 'ه' : 'ها'}.`,
+      url: '/#admin/accounts', tag: 'boxes-new',
+    } });
+  }
   if (!list.length) return;
   const one = list.length === 1;
-  for (const u of users.filter((x) => x.role === 'admin')) {
+  for (const u of admins) {
     out.push({ key: `accounts:${list[list.length - 1].account_id}:${u.id}`, to: [u.id], msg: {
       title: one ? 'حساب جديد في زوهو' : 'حسابات جديدة في زوهو',
       body: `${list.map((a) => a.name).join('، ').slice(0, 120)}. ${one ? 'مغلق' : 'مغلقة'} حتى تقرر من يسجّل ${one ? 'فيه' : 'فيها'}.`,

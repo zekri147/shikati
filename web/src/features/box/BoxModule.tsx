@@ -22,9 +22,9 @@ import { HandoverForm } from './handover';
 import { Asking, buildLedger, EntryCard, EntryRow, openEntries, type Entry, type Move, type Ops } from './ledger';
 import { ReceiptForm } from './receipt';
 
-type Box = { id: string; title: string; balance: number; group: 'mine' | 'safe' | 'staff' | 'other'; close: Close | null };
+type Box = { id: string; title: string; balance: number; group: 'mine' | 'safe' | 'staff' | 'other'; closed: boolean; close: Close | null };
 type ListData = Omit<Ops, 'receipts'> & { at: number; today: string; boxes: Box[]; gaps: Count[] };
-type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[]; close?: Close | null }) | { linked: false };
+type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[]; close?: Close | null; guest?: boolean; others?: { id: string; title: string; balance: number }[] }) | { linked: false };
 
 const DAYS = 30;
 const STALE_MS = 120_000;
@@ -66,7 +66,8 @@ function useBoxData<T extends object>(key: string, path: string) {
 
 export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   const isAdmin = me.user.role === 'admin';
-  const id = (isAdmin && hash.match(/^#box\/c\/(\d{10,25})$/)?.[1]) || '';
+  // الموظف يفتح صندوقاً غير صندوقه إن أذن له المدير برؤيته، والخادم يفحص
+  const id = hash.match(/^#box\/c\/(\d{10,25})$/)?.[1] || '';
   // ‎#box/give/mine: المدير يسلّم من صندوقه هو. و‎#box/give من أي صندوق أو خزنة
   const form = hash === '#box/give' ? <HandoverForm me={me} /> : hash === '#box/give/mine' && isAdmin ? <HandoverForm key="mine" me={me} own />
     : hash === '#box/in' ? <ReceiptForm me={me} /> : hash === '#box/spend' ? <ExpenseForm me={me} /> : hash === '#box/close' ? <CloseForm me={me} /> : null;
@@ -75,8 +76,8 @@ export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   const stray = !form && !id && !mine && hash !== '#box';
   useEffect(() => { if (stray) replaceHash('#box'); }, [stray]);
   if (form) return form;
-  if (!isAdmin || mine) return <Ledger key="mine" me={me} id="" />;
-  return id ? <Ledger key={id} me={me} id={id} /> : <AllBoxes me={me} />;
+  if (id) return <Ledger key={id} me={me} id={id} />;
+  return !isAdmin || mine ? <Ledger key="mine" me={me} id="" /> : <AllBoxes me={me} />;
 }
 
 // رأس الشاشة: الرجوع والاسم ووقت التحديث، ثم الرصيد
@@ -99,7 +100,7 @@ function Head({ title, up, label, value, at, busy, onRefresh, children }: {
 const Heading = ({ children }: { children: React.ReactNode }) => <PlainHead title={children} />;
 
 // ——— المدير: كل الخزائن والصناديق ———
-const GROUPS: [Box['group'], string][] = [['mine', 'صندوقي'], ['safe', 'الخزنتان'], ['staff', 'صناديق الموظفين'], ['other', 'صناديق أخرى']];
+const GROUPS: [Box['group'], string][] = [['mine', 'صندوقي'], ['safe', 'الخزائن'], ['staff', 'صناديق الموظفين'], ['other', 'صناديق أخرى']];
 
 function AllBoxes({ me }: { me: Me }) {
   const { data, at, error, busy, load } = useBoxData<ListData>('box-all:' + me.user.username, '/api/m/box/list');
@@ -127,6 +128,7 @@ function AllBoxes({ me }: { me: Me }) {
                         <span className="flex min-w-0 flex-1 flex-col leading-snug">
                           <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{b.title}</bdi></span>
                           {b.balance < 0 ? <span className="flex items-center gap-1 text-sm font-semibold text-danger"><TriangleAlert aria-hidden className="size-4" />بالسالب</span> : null}
+                          {b.closed ? <span className="text-sm text-muted">مغلق في التطبيق</span> : null}
                           <CloseLine c={b.close} today={data.today} />
                         </span>
                         <Money value={b.balance} className="text-base" />
@@ -226,7 +228,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   for (const e of shown) { const g = groups[groups.length - 1]; if (g?.date === e.date) g.items.push(e); else groups.push({ date: e.date, items: [e] }); }
 
   const head = (
-    <Head title={review ? d?.title || 'الصندوق' : boss ? 'صندوقي' : 'الصندوق'} up={boss ? 'box' : 'home'} label={review ? 'فيه الآن' : 'في صندوقك الآن'} value={d?.balance} at={at} busy={busy} onRefresh={() => load(true)}>
+    <Head title={review ? d?.title || 'الصندوق' : boss ? 'صندوقي' : 'الصندوق'} up={boss || review ? 'box' : 'home'} label={review ? 'فيه الآن' : 'في صندوقك الآن'} value={d?.balance} at={at} busy={busy} onRefresh={() => load(true)}>
       {d?.held ? <p className="mb-0 mt-1 text-sm text-muted">منها <Amount value={d.held} className="font-semibold text-foreground" /> لم تنتهِ بعد، والمتاح <Amount value={round2(d.balance - d.held)} className="font-semibold text-foreground" /></p> : null}
       {d ? (
         <dl className="m-0 mt-3 grid grid-cols-2 gap-3 text-sm">
@@ -249,6 +251,22 @@ function Ledger({ me, id }: { me: Me; id: string }) {
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       {head}
       <Waiting asking={asking} open={open} onPick={pick} />
+      {d.others?.length ? (
+        <section className="mt-7" data-others>
+          <Heading>{d.others.length === 1 ? 'صندوق تراه' : 'صناديق تراها'}</Heading>
+          <PlainList>
+            {d.others.map((b) => (
+              <li key={b.id} className={PLAIN_LI}>
+                <a href={'#box/c/' + b.id} className={PLAIN_ROW}>
+                  <bdi className="min-w-0 flex-1 text-right text-base font-semibold [overflow-wrap:anywhere]">{b.title}</bdi>
+                  <Money value={b.balance} className="text-base" />
+                  <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
+                </a>
+              </li>
+            ))}
+          </PlainList>
+        </section>
+      ) : null}
       {review ? <Segmented label="نوع الحركة" className="mt-6" value={dir} onChange={setDir}
         options={[{ value: '', label: 'الكل' }, { value: 'in', label: 'ما دخل' }, { value: 'out', label: 'ما خرج' }]} /> : null}
       {early ? strip : null}
