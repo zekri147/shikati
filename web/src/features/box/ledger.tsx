@@ -33,7 +33,7 @@ const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
 // بكلام الموظف عن صندوقه، وباسم العملية للمدير
 function opText(op: Op, admin: boolean): { title: string; sub: string; in: boolean } {
   if (op.kind === 'receipt') return { title: `${admin ? 'قبض' : 'قبضت'} من ${op.x.customer}`, sub: '', in: true };
-  if (op.kind === 'expense') return { title: op.x.personal ? (admin ? 'مصروف شخصي' : 'مصروفي الشخصي') : `${admin ? 'مصروف' : 'صرفت'}: ${iso(op.x.kind)}`, sub: op.x.note, in: false };
+  if (op.kind === 'expense') return { title: op.x.personal ? (admin ? 'مصروف شخصي' : 'مصروفي الشخصي') : op.x.salary ? (admin ? op.x.kind : `دفعت ${op.x.kind}`) : `${admin ? 'مصروف' : 'صرفت'}: ${iso(op.x.kind)}`, sub: op.x.note, in: false };
   const h = op.x;
   if (h.dir === 'in') return { title: `${h.account ? 'تحويل' : admin ? 'استلام' : 'استلمت'} من ${iso(h.from)}`, sub: h.note || '', in: true };
   return { title: h.dir === 'out' ? `${h.account ? 'تحويل' : admin ? 'تسليم' : 'سلّمت'} إلى ${iso(h.to)}` : `من ${iso(h.from)} إلى ${iso(h.to)}`, sub: h.note || '', in: false };

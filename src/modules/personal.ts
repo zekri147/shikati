@@ -22,7 +22,8 @@ const str = (v: unknown) => String(v ?? '').trim();
 
 // ما للشريك في حسابه الجاري: موجب إن كان له، وسالب إن كان عليه (تحقّقتُ من الإشارة في زوهو الحقيقي يوم 1/1/2027).
 // العنوان الأول لا يذكره توثيق زوهو، فإن رُفض تُقرأ شجرة الحسابات، وتحتاج الصلاحية ZohoBooks.accountants.READ
-export async function creditOf(env: Env, account: string): Promise<number> {
+// what: اسم الحساب كما يُقال للموظف. ويُقرأ بها أيضاً ما بقي من راتب سمير (salary.ts)
+export async function creditOf(env: Env, account: string, what = 'الحساب الجاري'): Promise<number> {
   const a = await zohoRequest<{ bank_balance?: { balance?: unknown } }>(env, 'GET', `/bankaccounts/${account}/balance`, { timeoutMs: 15_000 }).catch(() => null);
   const direct = a?.data?.code === 0 ? a.data.bank_balance?.balance : undefined;
   if (typeof direct === 'number') return direct;
@@ -33,8 +34,8 @@ export async function creditOf(env: Env, account: string): Promise<number> {
   if (typeof listed === 'number') return listed;
   console.error('partner balance: chart', c?.status, c?.data?.code, c?.data?.message);
   throw new HttpError(502, c?.data?.code === 57
-    ? 'رمز زوهو لا يسمح بقراءة رصيد الحساب الجاري. لم يُسجَّل شيء. يجدّد المدير الرمز أولاً.'
-    : 'تعذّرت قراءة رصيد الحساب الجاري من زوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.');
+    ? `رمز زوهو لا يسمح بقراءة رصيد ${what}. لم يُسجَّل شيء. يجدّد المدير الرمز أولاً.`
+    : `تعذّرت قراءة رصيد ${what} من زوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.`);
 }
 
 export async function createDrawing(env: Env, x: { box: string; to: string; amount: number; date: string; description: string }): Promise<{ id: string } | { refused: string } | { unknown: true }> {

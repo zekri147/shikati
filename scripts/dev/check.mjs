@@ -273,6 +273,42 @@ fs1 = (await funds()).length;
 ok('المنقطع لا يُعاد، ويظهر في «التحقق»', (await mineP(4444)).s === 504 && (await mineP(4444)).s === 409 && (await funds()).length === fs1 + 1 && (await boss('/api/admin/stuck')).d.items.some((x) => x.label === 'مصروف شخصي' && /تحويل/.test(x.check)));
 ok('فوق رصيد الصندوق: مرفوض', (await mineP(9e6)).s === 409);
 
+// ——— راتب سمير: بقي له 20 000، ويدفعه أمين أو إسماعيل (ياسين هنا بصندوق إسماعيل) ———
+const SAL = '7418406000005389022', SMAIL = '7418406000000260478';
+const hadBox = (await boss('/api/admin/users')).d.users.find((u) => u.id === uy).box_account;
+const wage = (amount, o = {}, who = amine) => who('/api/m/box/expense', { request_id: randomUUID(), kind: 'salary', amount, ...o });
+const wageSee = async (amount, who = amine) => (await who('/api/m/box/expense/preview', { kind: 'salary', amount })).d;
+const wages = async () => (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).map((l) => JSON.parse(l.slice(8))).filter((x) => x.account_id === SAL);
+const wageRow = async (amount, who = boss) => (await who('/api/m/box/expenses')).d.expenses.find((x) => x.amount === amount && x.salary);
+ok('راتب سمير: لا يُسجَّل من صندوق آخر', (await yacine('/api/m/box/expense/options')).d.salary === false && (await wage(100, {}, yacine)).s === 403 && (await yacine('/api/m/box/expense/salary')).s === 403 && (await boss('/api/m/box/expense/salary')).s >= 400);
+r = await boss(`/api/admin/users/${uy}/box`, { account: SMAIL });
+ok('ولأمين وإسماعيل معاً، ويريان ما بقي له', r.s === 200 && (await yacine('/api/m/box/expense/options')).d.salary === true && (await amine('/api/m/box/expense/options')).d.salary === true && (await yacine('/api/m/box/expense/salary')).d.owed === 20000, r);
+await pay({ from: SAFE, to: SMAIL, amount: 60000 });
+ok('حتى ما بقي له: دون موافقة ولا صورة', (await wageSee(20000)).approval === false && (await wageSee(20000)).owed === 20000 && (await wageSee(20000.01)).approval === true);
+await credit('off');
+ok('وما بقي له لا يُقرأ: لا يُسجَّل شيء', (await amine('/api/m/box/expense/salary')).s === 502 && (await wage(100)).s === 502 && (await wages()).length === 0);
+await credit('direct');
+const ring1 = await pushedTo('boss');
+r = await Promise.all([wage(20000), wage(20000, {}, yacine)]);
+let ws = await wages();
+ok('أمين وإسماعيل معاً: واحد يُسجَّل، والآخر لا يدفع دون علم المدير', ws.length === 1 && r.filter((x) => x.d.state === 'done').length === 1 && r.every((x) => x.d.state === 'done' || x.d.state === 'waiting' || x.s === 409), r);
+ok('مصروف على ما علينا له، في الجزائر وبتاريخ اليوم', ws[0].location_id === '7418406000000093289' && ws[0].date === today && ws[0].amount === 20000 && [BOX, SMAIL].includes(ws[0].paid_through_account_id) && ws[0].description.startsWith('راتب سمير — '), ws);
+ok('ويصل المدير إشعار', (await pushedTo('boss')) > ring1);
+for (const x of (await boss('/api/m/box/expenses')).d.expenses.filter((x) => x.salary && x.state === 'waiting')) await actP(x.id, 'refuse');
+r = await wage(3000, {}, yacine);
+ok('بعد أن دُفع كله: ينتظر الموافقة', r.d.state === 'waiting' && (await wages()).length === 1 && (await amine('/api/m/box/expense/salary')).d.owed === 0, r);
+const late = await wageRow(3000);
+ok('ولا يوافق عليه غير المدير', late.approve && (await actP(late.id, 'approve', yacine)).s === 403 && (await wages()).length === 1);
+await Promise.all([actP(late.id, 'approve'), actP(late.id, 'approve')]);
+ws = await wages();
+ok('وافق: مصروف واحد على الحساب نفسه', ws.length === 2 && ws[1].amount === 3000 && ws[1].paid_through_account_id === SMAIL, ws);
+const first = (await boss('/api/m/box/expenses')).d.expenses.find((x) => x.salary && x.amount === 20000 && x.state === 'done');
+for (const x of [first, late]) r = await boss('/api/m/box/expenses/undo', { id: x.id });
+ok('وبعد الحذف يعود ما بقي له', r.s === 200 && (await amine('/api/m/box/expense/salary')).d.owed === 20000, r);
+ok('المنقطع لا يُعاد، ويُحسب مما بقي له', (await wage(4444)).s === 504 && (await wages()).length === 3 && (await wage(4444)).s === 409 && (await wageSee(20000, yacine)).approval === true && (await boss('/api/admin/stuck')).d.items.some((x) => x.label === 'راتب' && /مصروف راتب/.test(x.check)));
+ok('فوق رصيد الصندوق: مرفوض', (await wage(9e6)).s === 409);
+await boss(`/api/admin/users/${uy}/box`, { account: hadBox });
+
 // ——— المدير في صندوقه هو (1/1/2027) ———
 const OWN = '7418406000004604696';
 const myBox = async () => (await boss('/api/m/box/moves?account=mine&refresh=1')).d;
