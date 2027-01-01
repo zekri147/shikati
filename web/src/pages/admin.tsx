@@ -294,7 +294,7 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
     <>
       {tab === 'day' ? <DayTab /> : <ScreenHead title={op?.title || 'الإدارة'} up="admin" />}
       <div className="mt-4">
-        {failed ? <ErrorBox>{failed}</ErrorBox> : null}
+        {failed ? <ErrorBox onRetry={refresh}>{failed}</ErrorBox> : null}
 
         {tab === 'notify' ? <div className="mt-6"><NotifyTab /></div> : null}
 

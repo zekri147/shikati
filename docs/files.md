@@ -20,6 +20,7 @@
 | `src/health.ts` و`web/src/pages/admin-health.tsx` | حالة الربط: زوهو والمهمة المجدولة وبريد البنك، وإشعار الانقطاع |
 | `web/src/pages/admin-log.tsx` و`web/src/lib/actions.ts` | «السجل» ببطاقات، والأسماء العربية للعمليات |
 | `web/intro.html` و`web/public/intro.js` | افتتاحية الشعار عند فتح التطبيق: الرسم والتشغيل. الحركة في `web/src/index.css` |
+| `web/src/lib/version.ts` | تحميل النسخة الجديدة بعد النشر في لحظة آمنة، والشاشة التي حُذف ملفها |
 | `web/src/components/guard.tsx` | بطاقة الشاشة المعطّلة وسطر «بلا إنترنت» |
 | `scripts/dev/check.mjs` | الفحص الآلي للخادم (`npm run check`) |
 | `scripts/dev/screens.mjs` | فحص الشاشات في متصفح (`npm run check:screens`، وجزء من `npm run check`) |

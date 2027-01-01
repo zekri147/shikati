@@ -97,7 +97,12 @@ export default {
       if (url.pathname === '/login') {
         return env.ASSETS.fetch(new Request(new URL('/login.html', url), req));
       }
-      return env.ASSETS.fetch(req);
+      // ملف غير موجود (شاشة من نسخة سابقة بعد النشر): حفظ الملفات سنة في ‎_headers لا يشمله، وإلا بقي الهاتف يرى الخطأ
+      const res = await env.ASSETS.fetch(req);
+      if (res.ok || res.status === 304) return res;
+      const gone = new Response(res.body, res);
+      gone.headers.set('Cache-Control', 'no-store');
+      return gone;
     } catch (e) {
       return errorResponse(e);
     }

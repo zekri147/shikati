@@ -107,7 +107,7 @@ export function DayTab() {
         </ul>
       </div>
 
-      {error ? <ErrorBox>{error}</ErrorBox> : !ops ? <SkeletonList rows={5} /> : (
+      {error ? <ErrorBox onRetry={() => load(date)}>{error}</ErrorBox> : !ops ? <SkeletonList rows={5} /> : (
         <>
           <dl className="m-0 mt-6 grid grid-cols-2 gap-3 border-t border-line pt-4">
             {([['bank', 'أُودع في البنك', 'deposit'], ['out', 'دُفع', '']] as [Flow, string, string][]).map(([f, t, k]) => (

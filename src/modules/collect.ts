@@ -103,6 +103,12 @@ export function buildSnapshot(contacts: ZohoContact[], invoices: ZohoInvoice[], 
   return out.sort((a, b) => (b.late ?? -1) - (a.late ?? -1) || b.balance - a.balance);
 }
 
+// قائمة ناقصة تعطي ديوناً أقل من الحقيقة: خطأ واضح خير من رقم خاطئ
+function tooLong(list: string): never {
+  console.error('coll list too long', list);
+  throw new HttpError(502, 'ديون الزبائن في زوهو أكثر مما يقرؤه التطبيق. أخبر المدير.');
+}
+
 // العملاء المدينون: مرتبون بالرصيد تنازلياً، فنتوقف عند أول صفحة تصل إلى رصيد صفر
 async function fetchDebtors(env: Env): Promise<ZohoContact[]> {
   const out: ZohoContact[] = [];
@@ -113,9 +119,9 @@ async function fetchDebtors(env: Env): Promise<ZohoContact[]> {
     const rows = data.contacts || [];
     out.push(...rows);
     const last = rows[rows.length - 1];
-    if (!data.page_context?.has_more_page || !last || !(Number(last.outstanding_receivable_amount) > 0)) break;
+    if (!data.page_context?.has_more_page || !last || !(Number(last.outstanding_receivable_amount) > 0)) return out;
   }
-  return out;
+  return tooLong('contacts');
 }
 
 // الفواتير غير المسدّدة: «unpaid» في زوهو تشمل المرسلة والمتأخرة والمسدّدة جزئياً
@@ -126,9 +132,9 @@ async function fetchUnpaidInvoices(env: Env): Promise<ZohoInvoice[]> {
       status: 'unpaid', per_page: 200, page,
     });
     out.push(...(data.invoices || []));
-    if (!data.page_context?.has_more_page) break;
+    if (!data.page_context?.has_more_page) return out;
   }
-  return out;
+  return tooLong('invoices');
 }
 
 export async function getSnapshot(env: Env, refresh: boolean): Promise<Snapshot> {

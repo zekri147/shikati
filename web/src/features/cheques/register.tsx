@@ -89,14 +89,13 @@ export function RegisterPage({ party, method, onSaved, onDone, onClose }: {
 }) {
   const [opts, setOpts] = useState<Options | null>(null);
   const [loadError, setLoadError] = useState('');
-  useEffect(() => {
-    api<Options>('/api/m/cheques/register/options').then(setOpts).catch((e) => setLoadError(errText(e)));
-  }, []);
+  const loadOpts = () => api<Options>('/api/m/cheques/register/options').then((o) => { setOpts(o); setLoadError(''); }).catch((e) => setLoadError(errText(e)));
+  useEffect(() => { loadOpts(); }, []);
   useFixedBottom(112, !!opts && opts.can_register);
 
   const title = method === 'duty' ? 'شيك ضرائب أو كناس' : `${method === 'cheque' ? 'شيك' : 'تحويل'} ${party === 'customer' ? 'من زبون' : 'لمورد'}`;
   const shell = { onClose, title };
-  if (loadError) return <RegisterShell {...shell}><ErrorBox>{loadError}</ErrorBox></RegisterShell>;
+  if (loadError) return <RegisterShell {...shell}><ErrorBox onRetry={loadOpts}>{loadError}</ErrorBox></RegisterShell>;
   if (!opts) return <RegisterShell {...shell}><SkeletonList className="mt-0" rows={4} /></RegisterShell>;
   if (!opts.can_register) return <RegisterShell {...shell}><Empty>ليست لديك صلاحية تسجيل الشيكات.</Empty></RegisterShell>;
   if (party === 'vendor' && !opts.out_banks) return <RegisterShell {...shell}><Empty>دفعات الموردين يسجّلها المدير ومن أذن له بها.</Empty></RegisterShell>;

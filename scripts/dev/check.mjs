@@ -214,6 +214,21 @@ await yacine('/api/m/box/close', { request_id: randomUUID(), counted: 10000 });
 r = (await sync(yacine)).d;
 ok('صندوق بلا نقطة بداية: لا يُطابَق', r.zoho.state === 'failed' && /يبدأ/.test(r.zoho.message) && (await recs('7418406000006154296')).length === 0, r);
 
+// ——— تعديل رقم شيك إلى رقم حُذفت دفعته من زوهو مباشرة (1/1/2027) ———
+const [gone, kept] = [(await amine(REG, cheque('4100021'))).d.payment_id, (await amine(REG, cheque('4100022'))).d.payment_id];
+await fetch(`${Z}/books/v3/customerpayments/${gone}`, { method: 'DELETE', headers: { authorization: 'Zoho-oauthtoken T' } });
+const fix = { payment_id: kept, cheque_number: '4100021', amount: 25000, date: today, location: 'EL EULMA', destination: 'ELONAC' };
+const edits = await log(`PUT ${kept}`);
+r = await amine('/api/m/cheques/edit', fix);
+ok('تعديل إلى رقم دفعة محذوفة: ينجح مرة واحدة', r.s === 200 && (await log(`PUT ${kept}`)) === edits + 1, r);
+ok('وقفل التكرار يتبع الرقم الجديد', (await amine(REG, cheque('4100021'))).s === 409 && d1('execute', 'shikati', '--json', '--command', `SELECT cheque_number FROM registrations WHERE payment_id = '${kept}' AND state = 'done'`).includes('4100021'));
+
+// ——— حفظ الملفات على الهاتف ———
+const asset = (await (await raw('/login')).text()).match(/\/assets\/[\w.-]+\.js/)[0];
+const kept1y = async (p) => { const x = await raw(p); return [x.status, x.headers.get('cache-control')].join(' '); };
+ok('ملف الواجهة يُحفظ سنة', /^200 .*immutable/.test(await kept1y(asset)), await kept1y(asset));
+ok('وملف حُذف بعد النشر لا يُحفظ خطؤه', (await kept1y('/assets/old-12345678.js')) === '404 no-store', await kept1y('/assets/old-12345678.js'));
+
 // ——— المصروف الشخصي: لأمين هنا 100 000 في حسابه الجاري ———
 const CUR = '7418406000001453651', ADV = '7418406000001380096';
 const mineP = (amount, o = {}, who = amine) => who('/api/m/box/expense', { request_id: randomUUID(), kind: 'personal', amount, note: 'مصروف البيت', ...o });

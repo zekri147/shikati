@@ -101,7 +101,7 @@ export function ChequesHome({ me, data, transfers, isAdmin, gone, error, busy, a
       )}
       <SearchLine key="search" className={searching ? 'border-foreground' : 'mt-6 border-line-strong'} label="ابحث في كل ما وصل من الزبائن" placeholder="ابحث باسم الزبون أو الرقم"
         value={text} onChange={onText} onOpen={openSearch} onClose={searching ? () => goTo('#cheques') : undefined} />
-      {!data ? (error ? <ErrorBox key="err">{error}</ErrorBox> : <SkeletonList key="wait" rows={6} />)
+      {!data ? (error ? <ErrorBox key="err" onRetry={onRefresh}>{error}</ErrorBox> : <SkeletonList key="wait" rows={6} />)
         : searching ? <div key="found">{children}</div>
           : (
             <div key="body">

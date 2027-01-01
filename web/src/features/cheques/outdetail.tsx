@@ -74,7 +74,7 @@ export function OutDetailPage({ id, me, onBack }: { id: string; me: Me; onBack: 
       <>
         <PlainTop title={preview ? title(preview.cheque_number, preview.kind === 'transfer' ? preview.bank || 'البنك' : undefined) : 'دفعة صادرة'} onBack={onBack} end={<HomeButton />} />
         {preview && !error ? face(preview, preview.bank, preview.kind === 'transfer') : null}
-        {error ? <><ErrorBox>{error}</ErrorBox><Button className="mt-3 w-full" onClick={() => { setError(''); reload(); }}>أعد المحاولة</Button></> : <SkeletonList rows={4} />}
+        {error ? <ErrorBox onRetry={reload}>{error}</ErrorBox> : <SkeletonList rows={4} />}
       </>
     );
   }

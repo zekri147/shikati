@@ -108,7 +108,7 @@ function AllBoxes({ me }: { me: Me }) {
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       <Head title="الصندوق" up="home" label="في كل الخزائن والصناديق" value={data ? round2(data.boxes.reduce((t, b) => t + b.balance, 0)) : undefined} at={at} busy={busy} onRefresh={() => load(true)} />
-      {!data ? (error ? <ErrorBox>{error}</ErrorBox> : <SkeletonList rows={8} />) : (
+      {!data ? (error ? <ErrorBox onRetry={() => load(true)}>{error}</ErrorBox> : <SkeletonList rows={8} />) : (
         <>
           <Waiting asking={asking} open={open} gaps={data.gaps} onGap={setGap} onPick={(e, refuse) => setPicked({ e, refuse })} />
           {GROUPS.map(([g, title]) => {
@@ -226,7 +226,7 @@ function Ledger({ me, id }: { me: Me; id: string }) {
     </Head>
   );
   if (data && !data.linked) return <>{head}<Note tone="warn" className="mt-4">لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».</Note></>;
-  if (!d) return <>{head}{error ? <ErrorBox>{error}</ErrorBox> : <SkeletonList rows={7} />}</>;
+  if (!d) return <>{head}{error ? <ErrorBox onRetry={() => load(true)}>{error}</ErrorBox> : <SkeletonList rows={7} />}</>;
   const pick = (e: Entry, refuse?: boolean) => setPicked({ e, refuse });
   const c = d.close || null;
   // زر الإقفال تحت حركات اليوم: آخر ما يفعله الموظف في يومه. والنتيجة، وما طلبه المدير، وما بقي من أيام سابقة، فوق القائمة

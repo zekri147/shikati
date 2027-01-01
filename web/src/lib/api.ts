@@ -15,6 +15,10 @@ const WRITE_MS = 120_000;
 const NO_WRITE = /\/(preview|read|orient)$|^\/api\/(login|logout|passkey|push|client-error)|^\/api\/m\/box\/close(\/|$)/;
 const CUT = 'لم يصل جواب من التطبيق. لا نعرف إن سُجّلت العملية: لا تعدها، بل حدّث الشاشة وتحقق أولاً.';
 
+// كتابات لم يصل جوابها بعد: لا تُحمَّل النسخة الجديدة فوقها (lib/version.ts)
+let pending = 0;
+export const writing = () => pending > 0;
+
 type Opts = { method?: string; body?: unknown; noRedirect?: boolean };
 
 export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
@@ -28,6 +32,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   const timer = new AbortController();
   const t = setTimeout(() => timer.abort(), init.method === 'GET' ? READ_MS : WRITE_MS);
   init.signal = timer.signal;
+  if (writes) pending++;
   let res: Response;
   let data: any;
   try {
@@ -38,7 +43,7 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
   } catch (e) {
     if (e instanceof ApiError) throw e;
     throw new ApiError(writes ? CUT : timer.signal.aborted ? 'الشبكة بطيئة ولم يصل الجواب. حاول مجدداً.' : 'لا يوجد اتصال بالإنترنت. تحقق من الشبكة ثم حاول مجدداً.', 0, true);
-  } finally { clearTimeout(t); }
+  } finally { clearTimeout(t); if (writes) pending--; }
   // جواب ليس من التطبيق: صفحة خطأ من الطريق، أو رد انقطع في وسطه
   if (data === null) throw new ApiError(writes ? CUT : 'لم يصل جواب مفهوم من التطبيق. حاول بعد قليل.', res.status, true);
   if (res.status === 401 && !opts.noRedirect) {

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { cn } from '@/lib/utils';
 
-// رسالة قصيرة أسفل الشاشة تختفي وحدها: النجاح 3.5 ثوانٍ، والتحذير والخطأ 6 ثوانٍ.
+// رسالة قصيرة أسفل الشاشة تختفي وحدها: النجاح 3.5 ثوانٍ، والتحذير والخطأ 6 ثوانٍ، والرسالة الطويلة بقدر قراءتها.
 // مكتوبة هنا بدل مكتبة جاهزة لأن المكتبات تضيف وسوم <style> تمنعها سياسة أمان المحتوى.
 type Kind = 'ok' | 'warn' | 'err';
 type T = { id: number; message: string; kind: Kind; out: boolean };
@@ -20,7 +20,7 @@ export function toast(message: string, kind: Kind = 'ok') {
     items = items.map((x) => (x.id === t.id ? { ...x, out: true } : x));
     emit();
     setTimeout(() => { items = items.filter((x) => x.id !== t.id); emit(); }, 300);
-  }, kind === 'ok' ? 3500 : 6000);
+  }, Math.max(kind === 'ok' ? 3500 : 6000, message.length * 80));
 }
 
 export function Toaster() {
