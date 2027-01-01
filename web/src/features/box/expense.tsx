@@ -1,6 +1,7 @@
 // المصروف النقدي من صندوق الموظف (بموافقة ZEKRI يوم 26/12/2026): النوع والمبلغ والوصف وصورة الوصل، ثم بطاقة تأكيد.
 // حتى 20,000 دج يُسجَّل فوراً، وفوقه ينتظر موافقة المدير من شاشة الصندوق دون أن يُكتب شيء في زوهو.
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ المصروف.
+// «مصروفي الشخصي» لأمين وإسماعيل وحدهما (1/1/2027): دون صورة ولا اختيار حساب. فوري ضمن رصيد حسابه الجاري، وفوقه ينتظر الموافقة.
 import { useEffect, useRef, useState } from 'react';
 import { Camera, ImageIcon } from 'lucide-react';
 import { Amount, Num } from '@/components/ltr';
@@ -23,8 +24,10 @@ const PHOTO_SIDE = 1400;
 
 type Pick = { id: string; title: string };
 type Kind = Pick & { hint: string | null; cars: Pick[] | null };
-type Options = { available: number; held: number; limit: number; photo_from: number; note_min: number; kinds: Kind[] };
+type Options = { available: number; held: number; limit: number; photo_from: number; note_min: number; personal: boolean; kinds: Kind[] };
 type Preview = { label: string; approval: boolean; repeated: number; after: number };
+
+const PERSONAL: Kind = { id: 'personal', title: 'مصروفي الشخصي', hint: 'على حسابك، لا على الشركة', cars: null };
 
 type Saved = { kind: Kind | null; car: Pick | null; amount: string; note: string };
 
@@ -43,7 +46,8 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
   useKeep(draft, { kind, car, amount, note }, !!(kind || amount || note), image, setImage);
 
   const value = parseAmount(amount);
-  const mustPhoto = !!data && !!value && value > data.photo_from;
+  const personal = kind?.id === PERSONAL.id;
+  const mustPhoto = !personal && !!data && !!value && value > data.photo_from;
   const over = !!data && !!value && value > data.available;
   const missing: string[] = [];
   if (!kind) missing.push('النوع');
@@ -64,34 +68,35 @@ function Fields({ draft }: { draft: FormDraft<Saved> }) {
         <p className="m-0">ما دفعته نقداً من صندوقك. يُسجَّل بتاريخ اليوم.</p>
         {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-foreground" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
       </div>}>
-      <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={data?.kinds || []} empty={rec.error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
-        foot="السحب الشخصي والأجور والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. إن لم تجد النوع فاسأل المدير."
+      <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={data ? [...(data.personal ? [PERSONAL] : []), ...data.kinds] : []} empty={rec.error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
+        foot={`${data?.personal ? 'الأجور' : 'السحب الشخصي والأجور'} والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. إن لم تجد النوع فاسأل المدير.`}
         meta={(k) => k.hint} onChange={(k) => { setKind(k); if (car && !k.cars?.some((c) => c.id === car.id)) setCar(null); }} />
       {kind?.cars ? <PickField label="السيارة" placeholder="لأي سيارة؟" value={car} options={kind.cars} onChange={setCar} /> : null}
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>
+        : personal ? <p className="-mt-2 mb-0 text-sm text-muted">إن كان أكبر من رصيد حسابك الجاري، ينتظر موافقة المدير.</p>
         : data && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
-      <TextLine label="الوصف: ماذا دفعت ولمن" field="الوصف" maxLength={150} value={note} onChange={setNote} />
-      <ReceiptShot image={image} must={mustPhoto} from={data?.photo_from || 5000} onImage={setImage} onError={rec.setError} />
+      <TextLine label={personal ? 'الوصف: فيمَ صرفته' : 'الوصف: ماذا دفعت ولمن'} field="الوصف" maxLength={150} value={note} onChange={setNote} />
+      {personal ? null : <ReceiptShot image={image} must={mustPhoto} from={data?.photo_from || 5000} onImage={setImage} onError={rec.setError} />}
       <RecordError rec={rec} />
       <FormBar {...rec.bar} busyLabel="جارٍ قراءة الرصيد…" label="سجّل المصروف" amount={value} />
       {confirm && value ? (
         // ما ينتظر الموافقة لا يكتب في زوهو: معرّفه يمنع التكرار، فتصح إعادة المحاولة بعد انقطاع الشبكة
         <RecordConfirm<{ state: string; warning: string | null }> rec={rec} safe={confirm.approval} title={confirm.approval ? 'طلب مصروف' : 'تأكيد مصروف'} path="/api/m/box/expense"
           label={confirm.approval ? 'أرسله للموافقة' : confirm.repeated ? 'سجّله مرة ثانية' : 'سجّل المصروف'}
-          body={{ ...body, image: image || undefined, again: confirm.repeated > 0 }}
+          body={{ ...body, image: (!personal && image) || undefined, again: confirm.repeated > 0 }}
           done={(r) => (r.warning ? { text: r.warning, tone: 'err' } : { text: r.state === 'waiting' ? 'أُرسل إلى المدير، وينتظر موافقته' : 'سُجّل المصروف وخرج من صندوقك' })} onDone={() => goTo('#box')}>
           {confirm.repeated ? <Note tone="warn" className="mt-2">في صندوقك اليوم مصروف بالمبلغ نفسه. أكّد فقط إن دفعت المبلغ مرة ثانية.</Note> : null}
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="المبلغ"><Amount value={value} className="font-display text-lg" /></KV>
-            <KV label="النوع"><bdi>{confirm.label}</bdi></KV>
+            <KV label="النوع"><bdi>{personal ? PERSONAL.title : confirm.label}</bdi></KV>
             <KV label="الوصف"><bdi>{note.trim()}</bdi></KV>
-            <KV label="صورة الوصل">{image ? 'موجودة' : 'دون صورة'}</KV>
+            {personal ? null : <KV label="صورة الوصل">{image ? 'موجودة' : 'دون صورة'}</KV>}
             <KV label={confirm.approval ? 'المتاح لك بعده' : 'يبقى لك بعده'}><Amount value={confirm.after} /></KV>
           </dl>
           <p className="text-sm text-muted">{confirm.approval
-            ? 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
-            : 'يخرج المبلغ من صندوقك الآن، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.'}</p>
+            ? (personal ? 'المبلغ فوق رصيد حسابك الجاري. ' : '') + 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
+            : (personal ? 'يُحسب على حسابك الجاري، ويعلم به المدير. ' : '') + 'يخرج المبلغ من صندوقك الآن، وتستطيع حذفه اليوم فقط: المسه في قائمة الصندوق.'}</p>
         </RecordConfirm>
       ) : null}
     </RegisterShell>
@@ -126,9 +131,10 @@ function ReceiptShot({ image, must, from, onImage, onError }: { image: string; m
 }
 
 export type Expense = {
-  id: string; txn: string | null; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; kind: string; amount: number; note: string; by: string | null; box: string; date: string; at: string;
+  id: string; txn: string | null; personal: boolean; account: string | null; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; kind: string; amount: number; note: string; by: string | null; box: string; date: string; at: string;
   again: boolean; photo: 'none' | 'held' | 'sent'; decided_by: string | null; approve: boolean; cancel: boolean; remove: boolean; resend: boolean; message: string | null; blocker: string | null;
 };
+export const kindOf = (x: Expense) => (x.personal ? 'مصروف شخصي' : x.kind);
 type Act = 'approve' | 'refuse' | 'cancel' | 'photo' | 'delete';
 
 // بطاقة المصروف: موافقة المدير أو رفضه، أو إلغاء من سجّله، أو الحذف
@@ -175,20 +181,21 @@ export function ExpenseCard({ x, isAdmin, onClose }: { x: Expense; isAdmin: bool
       {x.approve && x.again && !asking ? <Note tone="warn" className="mt-2">في الصندوق في اليوم نفسه مصروف بالمبلغ نفسه.</Note> : null}
       <dl className="m-0 mt-2 flex flex-col">
         <KV label="المبلغ"><Amount value={x.amount} className="font-display text-lg" /></KV>
-        <KV label="النوع"><bdi>{x.kind}</bdi></KV>
+        <KV label="النوع"><bdi>{kindOf(x)}</bdi></KV>
+        {x.account && x.state === 'done' ? <KV label="الحساب"><bdi>{x.account}</bdi></KV> : null}
         <KV label="الوصف"><bdi>{x.note}</bdi></KV>
         <KV label="التاريخ"><Num>{fmtDate(x.date)}</Num></KV>
         {isAdmin ? <KV label="الصندوق"><bdi>{x.box}</bdi></KV> : null}
         {isAdmin ? <KV label="سجّله">{x.by}</KV> : null}
         {x.state === 'done' && x.decided_by ? <KV label="وافق عليه">{x.decided_by}</KV> : null}
-        {photo ? null : <KV label="صورة الوصل">دون صورة</KV>}
+        {photo || x.personal ? null : <KV label="صورة الوصل">دون صورة</KV>}
       </dl>
       {photo && !asking ? noPhoto ? <p className="text-sm text-muted">تعذّر تحميل صورة الوصل.</p> : (
         <button type="button" onClick={() => setView(true)} className="mt-3 block w-full" aria-label="تكبير صورة الوصل">
           <img src={photo} alt="صورة الوصل" onError={() => setNoPhoto(true)} className="block max-h-[180px] min-h-20 w-full border border-line bg-surface-alt object-contain" />
         </button>
       ) : null}
-      {x.approve && !asking && !failed ? <p className="mb-0 mt-3 text-base">بعد الموافقة يخرج المبلغ من {x.box} ويُسجَّل في زوهو.</p> : null}
+      {x.approve && !asking && !failed ? <p className="mb-0 mt-3 text-base">بعد الموافقة يخرج المبلغ من {x.box} ويُسجَّل في زوهو{x.personal ? <> على <bdi>{x.account}</bdi>، لأن رصيد حسابه الجاري لا يكفيه. إن صار يكفيه عند الموافقة سُجّل عليه</> : null}.</p> : null}
       {notes[x.state] && !asking ? <Note tone={x.state === 'unknown' ? 'warn' : undefined} className="mt-3">{notes[x.state]}</Note> : null}
       {x.resend && !asking ? <Note tone="warn" className="mt-3">المصروف مسجَّل، وصورة وصله لم تصل إلى زوهو.</Note> : null}
       {x.message && x.state === 'waiting' && !failed && !asking ? <Note tone="warn" className="mt-3">آخر محاولة: {x.message}</Note> : null}

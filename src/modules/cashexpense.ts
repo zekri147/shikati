@@ -4,16 +4,19 @@ import { zohoGet } from '../zoho';
 import { audit } from '../audit';
 import { notifyExpense } from '../notify';
 import { todayAlgiers } from './constants';
-import { boxOf, dropBox } from './box';
+import { boxOf, dropBox, type Txn } from './box';
 import { heldOf, heldSql, writingOf } from './boxheld';
 import { admins, freshBoxes } from './cashhandover';
 import { parseImage } from './ocr';
+import { cashAccount } from './cashaccounts';
+import { createDrawing, creditOf, partnerOf, PERSONAL, removeDrawing } from './personal';
 import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } from './zohoexpense';
 
 // المصروف النقدي من صندوق الموظف (بموافقة ZEKRI يوم 26/12/2026): مصروف واحد في زوهو، ثم صورة وصله عليه.
 // الصندوق من ربط المدير، والتاريخ يوم التسجيل، والموقع من الصندوق: لا يختار الموظف شيئاً منها.
 // حتى LIMIT يُسجَّل فوراً. وفوقه ينتظر موافقة المدير: لا شيء في زوهو، والمبلغ محجوز من المتاح في الصندوق.
 // الموظف يحذف مصروفه في يومه، والمدير متى شاء.
+// والمصروف الشخصي لأمين وإسماعيل (1/1/2027) يمر من هنا أيضاً، لكنه تحويل إلى حساب الشريك (personal.ts)، ورصيد حسابه الجاري مكان LIMIT.
 // القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
 
 export const LIMIT = 20_000;       // حد ZEKRI
@@ -76,9 +79,9 @@ const same = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
 interface Row {
   request_id: string; state: string; user_id: number | null; display_name: string | null; box: string; box_name: string; account_id: string; kind: string;
-  amount: number; note: string; date: string; again: number; photo: 'none' | 'held' | 'sent'; decided_by: string | null; expense_id: string | null; message: string | null; created_at: string;
+  amount: number; note: string; date: string; again: number; photo: 'none' | 'held' | 'sent'; decided_by: string | null; to_account: string | null; expense_id: string | null; message: string | null; created_at: string;
 }
-const COLS = 'request_id, state, user_id, display_name, box, box_name, account_id, kind, amount, note, date, again, photo, decided_by, expense_id, message, created_at';
+const COLS = 'request_id, state, user_id, display_name, box, box_name, account_id, kind, amount, note, date, again, photo, decided_by, to_account, expense_id, message, created_at';
 const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cash_expenses WHERE request_id = ?`).bind(id).first<Row>();
 
 function repOnly(user: User) {
@@ -92,7 +95,7 @@ export async function expenseOptions(env: Env, user: User): Promise<Response> {
   const box = await boxOf(env, user);
   const held = await heldOf(env, box.id);
   return json({
-    available: round2(box.balance - held), held, limit: LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN,
+    available: round2(box.balance - held), held, limit: LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN, personal: !!partnerOf(box.id),
     kinds: KINDS.map((k) => ({ id: k.id, title: k.title, hint: k.hint || null, cars: k.account ? null : VEHICLES.map((v) => ({ id: v.id, title: v.title })) })),
   });
 }
@@ -101,35 +104,51 @@ export async function expenseOptions(env: Env, user: User): Promise<Response> {
 
 interface Body { request_id?: string; amount?: number; kind?: string; car?: string; note?: string; image?: string; again?: boolean }
 
-// مصروف بالمبلغ نفسه في الصندوق اليوم: من حركاته في زوهو، ومما ينتظر الموافقة هنا
-async function sameToday(env: Env, box: string, amount: number, date: string): Promise<number> {
+// مصروف بالمبلغ نفسه في الصندوق اليوم: من حركاته في زوهو، ومما ينتظر الموافقة هنا. والشخصي يُقارن بما خرج إلى حسابات الشركاء، مصروفاً كان أو تحويلاً
+async function sameToday(env: Env, box: string, amount: number, date: string, personal: boolean): Promise<number> {
   const [r, waiting] = await Promise.all([
-    zohoGet<{ banktransactions?: { date: string; amount: number; transaction_type: string }[] }>(env, '/banktransactions', { account_id: box, sort_column: 'date', per_page: 200, page: 1 }),
+    zohoGet<{ banktransactions?: Txn[] }>(env, '/banktransactions', { account_id: box, sort_column: 'date', per_page: 200, page: 1 }),
     env.DB.prepare("SELECT COUNT(*) AS n FROM cash_expenses WHERE box = ? AND date = ? AND ABS(amount - ?) < 0.005 AND state = 'waiting'").bind(box, date, amount).first<number>('n'),
   ]);
-  return (r.banktransactions || []).filter((t) => t.transaction_type === 'expense' && t.date === date && same(Number(t.amount), amount)).length + (waiting || 0);
+  return (r.banktransactions || []).filter((t) => (personal ? t.debit_or_credit === 'credit' && /^45[56]-/.test(t.offset_account_code || '') : t.transaction_type === 'expense') && t.date === date && same(Number(t.amount), amount)).length + (waiting || 0);
 }
 
 async function readPlan(env: Env, user: User, b: Body) {
   repOnly(user);
   const amount = round2(Number(b.amount));
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
+  const personal = str(b.kind) === 'personal';
   const kind = KINDS.find((k) => k.id === str(b.kind));
-  if (!kind) throw new HttpError(400, 'اختر نوع المصروف.');
-  const vehicle = kind.account ? undefined : VEHICLES.find((v) => v.id === str(b.car));
-  const account = kind.account || vehicle?.account;
-  if (!account) throw new HttpError(400, 'اختر السيارة.');
-  const label = vehicle?.title || kind.title;
+  if (!kind && !personal) throw new HttpError(400, 'اختر نوع المصروف.');
+  const vehicle = !kind || kind.account ? undefined : VEHICLES.find((v) => v.id === str(b.car));
+  const account = kind?.account || vehicle?.account;
+  if (!account && !personal) throw new HttpError(400, 'اختر السيارة.');
+  const label = vehicle?.title || kind?.title || PERSONAL;
   const note = str(b.note).replace(/\s+/g, ' ').slice(0, NOTE_MAX);
   if (note.length < NOTE_MIN) throw new HttpError(400, 'اكتب وصف المصروف: ماذا دفعت ولمن.');
   const own = await boxOf(env, user);
+  const partner = personal ? partnerOf(own.id) : undefined;
+  if (personal && !partner) throw new HttpError(403, 'المصروف الشخصي لا يُسجَّل من صندوقك.');
   const box = (await freshBoxes(env, own.id)).find((x) => x.id === own.id);
   if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
   const held = await heldOf(env, box.id);
   const available = round2(box.balance - held);
   if (available < amount) throw short(held);
   const date = todayAlgiers();
-  return { amount, account, label, note, box, boxName: box.name, held, available, date, approval: amount > LIMIT, repeated: await sameToday(env, box.id, amount, date) };
+  const base = { amount, label, note, box, boxName: box.name, held, available, date, repeated: await sameToday(env, box.id, amount, date, personal) };
+  if (!partner) return { ...base, account: account!, to: null, credit: null, done: 0, approval: amount > LIMIT };
+  // المبلغ كله في حساب واحد: الجاري إن كفاه رصيده، وإلا التسبيق بعد الموافقة
+  const { credit, open, done } = await drawable(env, partner.current, '');
+  const covered = round2(credit - open) >= amount;
+  return { ...base, account: partner.current, to: covered ? partner.current : partner.advance, credit: covered ? credit : null, done, approval: !covered };
+}
+// رصيد الحساب الجاري، وما خرج منه من التطبيق: open لا يُعرف بعد هل ظهر في الرصيد (قيد الكتابة، أو انقطع رده)، وdone ما سُجّل.
+// يُقرأ السجل قبل الرصيد: ما انتهى بينهما يُطرح مرتين على الأكثر، ولا يضيع
+async function drawable(env: Env, current: string, except: string) {
+  const s = await env.DB.prepare(
+    "SELECT COALESCE(SUM(CASE WHEN state != 'done' THEN amount END), 0) AS open, COALESCE(SUM(CASE WHEN state = 'done' THEN amount END), 0) AS done FROM cash_expenses WHERE to_account = ? AND request_id != ? AND state IN ('pending', 'unknown', 'done')",
+  ).bind(current, except).first<{ open: number; done: number }>();
+  return { credit: await creditOf(env, current), open: s?.open || 0, done: s?.done || 0 };
 }
 const short = (held: number) => new HttpError(409, held > 0
   ? 'المبلغ أكبر من المتاح في صندوقك: جزء من رصيده في تسليم أو مصروف لم ينتهِ بعد.' : 'المبلغ أكبر من رصيد صندوقك. لا يُسجَّل مصروف بنقد ليس فيه.');
@@ -149,21 +168,24 @@ export async function handleExpense(req: Request, env: Env, user: User): Promise
     if (again.user_id === user.id && (again.state === 'waiting' || again.state === 'done')) return json({ ok: true, state: again.state, repeated: true, warning: null });
     throw new HttpError(409, 'هذه المحاولة سُجّلت من قبل. راجعها في «الصندوق».');
   }
-  const image = b.image ? parseImage(b.image) : null;
+  const personal = str(b.kind) === 'personal';
+  const image = b.image && !personal ? parseImage(b.image) : null;
   if (image && image.type === 'image/webp') throw new HttpError(400, 'صيغة الصورة غير مقبولة.');
   if (image && image.data.length > PHOTO_MAX) throw new HttpError(413, 'صورة الوصل كبيرة. صوّرها من جديد.');
   const p = await readPlan(env, user, b);
-  if (p.amount > PHOTO_FROM && !image) throw new HttpError(400, 'صوّر الوصل: الصورة إجبارية فوق 5,000 دج.');
+  if (p.amount > PHOTO_FROM && !image && !personal) throw new HttpError(400, 'صوّر الوصل: الصورة إجبارية فوق 5,000 دج.');
   // المبلغ نفسه مرتين في اليوم ممكن، لكنه بتأكيد صريح في البطاقة
   if (p.repeated && b.again !== true) throw new HttpError(409, 'في صندوقك اليوم مصروف بالمبلغ نفسه. إن كان مصروفاً آخر فأعد فتح البطاقة وأكّده.');
 
-  // القفل: إدخال ذرّي بشرط المتاح، والصورة معه في المعاملة نفسها
+  // القفل: إدخال ذرّي بشرط المتاح (والشخصي الفوري بشرط ما بقي في حسابه الجاري أيضاً: طلبان معاً لا يتجاوزانه)، والصورة معه في المعاملة نفسها
   let added = 0;
   try {
     const insert = env.DB.prepare(
-      `INSERT INTO cash_expenses (request_id, state, user_id, display_name, box, box_name, account_id, kind, amount, note, date, again, photo)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE ROUND(?14 - (${heldSql('?5', '?1')}), 2) >= ?9`,
-    ).bind(id, p.approval ? 'waiting' : 'pending', user.id, user.display_name, p.box.id, p.boxName, p.account, p.label, p.amount, p.note, p.date, p.repeated ? 1 : 0, image ? 'held' : 'none', p.box.balance);
+      `INSERT INTO cash_expenses (request_id, state, user_id, display_name, box, box_name, account_id, kind, amount, note, date, again, photo, to_account)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?15 WHERE ROUND(?14 - (${heldSql('?5', '?1')}), 2) >= ?9
+         AND (?16 IS NULL OR ROUND(?16 - (SELECT COALESCE(SUM(amount), 0) FROM cash_expenses WHERE to_account = ?15 AND state IN ('pending', 'unknown'))
+           - MAX(0, (SELECT COALESCE(SUM(amount), 0) FROM cash_expenses WHERE to_account = ?15 AND state = 'done') - ?17), 2) >= ?9)`,
+    ).bind(id, p.approval ? 'waiting' : 'pending', user.id, user.display_name, p.box.id, p.boxName, p.account, p.label, p.amount, p.note, p.date, p.repeated ? 1 : 0, image ? 'held' : 'none', p.box.balance, p.to, p.credit, p.done);
     const photo = image && env.DB.prepare('INSERT INTO expense_photos (request_id, type, data) SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM cash_expenses WHERE request_id = ?1)').bind(id, image.type, image.data);
     added = (await env.DB.batch(photo ? [insert, photo] : [insert]))[0].meta.changes;
   } catch (e) {
@@ -171,9 +193,13 @@ export async function handleExpense(req: Request, env: Env, user: User): Promise
     await audit(env, user, 'cash_expense', 'denied', `${p.label} / ${p.amount}`, 'locked');
     throw new HttpError(409, 'هذا المصروف نفسه مسجَّل ولم ينتهِ بعد. راجعه في «الصندوق» قبل أن تسجّله مرة ثانية.');
   }
-  if (!added) throw short(1);
+  if (!added) throw personal ? new HttpError(409, 'تغيّر المتاح لك قبل التسجيل، فلم يُسجَّل شيء. أعد المحاولة.') : short(1);
   const row = (await getRow(env, id))!;
-  if (!p.approval) return execute(env, user, row, 'failed');
+  if (!p.approval) {
+    const res = await execute(env, user, row, 'failed');
+    if (personal) await notifyExpense(env, user, 'done', row, await admins(env));
+    return res;
+  }
   await audit(env, user, 'cash_expense', 'ok', `${id} / ${p.amount}`, `waiting: ${p.boxName}: ${p.label}: ${p.note}`);
   await notifyExpense(env, user, 'ask', row, await admins(env));
   return json({ ok: true, state: 'waiting', warning: null });
@@ -185,10 +211,12 @@ export async function handleExpense(req: Request, env: Env, user: User): Promise
 async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed'): Promise<Response> {
   const id = row.request_id;
   const approved = back === 'waiting';
+  const personal = !!row.to_account;
+  let to = row.to_account;
   const finish = async (state: string, message: string, expense: string | null = null) => {
     await env.DB.prepare(
-      `UPDATE cash_expenses SET state = ?, message = ?, decided_by = ?, expense_id = ?, finished_at = ${state === 'waiting' ? 'NULL' : "datetime('now')"} WHERE request_id = ? AND state = 'pending'`,
-    ).bind(state, message, approved && state !== 'waiting' ? user.display_name : null, expense, id).run();
+      `UPDATE cash_expenses SET state = ?, message = ?, decided_by = ?, to_account = ?, expense_id = ?, finished_at = ${state === 'waiting' ? 'NULL' : "datetime('now')"} WHERE request_id = ? AND state = 'pending'`,
+    ).bind(state, message, approved && state !== 'waiting' ? user.display_name : null, to, expense, id).run();
     if (state === 'failed') await dropPhoto(env, id);
     if (state === 'done' || state === 'unknown') await dropBox(env, row.box);
     await audit(env, user, 'cash_expense', state === 'done' ? 'ok' : state === 'unknown' ? 'error' : 'denied', `${expense || id} / ${row.amount}`, `${state}: ${row.box_name}: ${row.kind}: ${message}`);
@@ -202,19 +230,31 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
     catch { return fail(502, 'تعذّرت قراءة رصيد الصندوق من زوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.'); }
     if (balance === undefined) return fail(409, 'الصندوق غير موجود في زوهو أو أُوقف. لم يُسجَّل شيء.');
     if (round2(balance - await writingOf(env, row.box, id)) < row.amount) return fail(409, `رصيد ${row.box_name} لم يعد يكفي لهذا المصروف. لم يُسجَّل شيء.`);
+    // ورصيد حسابه الجاري من جديد: منه يُعرف الحساب، وقد تغيّر منذ الطلب. يُحفظ قبل الكتابة، فيعرفه من يتحقق بعد انقطاع
+    const partner = personal ? partnerOf(row.box) : undefined;
+    if (personal && !partner) return fail(409, 'لا حساب شريك لهذا الصندوق. لم يُسجَّل شيء.');
+    if (partner) {
+      try {
+        const { credit, open } = await drawable(env, partner.current, id);
+        to = round2(credit - open) >= row.amount ? partner.current : partner.advance;
+      }
+      catch (e) { return fail(502, e instanceof HttpError ? e.publicMessage : 'تعذّرت قراءة رصيد الحساب الجاري من زوهو. لم يُسجَّل شيء.'); }
+      await env.DB.prepare("UPDATE cash_expenses SET to_account = ? WHERE request_id = ? AND state = 'pending'").bind(to, id).run();
+    }
   }
 
-  // 2. المصروف. بعد هذا الطلب لا إعادة تلقائية أبداً
+  // 2. المصروف، أو التحويل إلى حساب الشريك. بعد هذا الطلب لا إعادة تلقائية أبداً
   const NO_RETRY = user.role === 'admin'
     ? 'لم يصل رد واضح من زوهو بعد إرسال المصروف. لا تعد المحاولة: تحقق من حركات الصندوق في زوهو، ثم احسمه من «الإدارة»، ثم «التحقق».'
     : 'لم يصل رد واضح، فلا نعرف هل سُجّل المصروف. لا تعد المحاولة: أخبر المدير بالمبلغ والنوع.';
-  const r = await createExpense(env, {
+  const by = `${row.note} — سجّله ${row.display_name}${approved ? `، ووافق عليه ${user.display_name}` : ''}، من تطبيق ميداني`;
+  const r = to ? await createDrawing(env, { box: row.box, to, amount: row.amount, date: row.date, description: `مصروف شخصي: ${by}` }) : await createExpense(env, {
     account_id: row.account_id,
     paid_through_account_id: row.box,
     date: row.date,
     amount: row.amount,
     location_id: ALGER_BOXES.has(row.box) ? ALGER : ELEULMA,
-    description: `${row.note} — سجّله ${row.display_name}${approved ? `، ووافق عليه ${user.display_name}` : ''}، من تطبيق ميداني`,
+    description: by,
   });
   if ('unknown' in r) { await finish('unknown', NO_RETRY); throw new HttpError(504, NO_RETRY); }
   if ('refused' in r) return fail(502, r.refused);
@@ -294,7 +334,7 @@ export async function expenseRows(env: Env, user: User, box?: string) {
     `${box ? ' AND box = ?1' : admin ? '' : ' AND user_id = ?1'} ORDER BY created_at DESC LIMIT 200`);
   const { results } = await (box ? stmt.bind(box) : admin ? stmt : stmt.bind(user.id)).all<Row>();
   return results.map((r) => ({
-      id: r.request_id, txn: r.expense_id, state: r.state, kind: r.kind, amount: r.amount, note: r.note, by: r.display_name, box: r.box_name, date: r.date, at: r.created_at, again: !!r.again, photo: r.photo,
+      id: r.request_id, txn: r.expense_id, personal: !!r.to_account, account: admin && r.to_account ? cashAccount(r.to_account)?.title || null : null, state: r.state, kind: r.kind, amount: r.amount, note: r.note, by: r.display_name, box: r.box_name, date: r.date, at: r.created_at, again: !!r.again, photo: r.photo,
       decided_by: r.decided_by, approve: admin && r.state === 'waiting', cancel: !admin && r.state === 'waiting' && r.user_id === user.id, remove: r.state === 'done' && !undoBlocker(user, r),
       resend: r.state === 'done' && !!r.expense_id && r.photo === 'held' && (admin || r.user_id === user.id),
       message: r.state === 'waiting' || r.state === 'refused' ? r.message : null, blocker: undoBlocker(user, r),
@@ -327,7 +367,9 @@ export async function handleExpenseUndo(req: Request, env: Env, user: User): Pro
     await dropBox(env, row.box);
   };
 
-  const r = await removeExpense(env, { expense_id: row.expense_id, paid_through: row.box, amount: row.amount, date: row.date });
+  const r = row.to_account
+    ? await removeDrawing(env, { txn: row.expense_id, box: row.box, to: row.to_account, amount: row.amount, date: row.date })
+    : await removeExpense(env, { expense_id: row.expense_id, paid_through: row.box, amount: row.amount, date: row.date });
   if (r.is === 'gone') {
     await markDeleted('حُذف من زوهو مباشرة.');
     return json({ ok: true, message: 'هذا المصروف محذوف من زوهو من قبل، فأُزيل من القائمة.' });
