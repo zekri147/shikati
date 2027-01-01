@@ -70,6 +70,10 @@ export async function accountOf(env: Env, user: User, kind: string, car: string)
   return { id: a.account_id, name: a.name };
 }
 
+// كل ما فتحه المدير، للجميع أو لمحددين: لصفحة الموظف
+export const openable = async (env: Env) =>
+  (await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND a.access != 'closed' ORDER BY a.code, a.name`).all<Row>()).results.filter((a) => !lockOf(a));
+
 // طلب ينتظر الموافقة وأُغلق حسابه بعده، أو أُوقف في زوهو
 export async function stillOpen(env: Env, id: string): Promise<boolean> {
   const a = await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND a.access != 'closed' AND a.account_id = ?`).bind(id).first<Row>();

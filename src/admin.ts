@@ -19,7 +19,8 @@ import { isStaffBox, listBoxes } from './modules/box';
 import { handleBoxes, linkRows, newBoxes, unlinkRows } from './modules/boxaccess';
 import { boxOpen } from './modules/boxheld';
 import { handleAccounts, newAccounts } from './modules/expenseaccounts';
-import { isSection, openDefaults, SECTIONS, sectionsOf, sectionsSql } from './sections';
+import { setUserAccess, startRows, userAccess, type Start } from './useraccess';
+import { isSection, SECTIONS, sectionsOf, sectionsSql } from './sections';
 
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 const ROLES: Role[] = ['admin', 'rep'];
@@ -62,7 +63,7 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
 
   // POST /api/admin/users
   if (req.method === 'POST' && path === '/users') {
-    const b = await readJson<{ username?: string; display_name?: string; role?: string; password?: string; rep_code?: string }>(req);
+    const b = await readJson<{ username?: string; display_name?: string; role?: string; password?: string; rep_code?: string } & Start>(req);
     const username = String(b.username || '').trim().toLowerCase();
     const display = String(b.display_name || '').trim();
     const role = b.role as Role;
@@ -73,19 +74,29 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
     if (!ROLES.includes(role)) throw new HttpError(400, 'الدور غير صالح.');
     const repCode = validateRepCode(b.rep_code, role);
     await assertRepCodeFree(env, repCode);
-    const pw = await hashPassword(validatePassword(b.password));
+    const password = validatePassword(b.password);
+    if (await env.DB.prepare('SELECT 1 FROM users WHERE username = ?').bind(username).first()) throw new HttpError(409, 'اسم المستخدم موجود مسبقاً.');
+    // المدير يرى كل شيء: لا أذونات تُنسخ له، وصندوقه يُربط من صفحته
+    const start = role === 'rep' ? await startRows(env, username, b) : { rows: [], note: '' };
+    const pw = await hashPassword(password);
     try {
       await env.DB.batch([
         env.DB.prepare('INSERT INTO users (username, display_name, role, rep_code, pw_hash, pw_salt, pw_iter) VALUES (?, ?, ?, ?, ?, ?, ?)')
           .bind(username, display, role, repCode, pw.hash, pw.salt, pw.iter),
-        openDefaults(env, username),
+        ...start.rows,
       ]);
-    } catch {
-      throw new HttpError(409, 'اسم المستخدم موجود مسبقاً.');
+    } catch (e) {
+      console.error('user create', e instanceof Error ? e.message : e);
+      throw new HttpError(409, 'لم يُضف الموظف. حدّث الشاشة وأعد المحاولة: قد يكون اسم الدخول أو الصندوق أُخذ للتو.');
     }
-    await audit(env, admin, 'user.create', 'ok', username, repCode ? `${role} ${repCode}` : role);
-    return json({ ok: true }, 201);
+    await audit(env, admin, 'user.create', 'ok', username, [repCode ? `${role} ${repCode}` : role, start.note].filter(Boolean).join('، '));
+    return json({ ok: true, id: await env.DB.prepare('SELECT id FROM users WHERE username = ?').bind(username).first<number>('id') }, 201);
   }
+
+  // ما يصرف فيه الموظف ومن يسلّم إليه وما يراه، لصفحته
+  const acc = path.match(/^\/users\/(\d+)\/access$/);
+  if (acc && req.method === 'GET') return userAccess(env, Number(acc[1]));
+  if (acc && req.method === 'POST') return setUserAccess(req, env, admin, Number(acc[1]));
 
   // POST /api/admin/users/:id/(disable|enable|password|rep|name|passkeys|push|section|box)
   const m = path.match(/^\/users\/(\d+)\/(disable|enable|password|rep|name|passkeys|push|section|box)$/);
@@ -122,7 +133,7 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
       const { section, on } = b;
       if (!isSection(section) || typeof on !== 'boolean') throw new HttpError(400, 'القسم غير صالح.');
       if (on && section === 'customers' && !(target.rep_code || '').trim()) throw new HttpError(409, 'أضف رمز المندوب أولاً: منه يُعرف زبائنه.');
-      if (on && section === 'box' && !target.box_account) throw new HttpError(409, 'اربطه بصندوقه أولاً، من زر «ربط الصندوق» أسفل الأقسام.');
+      if (on && section === 'box' && !target.box_account) throw new HttpError(409, 'اربطه بصندوقه أولاً، من «صندوقه» في صفحته.');
       if (!on && section === 'cheques') {
         // من يحمل شيكاً لا يُغلق له القسم: لا يستطيع بعده إيداعه ولا تسليمه. القائمة جديدة من زوهو، لا المحفوظة
         const view = await getView(env, true);
@@ -156,7 +167,7 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
         const taken = await env.DB.prepare('SELECT display_name FROM users WHERE box_account = ? AND id != ?').bind(account, id).first<{ display_name: string }>();
         if (taken) throw new HttpError(409, `هذا الصندوق مربوط بـ ${taken.display_name}. ألغِ ربطه هناك أولاً.`);
         // الصندوق نفسه وفرع آخر: لا يُفتح قسم أغلقه المدير
-        await (account === target.box_account ? env.DB.prepare('UPDATE users SET branch = ? WHERE id = ?').bind(branch, id).run() : env.DB.batch(linkRows(env, id, account, branch)));
+        await (account === target.box_account ? env.DB.prepare('UPDATE users SET branch = ? WHERE id = ?').bind(branch, id).run() : env.DB.batch(linkRows(env, target.username, account, branch)));
         await audit(env, admin, 'user.box', 'ok', target.username, `${box.name}، ${LOCATIONS[branch].label}`);
       } else {
         await env.DB.batch(unlinkRows(env, id));

@@ -37,7 +37,7 @@ export const PLACES: Place[] = [
   { id: 'customers', title: 'ديون الزبائن', sub: () => 'الأرصدة والفواتير', Icon: HandCoins, show: hasColl, screen: '#coll', ops: [] },
   { id: 'admin', title: 'الإدارة', sub: () => 'نشاط الموظفين والتحقق', Icon: ShieldCheck, show: isAdmin, ops: [
     { id: 'day', title: 'نشاط اليوم', sub: 'ما وصل، وما سجّله كل موظف', Icon: ChartColumn, href: '#admin/day' },
-    { id: 'users', title: 'المستخدمون', sub: 'الأدوار والأقسام والصناديق', Icon: Users, href: '#admin/users' },
+    { id: 'users', title: 'الموظفون', sub: 'ما يراه كل واحد وما يسجّل فيه', Icon: Users, href: '#admin/users' },
     { id: 'accounts', title: 'الحسابات والصناديق', sub: 'من يصرف في كل حساب، ومن يستعمل كل صندوق', Icon: ListChecks, href: '#admin/accounts', count: 'accounts' },
     { id: 'verify', title: 'التحقق', sub: 'عمليات معلّقة، وإشعارات البنك، والربط', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
     { id: 'reconcile', title: 'المطابقة', sub: 'إيداعات الأسبوع مع زوهو', Icon: Scale, href: '#admin/reconcile' },

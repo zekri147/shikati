@@ -5,7 +5,7 @@
 // وشاشات المدير («نشاط اليوم» و«السجل» و«الربط») وإشعار الانقطاع.
 import { randomBytes, randomUUID, createECDH } from 'node:crypto';
 import fs from 'node:fs';
-import { boot, counter } from './boot.mjs';
+import { boot, counter, PW } from './boot.mjs';
 
 const { ok, end } = counter();
 const { B, Z, d1, d1Max, raw, login, log, cut, boss } = await boot(8797, 8798);
@@ -469,6 +469,32 @@ await boss(`/api/admin/users/${uy}/section`, { section: 'box', on: false });
 await setBox(BRA, { give: 'all', owner: uy, branch: 'ALGER' });
 ok('وتغيير الفرع وحده لا يفتح قسماً أغلقه المدير', !(await secs(uy)).includes('box') && (await boxAt(BRA)).branch === 'ALGER');
 await boss(`/api/admin/users/${uy}/section`, { section: 'box', on: true });
+
+// ——— صفحة الموظف، وموظف جديد «يعمل مثل» (1/1/2027) ———
+const access = async (id) => (await boss(`/api/admin/users/${id}/access`)).d;
+const allow = (id, kind, what, on, who = boss) => who(`/api/admin/users/${id}/access`, { kind, id: what, on });
+r = await access(uy);
+ok('صفحة الموظف: صندوقه وحساباته ومن يسلّم إليهم', r.box.id === BRA && r.accounts.length > 20 && r.accounts.every((a) => a.on === a.all || a.on) && !r.boxes.some((b) => b.id === BRA) && r.boxes.filter((b) => b.safe).length === 2 && r.boxes.filter((b) => b.safe).every((b) => !b.give), r);
+ok('وهي للمدير وحده', (await amine(`/api/admin/users/${uid}/access`)).s === 403 && (await allow(uid, 'view', SAFE, true, amine)).s === 403);
+ok('المغلق وما هو للجميع لا يتغيّران منها', (await allow(uy, 'give', NEWB, true)).s === 409 && (await allow(uy, 'give', BOX, false)).s === 409 && (await allow(uy, 'account', OFFICE, false)).s === 409 && (await allow(uy, 'give', SAFE, true)).s === 403 && (await allow(uy, 'view', BRA, true)).s === 400);
+await allow(uy, 'give', WORK, true); await allow(uy, 'view', WORK, true);
+r = await boxAt(WORK);
+ok('والإذن منها هو إذن بطاقة الصندوق', r.give === 'some' && r.givers.join() === String(uy) && r.viewers.join() === String(uy) && (await givable(yacine)).includes(WORK) && (await yacine('/api/m/box/moves?account=' + WORK)).d.guest);
+await boss(acc(OFFICE), { access: 'me' });
+await allow(uy, 'account', OFFICE, true);
+ok('وإذن الحساب كذلك', (await accounts()).accounts.find((a) => a.id === OFFICE).users.join() === String(uy) && (await tryKind(yacine, OFFICE)).s === 200 && (await tryKind(amine, OFFICE)).s === 403);
+await boss(`/api/admin/users/${uy}/section`, { section: 'vendors', on: true });
+await boss(`/api/admin/users/${uy}/section`, { section: 'transfers', on: false });
+const add = (o) => boss('/api/admin/users', { username: 'karim', display_name: 'كريم', role: 'rep', rep_code: 'KARIM', password: PW, ...o });
+ok('موظف جديد: صندوق مربوط أو دون فرع أو زميل غير موجود: لا يُنشأ', (await add({ like: uy, account: BOX, branch: 'ALGER' })).s === 409 && (await add({ account: NEWB })).s === 400 && (await add({ like: 9999 })).s === 400 && (await add({ account: SAFE, branch: 'ALGER' })).s === 400 && !(await boss('/api/admin/users')).d.users.some((u) => u.username === 'karim'));
+r = await add({ like: uy, account: NEWB, branch: 'EL EULMA' });
+const uk = r.d.id, karim = await login('karim');
+ok('يعمل مثل ياسين: أقسامه نفسها، ومعها الصندوق', r.s === 201 && (await secs(uk)).sort().join() === (await secs(uy)).sort().join() && (await secs(uk)).includes('vendors') && !(await secs(uk)).includes('transfers'), [r, await secs(uk)]);
+ok('وحساباته ومن يسلّم إليهم، لا ما يراه من أرصدة', (await kindIds(karim)).includes(OFFICE) && (await givable(karim)).includes(WORK) && (await karim('/api/m/box/moves?account=' + WORK)).s === 403);
+r = await boxAt(NEWB);
+ok('وصندوقه المغلق فُتح له كما صندوق زميله', r.open && r.owner === uk && r.branch === 'EL EULMA' && r.give === 'all' && (await givable(amine)).includes(NEWB) && (await karim('/api/m/box/moves')).d.id === NEWB);
+r = await add({ username: 'samir', display_name: 'سمير', rep_code: 'SAMIR' });
+ok('ودون زميل: الأقسام المعتادة وحدها، واسم الدخول لا يتكرر', (await secs(r.d.id)).join() === 'cheques,transfers,customers' && (await add({ username: 'samir', rep_code: 'SAMIR2' })).s === 409);
 
 // ——— انقطاع زوهو ———
 await cut('all');
