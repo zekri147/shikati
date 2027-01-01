@@ -3,7 +3,7 @@ import { HttpError, json, readJson } from '../http';
 import { cacheGet, cachePut, zohoRequest } from '../zoho';
 import { audit } from '../audit';
 
-// حسابات المصروف النقدي (1/1/2027، بموافقة ZEKRI): القائمة من زوهو، والمدير يقرر من يسجّل في كل حساب من «الإدارة»، ثم «الحسابات».
+// حسابات المصروف النقدي (1/1/2027، بموافقة ZEKRI): القائمة من زوهو، والمدير يقرر من يسجّل في كل حساب من «الإدارة»، ثم «الحسابات والصناديق».
 // الحساب الجديد في زوهو يدخل مغلقاً، ولا يظهر للموظف حتى يُفتح. والاسم المتغيّر يتغيّر هنا، والموقوف في زوهو يختفي.
 // النموذج يقرأ من القاعدة وحدها، فلا يتوقف إن تعذّرت قراءة شجرة الحسابات. قراءة فقط من زوهو.
 
@@ -147,7 +147,7 @@ export async function syncAccounts(env: Env): Promise<Sync> {
   return s;
 }
 
-// ——— شاشة المدير: «الإدارة»، ثم «الحسابات» ———
+// ——— شاشة المدير: «الإدارة»، ثم «الحسابات والصناديق» ———
 
 // حسابات جديدة في زوهو تنتظر قراره
 export const newAccounts = async (env: Env) =>
@@ -208,7 +208,6 @@ async function saveAccount(req: Request, env: Env, admin: User, id: string): Pro
 
 export async function handleAccounts(req: Request, env: Env, admin: User, path: string): Promise<Response> {
   if (req.method === 'GET' && path === '/accounts') return listAccounts(env, new URL(req.url).searchParams.get('refresh') === '1');
-  if (req.method === 'GET' && path === '/accounts/count') return json({ n: (await newAccounts(env)).length });
   // الجديدة التي رآها وأبقاها مغلقة
   if (req.method === 'POST' && path === '/accounts/seen') {
     const { ids } = await readJson<{ ids?: unknown }>(req);

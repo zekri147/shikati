@@ -93,7 +93,7 @@ export function useGlance(me: Me, n: Counts, data: ChequesData | null): Partial<
   // رقم الأمس المحفوظ لا يُعرض على أنه اليوم
   if (admin && day) {
     const today = day.today === todayIso() ? day.total : 0;
-    const why = [n.verify ? (n.verify === 1 ? 'عملية تنتظر التحقق' : `${n.verify === 2 ? 'عمليتان' : countNoun(n.verify, 'عمليات', 'عملية')} ${n.verify === 2 ? 'تنتظران' : 'تنتظر'} التحقق`) : '', n.accounts ? (n.accounts === 1 ? 'حساب جديد في زوهو' : n.accounts === 2 ? 'حسابان جديدان في زوهو' : `${countNoun(n.accounts, 'حسابات', 'حساباً')} جديدة في زوهو`) : ''].filter(Boolean);
+    const why = [n.verify ? (n.verify === 1 ? 'عملية تنتظر التحقق' : `${n.verify === 2 ? 'عمليتان' : countNoun(n.verify, 'عمليات', 'عملية')} ${n.verify === 2 ? 'تنتظران' : 'تنتظر'} التحقق`) : '', n.accounts ? `جديد في زوهو ينتظر قرارك: ${n.accounts}` : ''].filter(Boolean);
     out.admin = today ? { text: 'وصل اليوم من الزبائن', amount: today, why } : { text: 'لم يصل شيء اليوم بعد', why };
   }
   return out;

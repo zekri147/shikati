@@ -7,17 +7,17 @@ import type { AppModule } from './types';
 import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, handoverRows, listHandovers } from './cashhandover';
 import { countExpenses, expenseOptions, expensePhoto, expenseRows, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses, salaryOwed } from './cashexpense';
 import { heldOf } from './boxheld';
+import { boxRules, isOpenBox, sees, shown } from './boxaccess';
 import { closeOf, closeStates, countCloses, gapRows, handleClose, handleCloseDecide, handleCloseZoho } from './boxclose';
 import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, receiptRows, searchReceiptCustomers } from './cashreceipt';
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
-// الموظف يرى صندوقه وحده، وهو ما ربطه به المدير (users.box_account). الخزنتان وصندوق الورشة للمدير وحده.
+// الموظف يرى صندوقه، وهو ما ربطه به المدير (users.box_account)، وما أذن له برؤيته. ومن يسلّم إلى كل صندوق في boxaccess.ts (1/1/2027).
 // والمدير له صندوق أيضاً إن ربطه بحسابه (1/1/2027): يسجّل فيه ما يسجّله الموظف في صندوقه.
 // لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts. وإقفال اليوم في boxclose.ts، ومطابقته في زوهو في boxreconcile.ts.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
 const BOX_CODE = /^53[01]-/;
-const WORKSHOP = '7418406000012813002';
 
 const LIST_KEY = 'box_accounts';
 const TTL = 120;
@@ -41,8 +41,9 @@ export interface Txn {
   reconcile_status?: string;
 }
 
-// صندوق يصلح لموظف: لا خزنة ولا الورشة
-export const isStaffBox = (b: Box) => b.code.startsWith('531-') && b.id !== WORKSHOP;
+export const isSafe = (b: Box) => b.code.startsWith('530-');
+// صندوق يصلح لموظف: ليس خزنة
+export const isStaffBox = (b: Box) => b.code.startsWith('531-');
 
 type Snap<T> = { at: number; data: T };
 // عدة مفاتيح بقراءة واحدة وحفظ واحد. ما تعذّر جلبه لا يوقف غيره
@@ -120,10 +121,10 @@ const isOpen = (x: { state: string }) => ['waiting', 'pending', 'unknown'].inclu
 async function handleList(env: Env, user: User, refresh: boolean): Promise<Response> {
   // حالة إقفال كل صندوق أولاً: تقرأ الأرصدة والحركات معاً، فتكون القائمة بعدها بالأرصدة نفسها
   const closes = await closeStates(env, refresh);
-  const [s, who, mine, handovers, expenses, gaps] = await Promise.all([listBoxes(env, refresh), holders(env), linkedBox(env, user), handoverRows(env, user), expenseRows(env, user), gapRows(env)]);
+  const [s, who, mine, handovers, expenses, gaps, rules] = await Promise.all([listBoxes(env, refresh), holders(env), linkedBox(env, user), handoverRows(env, user), expenseRows(env, user), gapRows(env), boxRules(env)]);
   return json({
     at: s.at, today: todayAlgiers(), handovers: handovers.filter(isOpen), expenses: expenses.filter(isOpen), gaps,
-    boxes: s.data.map((b) => ({ id: b.id, title: b.name, balance: b.balance, close: closes.find((c) => c.box === b.id)?.close || null, group: b.id === mine ? 'mine' : b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
+    boxes: s.data.filter((b) => shown(rules, b)).map((b) => ({ id: b.id, title: b.name, balance: b.balance, closed: !isOpenBox(rules, b.id), close: closes.find((c) => c.box === b.id)?.close || null, group: b.id === mine ? 'mine' : isSafe(b) ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
       // السالب أولاً، ثم الأكبر رصيداً
       .sort((a, b) => Number(b.balance < 0) - Number(a.balance < 0) || b.balance - a.balance),
   });
@@ -153,11 +154,17 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   const refresh = q.get('refresh') === '1' && page === 1;
   let id = asked;
   // «mine»: المدير في صندوقه المربوط به، كما يرى الموظف صندوقه
-  const own = user.role !== 'admin' || asked === 'mine';
+  let own = user.role !== 'admin' || asked === 'mine';
+  // ضيف: موظف أذن له المدير برؤية صندوق غير صندوقه. الرصيد وحركات زوهو وحدها
+  let guest = false;
+  const rules = own ? await boxRules(env) : null;
   if (own) {
-    // الحساب من ربط المدير وحده، لا من الطلب: طلب صندوق آخر يُرفض
+    // الحساب من ربط المدير وحده، لا من الطلب: طلب صندوق آخر يُرفض، إلا ما أذن برؤيته
     id = await linkedBox(env, user);
-    if (asked && asked !== 'mine' && asked !== id) throw new HttpError(403, 'هذا الصندوق ليس لك.');
+    if (asked && asked !== 'mine' && asked !== id) {
+      if (!sees(rules!, user, asked)) throw new HttpError(403, 'هذا الصندوق ليس لك.');
+      id = asked; guest = true; own = false;
+    }
     if (!id) return json({ linked: false });
   }
   const list = await listBoxes(env);
@@ -166,12 +173,16 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
 
   const snap = await boxSnap(env, box, page, refresh);
   const { balance, txns, more } = snap.data;
+  const moves = txns.map((t) => toMove(t));
+  if (guest) return json({ linked: true, guest: true, at: snap.at, today: todayAlgiers(), id, title: box.name, balance, more, moves, held: 0, receipts: [], handovers: [], expenses: [], close: null });
+  // صناديق أخرى يراها: تحت صندوقه
+  const others = own && user.role !== 'admin' && page === 1 ? list.data.filter((b) => b.id !== id && sees(rules!, user, b.id)).map((b) => ({ id: b.id, title: b.name, balance: b.balance })) : undefined;
   // عمليات التطبيق في هذا الصندوق، حيّةً من القاعدة: تطابقها الواجهة بحركات زوهو برقم الحركة، فتصير قائمة واحدة
   const [held, receipts, handovers, expenses, close] = page > 1 ? [] : await Promise.all([heldOf(env, id), receiptRows(env, user, id), handoverRows(env, user, id), expenseRows(env, user, id), closeOf(env, id, snap.data)]);
   return json({
-    held, receipts, handovers, expenses, close,
+    held, receipts, handovers, expenses, close, others,
     linked: true, at: snap.at, today: todayAlgiers(), id, title: own ? 'صندوقي' : box.name,
-    balance, more, moves: txns.map((t) => toMove(t)),
+    balance, more, moves,
   });
 }
 

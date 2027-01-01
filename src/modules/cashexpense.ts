@@ -203,7 +203,7 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
     if (round2(balance - await writingOf(env, row.box, id)) < row.amount) return fail(409, `رصيد ${row.box_name} لم يعد يكفي لهذا المصروف. لم يُسجَّل شيء.`);
     // ورصيد حسابه الجاري من جديد: منه يُعرف الحساب، وقد تغيّر منذ الطلب. يُحفظ قبل الكتابة، فيعرفه من يتحقق بعد انقطاع
     const partner = personal ? partnerOf(row.box) : undefined;
-    if (!personal && row.account_id !== SALARY.account && !(await stillOpen(env, row.account_id))) return fail(409, `حساب ${row.kind} مغلق الآن. لم يُسجَّل شيء. افتحه من «الإدارة»، ثم «الحسابات»، أو ارفض الطلب.`);
+    if (!personal && row.account_id !== SALARY.account && !(await stillOpen(env, row.account_id))) return fail(409, `حساب ${row.kind} مغلق الآن. لم يُسجَّل شيء. افتحه من «الإدارة»، ثم «الحسابات والصناديق»، أو ارفض الطلب.`);
     if (personal && !partner) return fail(409, 'لا حساب شريك لهذا الصندوق. لم يُسجَّل شيء.');
     if (partner) {
       try {

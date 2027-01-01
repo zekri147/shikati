@@ -16,8 +16,9 @@ import { getView } from './modules/cheques';
 import { LOCATIONS, STATUS } from './modules/constants';
 import { custodyHeld } from './modules/custody';
 import { isStaffBox, listBoxes } from './modules/box';
+import { handleBoxes, linkRows, newBoxes, unlinkRows } from './modules/boxaccess';
 import { boxOpen } from './modules/boxheld';
-import { handleAccounts } from './modules/expenseaccounts';
+import { handleAccounts, newAccounts } from './modules/expenseaccounts';
 import { isSection, openDefaults, SECTIONS, sectionsOf, sectionsSql } from './sections';
 
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
@@ -154,13 +155,11 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
         if (!box || !isStaffBox(box)) throw new HttpError(400, 'هذا الحساب ليس صندوق موظف.');
         const taken = await env.DB.prepare('SELECT display_name FROM users WHERE box_account = ? AND id != ?').bind(account, id).first<{ display_name: string }>();
         if (taken) throw new HttpError(409, `هذا الصندوق مربوط بـ ${taken.display_name}. ألغِ ربطه هناك أولاً.`);
-        await env.DB.prepare('UPDATE users SET box_account = ?, branch = ? WHERE id = ?').bind(account, branch, id).run();
+        // الصندوق نفسه وفرع آخر: لا يُفتح قسم أغلقه المدير
+        await (account === target.box_account ? env.DB.prepare('UPDATE users SET branch = ? WHERE id = ?').bind(branch, id).run() : env.DB.batch(linkRows(env, id, account, branch)));
         await audit(env, admin, 'user.box', 'ok', target.username, `${box.name}، ${LOCATIONS[branch].label}`);
       } else {
-        await env.DB.batch([
-          env.DB.prepare('UPDATE users SET box_account = NULL, branch = NULL WHERE id = ?').bind(id),
-          env.DB.prepare("DELETE FROM user_sections WHERE user_id = ? AND section = 'box'").bind(id),
-        ]);
+        await env.DB.batch(unlinkRows(env, id));
         await audit(env, admin, 'user.box', 'ok', target.username, '—');
       }
       return json({ ok: true });
@@ -217,8 +216,13 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
     return json({ ok: true });
   }
 
-  // صناديق الموظفين في زوهو، ليختار المدير منها
-  if (req.method === 'GET' && path === '/boxes') return json({ boxes: (await listBoxes(env)).data.filter(isStaffBox).map((b) => ({ id: b.id, name: b.name })) });
+  // الصناديق: صاحب كل صندوق، ومن يسلّم إليه، ومن يرى رصيده
+  if (path === '/boxes' || path.startsWith('/boxes/')) return handleBoxes(req, env, admin, path);
+  // ما أُضيف في زوهو وينتظر قراره، حسابات وصناديق. ما تعذّرت قراءته لا يُخفي الآخر
+  if (req.method === 'GET' && path === '/accounts/count') {
+    const [a, b] = await Promise.all([newAccounts(env), newBoxes(env).catch(() => [])]);
+    return json({ n: a.length + b.length, boxes: b.length });
+  }
 
   // حسابات المصروف النقدي: من يسجّل في كل حساب
   if (path === '/accounts' || path.startsWith('/accounts/')) return handleAccounts(req, env, admin, path);

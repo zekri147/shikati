@@ -1,4 +1,4 @@
-// «الحسابات» (1/1/2027، بموافقة ZEKRI): المدير يقرر من يسجّل مصروفاً في كل حساب من حسابات المصاريف في زوهو.
+// «الحسابات والصناديق» (1/1/2027، بموافقة ZEKRI): تبويبان، المصاريف هنا والصناديق في admin-boxes.tsx. المدير يقرر من يسجّل مصروفاً في كل حساب من حسابات المصاريف في زوهو.
 // الأسماء والمجموعات كما في زوهو. الحساب الجديد يظهر أعلى الشاشة مغلقاً حتى يقرر. الخادم في src/modules/expenseaccounts.ts.
 import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -14,14 +14,14 @@ import { SearchLine } from '@/components/search';
 import { Empty, ErrorBox, FormError, Note, RefreshButton, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText } from '@/lib/api';
-import { countNoun } from '@/lib/format';
+import { peopleWord } from '@/lib/access';
+import { BoxesTab } from './admin-boxes';
 
 type Access = 'closed' | 'me' | 'some' | 'all';
 type Account = { id: string; name: string; code: string; group: string; access: Access; hint: string; lock: string | null; fresh: boolean; users: number[] };
 type Person = { id: number; name: string; box: boolean };
 type Data = { ok_at: number; problem: '' | 'denied' | 'failed'; hint_max: number; people: Person[]; accounts: Account[] };
 
-const peopleWord = (n: number) => (n === 1 ? 'موظف واحد' : n === 2 ? 'موظفان' : countNoun(n, 'موظفين', 'موظفاً'));
 const WHO: Record<Access, string> = {
   closed: 'لا يراه أحد ولا يسجّل فيه. ما سُجّل من قبل يبقى كما هو.',
   me: 'أنت وحدك، من صندوقك. لا يراه أي موظف.',
@@ -29,7 +29,24 @@ const WHO: Record<Access, string> = {
   some: 'أنت ومن تختارهم هنا وحدهم. الموظف الجديد لا يراه حتى تضيفه.',
 };
 
-export function AccountsTab() {
+// التبويب الذي فيه جديد ينتظر قراره يُفتح أولاً
+export function AccessTab() {
+  const [tab, setTab] = useState<'' | 'accounts' | 'boxes'>('');
+  const [n, setN] = useState({ accounts: 0, boxes: 0 });
+  const count = useCallback(() => api<{ n: number; boxes: number }>('/api/admin/accounts/count').then((r) => { setN({ accounts: r.n - r.boxes, boxes: r.boxes }); return r; }), []);
+  useEffect(() => { count().then((r) => setTab((t) => t || (r.boxes && r.n === r.boxes ? 'boxes' : 'accounts')), () => setTab((t) => t || 'accounts')); }, [count]);
+  const label = (text: string, fresh: number) => (fresh ? `${text} (${fresh} جديد)` : text);
+  const changed = useCallback(() => { count().catch(() => { /* العدد وحده: يبقى القديم */ }); }, [count]);
+  if (!tab) return <SkeletonList rows={8} />;
+  return (
+    <>
+      <Segmented label="حسابات أو صناديق" value={tab} onChange={setTab} options={[{ value: 'accounts', label: label('المصاريف', n.accounts) }, { value: 'boxes', label: label('الصناديق', n.boxes) }]} />
+      <div className="mt-3">{tab === 'boxes' ? <BoxesTab onChanged={changed} /> : <AccountsTab onChanged={changed} />}</div>
+    </>
+  );
+}
+
+function AccountsTab({ onChanged }: { onChanged: () => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,7 +74,7 @@ export function AccountsTab() {
 
   const keepClosed = async () => {
     setBusy(true);
-    try { await api('/api/admin/accounts/seen', { method: 'POST', body: { ids: fresh.map((a) => a.id) } }); await load(); }
+    try { await api('/api/admin/accounts/seen', { method: 'POST', body: { ids: fresh.map((a) => a.id) } }); await load(); onChanged(); }
     catch (e) { toast(errText(e), 'err'); setBusy(false); }
   };
 
@@ -119,7 +136,7 @@ export function AccountsTab() {
         </Fold>
       ) : null}
 
-      {edit ? <AccountCard a={edit} data={data} onClose={(saved) => { setEdit(null); if (saved) load(); }} /> : null}
+      {edit ? <AccountCard a={edit} data={data} onClose={(saved) => { setEdit(null); if (saved) { load(); onChanged(); } }} /> : null}
     </>
   );
 }

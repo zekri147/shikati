@@ -10,7 +10,7 @@ let chromium;
 try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { console.log('✗ لا متصفح للفحص: يحتاج Playwright. لم تُفحص الشاشات.'); process.exit(1); }
 
 const { ok, end } = counter();
-const { B, Z, boss } = await boot(8793, 8794);
+const { B, Z, boss, d1 } = await boot(8793, 8794);
 // موظفان بكل الأقسام: أمين للجولة والمسودات، وياسين للتسجيل، حتى لا يغيّر أحدهما ما يراه الآخر
 const users = (await boss('/api/admin/users')).d.users;
 for (const [name, account] of [['amine', '7418406000000000361'], ['yacine', '7418406000000260460']]) {
@@ -430,6 +430,38 @@ async function accounts() {
   await y.c.close(); await c.close();
 }
 
+// ——— «الصناديق»: صندوق جديد يُفتح لموظف وحده، فيجده من يسلّم إليه ويراه من أُذن له ———
+async function boxes() {
+  const { c, p } = await open('admin1');
+  await jump(p, '#admin/accounts');
+  await p.getByRole('radio', { name: /^الصناديق/ }).click();
+  await fetch(`${Z}/__box/7418406000019500001/531-09/${encodeURIComponent('Cash Box – Karim')}`);
+  // التحديث اليدوي لا يطلب زوهو قبل 20 ثانية من آخر قراءة: تُمسح القراءة المحفوظة
+  d1('execute', 'shikati', '--command', "DELETE FROM cache WHERE key = 'box_accounts'");
+  await p.getByRole('button', { name: /^تحديث/ }).click();
+  const box = p.locator('[data-new-boxes]');
+  await box.getByText('Cash Box – Karim').click();
+  const card = p.locator('[role=dialog]');
+  await card.getByRole('radiogroup', { name: 'من يسلّم إليه' }).getByText('محددون').click();
+  await card.getByRole('button', { name: 'احفظ' }).click();
+  ok('الصناديق: لمحددين دون اختيار أحد لا يُحفظ', (await card.locator('[role=alert]').innerText()).includes('اختر موظفاً'));
+  await card.getByRole('switch', { name: 'ياسين يسلّم' }).click();
+  await card.getByRole('radiogroup', { name: 'من يرى رصيده' }).getByText('محددون').click();
+  await card.getByRole('switch', { name: 'ياسين يرى' }).click();
+  await card.getByRole('button', { name: 'احفظ' }).click();
+  ok('يُحفظ، ويخرج من الجديدة', await box.waitFor({ state: 'detached' }).then(() => true, () => false));
+  const y = await open('yacine');
+  await jump(y.p, '#box');
+  await y.p.locator('[data-others] a').click();
+  await y.p.waitForFunction(() => /Karim/.test(document.querySelector('main h1')?.textContent || ''));
+  await settle(y.p);
+  ok('من أُذن له يفتحه دون أزرار تسجيل', !(await y.p.locator('main [data-op]').count()));
+  await jump(y.p, '#box/give'); await settle(y.p);
+  await y.p.locator('[data-pick="المستلم"]').click();
+  ok('ويسلّم إليه', (await y.p.locator('[role=dialog]').innerText()).includes('Cash Box – Karim'));
+  await y.c.close(); await c.close();
+}
+
 const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, false, e.message.split('\n').slice(0, 3).join(' ')));
 // وحدها أولاً: توقيتها يختل إن شاركها غيرها المعالج
 await guarded('الافتتاحية', intro());
@@ -443,6 +475,7 @@ await Promise.all([
   guarded('المصروف الشخصي', personal()),
   guarded('صندوق المدير', own()),
   guarded('الحسابات', accounts()),
+  guarded('الصناديق', boxes()),
 ]);
 await browser.close();
 end('نجح فحص الشاشات');

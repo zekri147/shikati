@@ -418,6 +418,58 @@ await yacine('/api/m/box/expense', { request_id: waitId.replace(/^.{4}/, 'abcd')
 ok('وموظف العلمة في العلمة', (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).pop().includes('7418406000000093098'));
 await yacine('/api/m/box/expenses/undo', { id: waitId.replace(/^.{4}/, 'abcd') });
 
+// ——— الصناديق: من يسلّم إلى كل صندوق، ومن يرى رصيده (1/1/2027) ———
+const NEWB = '7418406000019500001', WORK = '7418406000012813002', BRA = '7418406000006154296';
+const reread = () => d1('execute', 'shikati', '--command', "DELETE FROM cache WHERE key = 'box_accounts'");
+const boxes = async () => (await boss('/api/admin/boxes')).d.boxes;
+const boxAt = async (id) => (await boxes()).find((b) => b.id === id);
+const setBox = (id, o, who = boss) => who('/api/admin/boxes/' + id, { open: true, owner: null, branch: '', give: 'me', givers: [], viewers: [], ...o });
+const givable = async (who) => (await who('/api/m/box/handover/boxes')).d.boxes.map((b) => b.id);
+const tryGive = (who, to, o = {}) => who('/api/m/box/handover/preview', { to, amount: 100, ...o });
+const secs = async (id) => (await boss('/api/admin/users')).d.users.find((u) => u.id === id).sections;
+r = await boxes();
+ok('يوم النشر: كل صندوق كما كان، ولا جديد', r.length === 9 && !r.some((b) => b.fresh) && r.filter((b) => b.give === 'all').length === 6 && r.filter((b) => b.open && b.give === 'me').length === 3, r);
+r = await givable(amine);
+ok('والموظف يسلّم إلى من كان يسلّم إليهم', r.length === 5 && !r.some((x) => [BOX, WORK, SAFE].includes(x)) && (await tryGive(amine, WORK)).s === 403 && (await tryGive(amine, SAFE)).s === 403, r);
+ok('وشاشة الصناديق للمدير وحده', (await amine('/api/admin/boxes')).s === 403 && (await setBox(WORK, { give: 'all' }, amine)).s === 403);
+await fetch(`${Z}/__box/${NEWB}/531-09/${encodeURIComponent('Cash Box – Karim')}`); reread();
+r = await boxAt(NEWB);
+ok('صندوق جديد في زوهو: مغلق، ويُنبَّه إليه المدير', r.fresh && !r.open && (await boss('/api/admin/accounts/count')).d.boxes === 1);
+ok('ولا يراه موظف ولا يسلّم إليه أحد', !(await givable(amine)).includes(NEWB) && (await tryGive(amine, NEWB)).s === 403 && (await tryGive(boss, NEWB, { from: SAFE })).s === 409 && !(await boss('/api/m/box/list')).d.boxes.some((b) => b.id === NEWB));
+const boxBell = await pushedTo('boss');
+await tick('12'); await tick('13');
+ok('وإشعار واحد للمدير عنه', (await pushedTo('boss')) === boxBell + 1, [boxBell, await pushedTo('boss')]);
+await boss('/api/admin/boxes/seen', { ids: [NEWB, '7418406000019599999'] });
+ok('وما أبقاه مغلقاً لا يُنبَّه إليه ثانية', !(await boxAt(NEWB)).fresh && (await boss('/api/admin/accounts/count')).d.boxes === 0);
+ok('لمحددين دون أحد: لا يُحفظ', (await setBox(NEWB, { give: 'some' })).s === 400 && !(await boxAt(NEWB)).open);
+await setBox(NEWB, { give: 'some', givers: [uy] });
+ok('لمحددين: من اختاره وحده يسلّم إليه', (await givable(yacine)).includes(NEWB) && (await tryGive(yacine, NEWB)).s === 200 && !(await givable(amine)).includes(NEWB) && (await tryGive(amine, NEWB)).s === 403);
+ok('الخزنة لا صاحب لها ولا يسلّم إليها موظف', (await setBox(SAFE, { give: 'all' })).s === 403 && (await setBox(SAFE, { owner: uy, branch: 'ALGER' })).s === 403);
+ok('ومن له صندوق لا يُربط بثانٍ', (await setBox(NEWB, { owner: uy, branch: 'ALGER' })).s === 409 && (await boxAt(BRA)).owner === uy);
+await setBox(SAFE, { viewers: [uid] });
+r = (await amine('/api/m/box/moves?account=' + SAFE)).d;
+ok('من أُذن له يرى الرصيد والحركات، ولا عمليات التطبيق ولا الإقفال', r.guest && r.balance > 0 && r.title === 'COFFER EL EULMA' && !r.handovers.length && !r.expenses.length && !r.close, r);
+ok('ويجده تحت صندوقه، وغيره لا يفتحه', (await amine('/api/m/box/moves')).d.others.map((b) => b.id).join() === SAFE && !(await yacine('/api/m/box/moves')).d.others.length && (await yacine('/api/m/box/moves?account=' + SAFE)).s === 403);
+ok('والرؤية لا تأذن بالتسليم منه ولا إليه', (await tryGive(amine, SAFE)).s === 403 && (await tryGive(amine, BRA, { from: SAFE })).d.from === 'Cash Box – Amine');
+await setBox(SAFE, {});
+ok('ويُسحب الإذن فوراً', (await amine('/api/m/box/moves?account=' + SAFE)).s === 403);
+await yacine('/api/m/box/handover', { request_id: randomUUID(), to: NEWB, amount: 300 });
+ok('صندوق فيه تسليم لم ينتهِ: لا يُغلق', (await setBox(NEWB, { open: false })).s === 409 && (await boxAt(NEWB)).open);
+await boss('/api/m/box/handovers/act', { id: (await boss('/api/m/box/handovers')).d.handovers.find((h) => h.accept && h.amount === 300).id, action: 'accept' });
+await setBox(NEWB, { open: false }); reread();
+r = (await boss('/api/m/box/list')).d.boxes.find((b) => b.id === NEWB);
+ok('مغلق وفيه مال: يبقى أمام المدير، يُفرغ ولا يُملأ', r?.closed && r.balance === 300 && (await tryGive(boss, NEWB, { from: SAFE })).s === 409 && !(await givable(yacine)).includes(NEWB));
+await boss('/api/m/box/handover', { request_id: randomUUID(), from: NEWB, to: SAFE, amount: 300 }); reread();
+ok('وبعد إفراغه يختفي', !(await boss('/api/m/box/list')).d.boxes.some((b) => b.id === NEWB) && !(await boss('/api/m/box/handover/boxes')).d.boxes.some((b) => b.id === NEWB));
+await setBox(BRA, { give: 'all' });
+ok('نزع صاحبه من البطاقة: يُغلق له القسم', (await yacine('/api/m/box/moves')).s === 403 && !(await secs(uy)).includes('box'));
+await setBox(BRA, { give: 'all', owner: uy, branch: 'EL EULMA' });
+ok('وربطه منها يفتحه', (await yacine('/api/m/box/moves')).d.id === BRA && (await boxAt(BRA)).branch === 'EL EULMA');
+await boss(`/api/admin/users/${uy}/section`, { section: 'box', on: false });
+await setBox(BRA, { give: 'all', owner: uy, branch: 'ALGER' });
+ok('وتغيير الفرع وحده لا يفتح قسماً أغلقه المدير', !(await secs(uy)).includes('box') && (await boxAt(BRA)).branch === 'ALGER');
+await boss(`/api/admin/users/${uy}/section`, { section: 'box', on: true });
+
 // ——— انقطاع زوهو ———
 await cut('all');
 d1('execute', 'shikati', '--command', "DELETE FROM cache WHERE key NOT LIKE 'health:%'");
