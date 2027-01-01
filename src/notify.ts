@@ -9,6 +9,7 @@ import { getSnapshot, isOld, normRep, refreshOwners } from './modules/collect';
 import { hasSubscribers, notifyMany, notifySafe, type PushMessage } from './push';
 import { processBankNotices } from './modules/bankmail';
 import { cleanPhotos } from './modules/cashexpense';
+import { newAccounts, syncAccounts } from './modules/expenseaccounts';
 import { closeStates, syncCloses } from './modules/boxclose';
 import { admins as adminIds, confirmers } from './modules/cashhandover';
 import { isTrial } from './trial';
@@ -238,6 +239,20 @@ async function notifyExpensePending({ env, users, today, out }: Run): Promise<vo
       title: 'مصاريف تنتظر موافقتك',
       body: `${s.n === 1 ? 'مصروف واحد' : `${count(s.n, '', 'مصروفان', 'مصاريف', 'مصروفاً')} مجموعها`} ${money(s.amount)}. وافق عليها أو ارفضها من «الصندوق».`,
       url: EXPENSE_URL, tag: 'expense-in',
+    } });
+  }
+}
+
+// حساب مصروف جديد في زوهو: مغلق حتى يقرر المدير من يسجّل فيه. مرة واحدة لكل حساب جديد
+async function notifyNewAccounts({ env, users, out }: Run): Promise<void> {
+  const list = await newAccounts(env);
+  if (!list.length) return;
+  const one = list.length === 1;
+  for (const u of users.filter((x) => x.role === 'admin')) {
+    out.push({ key: `accounts:${list[list.length - 1].account_id}:${u.id}`, to: [u.id], msg: {
+      title: one ? 'حساب جديد في زوهو' : 'حسابات جديدة في زوهو',
+      body: `${list.map((a) => a.name).join('، ').slice(0, 120)}. ${one ? 'مغلق' : 'مغلقة'} حتى تقرر من يسجّل ${one ? 'فيه' : 'فيها'}.`,
+      url: '/#admin/accounts', tag: 'accounts-new',
     } });
   }
 }
@@ -491,6 +506,8 @@ const CHORES: ((env: Env, sec: number) => Promise<unknown>)[] = [
   (env) => env.DB.prepare("DELETE FROM audit_log WHERE at < datetime('now', '-365 days')").run(),
   // صور وصولات المصاريف التي لم يبقَ لها استعمال
   (env) => cleanPhotos(env),
+  // حسابات المصاريف من زوهو: الجديد يدخل مغلقاً، والاسم المتغيّر والموقوف
+  (env) => syncAccounts(env),
   // مفاتيح الإشعارات القديمة
   (env) => env.DB.prepare("DELETE FROM notify_sent WHERE at < datetime('now', '-120 days') AND key NOT LIKE 'seed:%' AND key NOT LIKE 'rejected:%'").run(),
 ];
@@ -528,6 +545,7 @@ async function runNotify(env: Env, now: Date): Promise<void> {
   if (hour >= cfg.morning_hour) {
     if (cfg.late) await step('late', () => notifyLate(run, cfg.late_days));
     if (cfg.admin_daily) await step('admin', () => notifyAdmin(run, cfg.late_days, cfg.box_close));
+    if (cfg.admin_daily) await step('accounts', () => notifyNewAccounts(run));
     if (cfg.debts_weekly) await step('debts', () => notifyDebts(run));
     if (cfg.handover_remind) await step('handover', () => notifyHandoverPending(run));
     if (cfg.handover_remind) await step('cash', () => notifyCashPending(run));

@@ -1,6 +1,7 @@
 // فحص سريع لأهم ما يعد به التطبيق، بالخادم الوهمي وقاعدة مؤقتة (npm run check). لا يصل إلى زوهو ولا إلى قاعدة العمل.
 // ما يفحصه: لا دخول دون إذن، ولا عملية مرتين، ولا إعادة بعد انقطاع، ولا عملية معلّقة حين يُرفض الطلب،
 // والمصروف الشخصي (الحساب حسب الرصيد، والموافقة، والحذف)، وإقفال الصندوق (الفرق وقراره وتذكير المساء)، ومطابقته في زوهو (مرة واحدة، والتراجع، والانقطاع)،
+// وحسابات المصاريف (من يسجّل في كل حساب، والجديد من زوهو مغلق، والفرع)،
 // وشاشات المدير («نشاط اليوم» و«السجل» و«الربط») وإشعار الانقطاع.
 import { randomBytes, randomUUID, createECDH } from 'node:crypto';
 import fs from 'node:fs';
@@ -83,7 +84,7 @@ ok('الربط سليم والمهمة عملت', r.zoho.ok && !!r.cron.at, r);
 const BOX = '7418406000000000361', ZAK = '7418406000000260460';
 const users = (await boss('/api/admin/users')).d.users;
 const uy = users.find((u) => u.username === 'yacine').id;
-for (const [id, account] of [[uid, BOX], [uy, ZAK]]) { await boss(`/api/admin/users/${id}/box`, { account }); await boss(`/api/admin/users/${id}/section`, { section: 'box', on: true }); }
+for (const [id, account, branch] of [[uid, BOX, 'ALGER'], [uy, ZAK, 'EL EULMA']]) { await boss(`/api/admin/users/${id}/box`, { account, branch }); await boss(`/api/admin/users/${id}/section`, { section: 'box', on: true }); }
 await amine('/api/push/subscribe', { endpoint: Z + '/push/amine', keys: { p256dh: ecdh.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') }, label: 'فحص' });
 const pushedTo = async (who) => (await (await fetch(Z + '/__push')).json()).filter((x) => JSON.stringify(x).includes(who)).length;
 const shut = (counted, o = {}) => amine('/api/m/box/close', { request_id: randomUUID(), counted, ...o });
@@ -94,9 +95,9 @@ const w0 = await writes();
 const ARABIC = /[\u0600-\u06ff]/;
 r = (await amine('/api/m/box/expense/options')).d;
 const cars = r.kinds.find((k) => k.cars)?.cars || [];
-ok('أنواع المصروف بأسماء زوهو', r.kinds.length === 19 && cars.length === 13 && ![...r.kinds, ...cars].some((k) => ARABIC.test(k.title + (k.hint || ''))), r.kinds);
+ok('أنواع المصروف بأسماء زوهو', r.kinds.length === 19 && cars.length === 13 && ![...r.kinds, ...cars].some((k) => ARABIC.test(k.title)), r.kinds);
 ok('السيارة لازمة لحسابات السيارات', (await amine('/api/m/box/expense/preview', { kind: 'vehicle', amount: 100, note: 'وقود' })).s === 400);
-r = await amine('/api/m/box/expense/preview', { kind: 'vehicle', car: 'geely-fuel', amount: 100, note: 'وقود' });
+r = await amine('/api/m/box/expense/preview', { kind: 'vehicle', car: '7418406000013585022', amount: 100, note: 'وقود' });
 ok('واسم حساب السيارة كما في زوهو', r.d?.label === 'Geely – Fuel (Vehicle-Zakaria)', r);
 r = (await boss('/api/m/box/list')).d;
 ok('الصناديق بأسماء زوهو', r.boxes.length === 9 && !r.boxes.some((b) => ARABIC.test(b.title)), r.boxes);
@@ -209,7 +210,7 @@ await yacine('/api/m/box/handovers/act', { id: (await yacine('/api/m/box/handove
 await tick('13');
 r = await recs();
 ok('وبعد التأكيد تكملها المهمة وحدها', r.length === 2 && r[0].closing === 187000 && (await zs()) === 'done', r);
-await boss(`/api/admin/users/${uy}/box`, { account: '7418406000006154296' });
+await boss(`/api/admin/users/${uy}/box`, { account: '7418406000006154296', branch: 'EL EULMA' });
 await yacine('/api/m/box/close', { request_id: randomUUID(), counted: 10000 });
 r = (await sync(yacine)).d;
 ok('صندوق بلا نقطة بداية: لا يُطابَق', r.zoho.state === 'failed' && /يبدأ/.test(r.zoho.message) && (await recs('7418406000006154296')).length === 0, r);
@@ -277,9 +278,9 @@ ok('فوق رصيد الصندوق: مرفوض', (await mineP(9e6)).s === 409);
 const OWN = '7418406000004604696';
 const myBox = async () => (await boss('/api/m/box/moves?account=mine&refresh=1')).d;
 const bid = users.find((u) => u.username === 'admin1').id;
-const spend = (amount, o = {}) => boss('/api/m/box/expense', { request_id: randomUUID(), kind: 'goods', amount, note: 'نقل سلعة', ...o });
+const spend = (amount, o = {}) => boss('/api/m/box/expense', { request_id: randomUUID(), kind: '7418406000001347255', amount, note: 'نقل سلعة', ...o });
 ok('دون ربط: لا صندوق له، ولا يُسجَّل شيء', (await myBox()).linked === false && (await spend(100)).s === 409 && (await boss('/api/m/box/expense/options')).s === 409 && (await boss('/api/m/box/handover/boxes')).d.from === null);
-await boss(`/api/admin/users/${bid}/box`, { account: OWN });
+await boss(`/api/admin/users/${bid}/box`, { account: OWN, branch: 'EL EULMA' });
 ok('بعد الربط: صندوقه وحده منفصل عن صناديق الموظفين', (await boss('/api/m/box/list')).d.boxes.filter((b) => b.group === 'mine').map((b) => b.id).join() === OWN && (await myBox()).title === 'صندوقي' && (await myBox()).id === OWN);
 ok('والموظف لا يفتح صندوق المدير', (await amine('/api/m/box/moves?account=' + OWN)).s === 403 && (await amine('/api/m/box/moves?account=mine')).d.id === BOX);
 await pay({ to: OWN, amount: 100000 });
@@ -310,6 +311,65 @@ r = await boss('/api/m/box/close/zoho', { action: 'sync' });
 ok('ومطابقته من صندوقه دون أن يسمّيه، والتراجع بالاسم وحده', r.s === 200 && (await boss('/api/m/box/close/zoho', { action: 'undo' })).s === 404, r);
 const mineX = (await myBox()).expenses.find((x) => x.amount === 30000);
 ok('ويحذف ما سجّله', (await boss('/api/m/box/expenses/undo', { id: mineX.id })).s === 200 && (await myBox()).balance === 97100 && (await myBox()).close.state === 'changed');
+
+// ——— حسابات المصاريف يفتحها المدير (1/1/2027) ———
+const accounts = async (refresh = true) => (await boss('/api/admin/accounts' + (refresh ? '?refresh=1' : ''))).d;
+const chartNow = (x) => fetch(Z + '/__chart/' + x);
+const acc = (id) => '/api/admin/accounts/' + id;
+const kindIds = async (who) => { const k = (await who('/api/m/box/expense/options')).d.kinds; return k.flatMap((x) => (x.cars ? x.cars.map((c) => c.id) : [x.id])); };
+const tryKind = (who, kind, car) => who('/api/m/box/expense/preview', { kind, car, amount: 100, note: 'تجربة' });
+const DIGITAL = '7418406000001347640', OFFICE = '7418406000000260734', COGS = '7418406000000034003', DEPREC = '7418406000000308015', FRESH = '7418406000019000001', CAR2 = '7418406000019000002';
+// فشل سابق في تجديد الرمز يُحفظ دقيقة، فيُمسح حتى يصل رد زوهو نفسه
+d1('execute', 'shikati', '--command', "DELETE FROM cache WHERE key = 'zoho_token_fail'");
+await chartNow('off');
+r = await accounts();
+ok('الرمز دون صلاحية: المفتوحة تعمل، والمدير يُقال له', r.problem === 'denied' && r.accounts.filter((a) => a.access === 'all').length === 31 && (await kindIds(amine)).length === 31, r.problem);
+await chartNow('on');
+r = await accounts();
+ok('أول قراءة: 85 حساباً، والمفتوح للجميع هو ما كان وحده، ولا شيء يُعلن جديداً', r.accounts.length === 85 && r.accounts.filter((a) => a.access === 'all').length === 31 && !r.accounts.some((a) => a.fresh) && r.accounts.filter((a) => a.lock).length === 13, [r.accounts.length, r.accounts.filter((a) => a.lock).length]);
+ok('حساب مغلق: لا يظهر للموظف، والخادم يرفضه ولو أُرسل إليه', !(await kindIds(amine)).includes(DIGITAL) && (await tryKind(amine, DIGITAL)).s === 403);
+ok('ولا يُسجَّل فيه بطلب مباشر', (await amine('/api/m/box/expense', { request_id: randomUUID(), kind: DIGITAL, amount: 100, note: 'تجربة' })).s === 403);
+ok('ما يُمنع دائماً لا يفتحه حتى المدير', (await boss(acc(COGS), { access: 'all' })).s === 403 && (await boss(acc(DEPREC), { access: 'all' })).s === 403 && (await tryKind(boss, COGS)).s !== 200);
+ok('والشاشة مغلقة للموظف', (await amine('/api/admin/accounts')).s === 403 && (await amine(acc(DIGITAL), { access: 'all' })).s === 403);
+ok('لموظف محدد: يُختار واحد على الأقل', (await boss(acc(DIGITAL), { access: 'some', users: [] })).s === 400);
+await boss(acc(DIGITAL), { access: 'some', users: [uy], hint: 'اشتراكات' });
+ok('ويراه وحده', (await kindIds(yacine)).includes(DIGITAL) && (await tryKind(yacine, DIGITAL)).s === 200 && !(await kindIds(amine)).includes(DIGITAL) && (await tryKind(amine, DIGITAL)).s === 403);
+await boss(acc(DIGITAL), { access: 'all' });
+ok('ثم للجميع', (await tryKind(amine, DIGITAL)).s === 200);
+await boss(acc(DIGITAL), { access: 'closed' });
+ok('ثم مغلق', (await tryKind(amine, DIGITAL)).s === 403 && (await tryKind(yacine, DIGITAL)).s === 403);
+await chartNow(`new/${FRESH}/7418406000013572123/${encodeURIComponent('Printing')}`);
+await chartNow(`new/${CAR2}/7418406000000260428/${encodeURIComponent('Dacia – Fuel')}`);
+await chartNow(`name/${OFFICE}/${encodeURIComponent('Office & Paper')}`);
+r = await accounts();
+ok('حساب جديد في زوهو: مغلق، ويُنبَّه إليه المدير', r.accounts.filter((a) => a.fresh && a.access === 'closed').length === 2 && (await boss('/api/admin/accounts/count')).d.n === 2 && !(await kindIds(amine)).includes(FRESH));
+const pushedNew = await pushedTo('boss');
+await tick('14'); await tick('15');
+ok('ويصله إشعار واحد', (await pushedTo('boss')) === pushedNew + 1, [pushedNew, await pushedTo('boss')]);
+r = (await amine('/api/m/box/expense/options')).d.kinds.find((k) => k.id === OFFICE);
+ok('والاسم المتغيّر يصل إلى الموظف', r?.title === 'Office & Paper', r);
+await boss(acc(CAR2), { access: 'all' });
+ok('وسيارة جديدة تدخل مع السيارات', (await amine('/api/m/box/expense/options')).d.kinds.find((k) => k.cars).cars.some((c) => c.id === CAR2) && (await boss('/api/admin/accounts/count')).d.n === 1);
+await boss('/api/admin/accounts/seen', { ids: [FRESH] });
+ok('وما أبقاه مغلقاً لا يُنبَّه إليه ثانية', (await accounts()).accounts.every((a) => !a.fresh) && (await boss('/api/admin/accounts/count')).d.n === 0);
+await chartNow('short');
+r = await accounts();
+ok('رد ناقص من زوهو لا يُخفي الحسابات', r.problem === 'failed' && (await kindIds(amine)).length === 32, r.problem);
+await chartNow('on'); await chartNow('gone/' + CAR2); await accounts();
+ok('وما أُوقف في زوهو يختفي', !(await kindIds(amine)).includes(CAR2) && (await tryKind(amine, 'vehicle', CAR2)).s === 403);
+// طلب ينتظر الموافقة وأُغلق حسابه بعده
+const waitId = randomUUID();
+await amine('/api/m/box/expense', { request_id: waitId, kind: OFFICE, amount: 20001, note: 'ورق', image });
+await boss(acc(OFFICE), { access: 'closed' });
+const spent0 = await log('EXPENSE');
+ok('والموافقة بعد إغلاقه: لا شيء في زوهو، ويبقى منتظراً', (await boss('/api/m/box/expenses/act', { id: waitId, action: 'approve' })).s === 409 && (await log('EXPENSE')) === spent0 && (await boss('/api/m/box/expenses')).d.expenses.find((x) => x.id === waitId).state === 'waiting');
+await boss(acc(OFFICE), { access: 'all' });
+ok('وبعد فتحه تُسجَّل في فرع صاحب الصندوق', (await boss('/api/m/box/expenses/act', { id: waitId, action: 'approve' })).s === 200 && (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).pop().includes('7418406000000093289'));
+await boss('/api/m/box/expenses/undo', { id: waitId });
+ok('ربط الصندوق يحتاج الفرع', (await boss(`/api/admin/users/${uid}/box`, { account: BOX })).s === 400);
+await yacine('/api/m/box/expense', { request_id: waitId.replace(/^.{4}/, 'abcd'), kind: OFFICE, amount: 100, note: 'ورق' });
+ok('وموظف العلمة في العلمة', (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).pop().includes('7418406000000093098'));
+await yacine('/api/m/box/expenses/undo', { id: waitId.replace(/^.{4}/, 'abcd') });
 
 // ——— انقطاع زوهو ———
 await cut('all');

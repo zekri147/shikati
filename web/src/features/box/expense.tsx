@@ -23,8 +23,8 @@ import { PickField } from './pick';
 
 const PHOTO_SIDE = 1400;
 
-type Pick = { id: string; title: string };
-type Kind = Pick & { hint: string | null; cars: Pick[] | null };
+type Pick = { id: string; title: string; hint?: string | null };
+type Kind = Pick & { cars: Pick[] | null };
 type Options = { available: number; held: number; limit: number | null; photo_from: number; note_min: number; personal: boolean; kinds: Kind[] };
 type Preview = { label: string; approval: boolean; repeated: number; after: number };
 
@@ -38,13 +38,17 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
   const isAdmin = me.user.role === 'admin';
   const was = draft.start;
   const [data, setData] = useState<Options | null>(null);
-  const [kind, setKind] = useState<Kind | null>(was?.kind || null);
-  const [car, setCar] = useState<Pick | null>(was?.car || null);
+  const [pickedKind, setKind] = useState<Kind | null>(was?.kind || null);
+  const [pickedCar, setCar] = useState<Pick | null>(was?.car || null);
   const [amount, setAmount] = useState(was?.amount || '');
   const [note, setNote] = useState(was?.note || '');
   const [image, setImage] = useState('');
   useEffect(() => { document.title = 'صرفت من الصندوق'; window.scrollTo(0, 0); api<Options>('/api/m/box/expense/options').then(setData).catch((e) => rec.setError(errText(e))); }, []);
   useFixedBottom(112, true);
+  // ما عاد من المسودة قد يكون المدير أغلقه بعدها أو غيّر زوهو اسمه: القائمة التي وصلت الآن هي الحكم
+  const kinds = data ? [...(data.personal ? [PERSONAL] : []), ...data.kinds] : [];
+  const kind = pickedKind && data ? kinds.find((k) => k.id === pickedKind.id) || null : pickedKind;
+  const car = pickedCar && data ? kind?.cars?.find((c) => c.id === pickedCar.id) || null : pickedCar;
   useKeep(draft, { kind, car, amount, note }, !!(kind || amount || note), image, setImage);
 
   const value = parseAmount(amount);
@@ -70,9 +74,8 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
         <p className="m-0">ما دفعته نقداً من صندوقك. يُسجَّل بتاريخ اليوم.</p>
         {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-foreground" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
       </div>}>
-      <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={data ? [...(data.personal ? [PERSONAL] : []), ...data.kinds] : []} empty={rec.error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
-        foot={`${data?.personal ? 'الأجور' : 'السحب الشخصي والأجور'} والإيجار وشراء المعدات الكبيرة لا تُسجَّل هنا. ${isAdmin ? 'ما لا تجد نوعه يُسجَّل في زوهو.' : 'إن لم تجد النوع فاسأل المدير.'}`}
-        meta={(k) => k.hint} onChange={(k) => { setKind(k); if (car && !k.cars?.some((c) => c.id === car.id)) setCar(null); }} />
+      <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={kinds} empty={data ? 'لا نوع مفتوح لك بعد. اسأل المدير.' : rec.error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
+        foot={isAdmin ? 'ما لا تجده هنا تفتحه من «الإدارة»، ثم «الحسابات».' : 'إن لم تجد النوع فلا تختر نوعاً قريباً منه: اسأل المدير.'} onChange={setKind} />
       {kind?.cars ? <PickField label="السيارة" placeholder="لأي سيارة؟" value={car} options={kind.cars} onChange={setCar} /> : null}
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>

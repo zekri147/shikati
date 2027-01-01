@@ -13,6 +13,7 @@ import { toast } from '@/components/toast';
 import { api, errText, type Me, type SectionId } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { AccountsTab } from './admin-accounts';
 import { NotifyTab } from './admin-notify';
 import { DayTab } from './admin-day';
 import { AuditTab } from './admin-log';
@@ -26,13 +27,17 @@ import { Switch } from '@/components/ui/switch';
 
 // دوران فقط منذ 7/11/2026: كل مستخدم غير المدير مندوب، يرى كل الشيكات ويسجّل ويودع
 const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
+const BRANCH: Record<string, string> = { ALGER: 'الجزائر', 'EL EULMA': 'العلمة' };
 const DEP_STATE: Record<string, string> = { pending: 'قيد التنفيذ', done: 'تم', failed: 'لم يتم', unknown: 'بانتظار التحقق' };
 
-type Ask = { title: string; text: string; okText: string; danger?: boolean; password?: boolean; field?: { label: string; value: string; placeholder: string; text?: boolean }; choices?: { label: string; value: string; options: { value: string; label: string }[] }; run: (v?: string) => Promise<void> };
+type Choice = { label: string; value: string; options: { value: string; label: string }[] };
+// also: قائمة ثانية تُطلب مع الأولى (الفرع مع الصندوق)، وتختفي حين تكون الأولى فارغة
+type Ask = { title: string; text: string; okText: string; danger?: boolean; password?: boolean; field?: { label: string; value: string; placeholder: string; text?: boolean }; choices?: Choice; also?: Choice; run: (v?: string, also?: string) => Promise<void> };
 
 // بطاقة تأكيد بدل نوافذ المتصفح. مع password يطلب رمزاً سرياً في حقل مخفي، ومع field نصاً قصيراً.
 function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
   const [v, setV] = useState(a.field?.value ?? a.choices?.value ?? '');
+  const [w, setW] = useState(a.also?.value ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(true);
@@ -40,7 +45,7 @@ function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
   async function ok() {
     if (a.password && v.length < 8) { setError('الرمز السري 8 أحرف على الأقل.'); return; }
     setBusy(true);
-    try { await a.run(a.password || a.field || a.choices ? v : undefined); setBusy(false); finish(); }
+    try { await a.run(a.password || a.field || a.choices ? v : undefined, a.also ? w : undefined); setBusy(false); finish(); }
     catch (e) { setBusy(false); setError(errText(e)); }
   }
   return (
@@ -52,16 +57,8 @@ function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
             autoCapitalize={a.field?.text ? 'words' : a.field ? 'characters' : undefined} spellCheck={false} placeholder={a.field?.placeholder} value={v} onChange={(e) => setV(e.target.value)} />
         </Field>
       ) : null}
-      {a.choices ? (
-        <Field label={a.choices.label}>
-          <span className="relative block">
-            <select className="block min-h-11 w-full appearance-none border border-line-strong bg-surface pe-9 ps-3 py-2 text-foreground" value={v} onChange={(e) => setV(e.target.value)}>
-              {a.choices.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
-            <ChevronDown aria-hidden className="pointer-events-none absolute end-3 top-1/2 size-4.5 -translate-y-1/2 text-muted" />
-          </span>
-        </Field>
-      ) : null}
+      {a.choices ? <ChoiceField c={a.choices} value={v} onChange={setV} /> : null}
+      {a.also && v ? <ChoiceField c={a.also} value={w} onChange={setW} /> : null}
       {error ? <FormError>{error}</FormError> : null}
       <ModalActions>
         <Button variant={a.danger ? 'danger' : 'primary'} disabled={busy} onClick={ok}>{a.okText}</Button>
@@ -70,6 +67,17 @@ function AskDialog({ a, onClose }: { a: Ask; onClose: () => void }) {
     </Modal>
   );
 }
+
+const ChoiceField = ({ c, value, onChange }: { c: Choice; value: string; onChange: (v: string) => void }) => (
+  <Field label={c.label}>
+    <span className="relative block">
+      <select className="block min-h-11 w-full appearance-none border border-line-strong bg-surface pe-9 ps-3 py-2 text-foreground" value={value} onChange={(e) => onChange(e.target.value)}>
+        {c.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <ChevronDown aria-hidden className="pointer-events-none absolute end-3 top-1/2 size-4.5 -translate-y-1/2 text-muted" />
+    </span>
+  </Field>
+);
 
 function Section({ title, meta, children, className }: { title: string; meta?: string; children: React.ReactNode; className?: string }) {
   return (
@@ -156,11 +164,12 @@ function UserActions({ u, self, setAsk, refresh }: { u: any; self: boolean; setA
           const { boxes } = await api<{ boxes: { id: string; name: string }[] }>('/api/admin/boxes');
           setAsk({ title: 'صندوق ' + u.display_name, okText: 'حفظ الربط',
             text: u.role === 'admin' ? 'اختر صندوق المدير في زوهو. يظهر باسم «صندوقي» في قسم «الصندوق»، ويُسجَّل فيه القبض والمصروف والتسليم والإقفال. و«دون صندوق» يلغي الربط.'
-              : 'اختر صندوقه في زوهو. يرى رصيد هذا الصندوق وحركاته وحده، بعد أن تفتح له قسم «الصندوق». و«دون صندوق» يلغي الربط ويغلق القسم.',
+              : 'اختر صندوقه في زوهو. يرى رصيد هذا الصندوق وحركاته وحده، بعد أن تفتح له قسم «الصندوق». والفرع هو موقع مصاريفه في زوهو. و«دون صندوق» يلغي الربط ويغلق القسم.',
             choices: { label: 'الصندوق في زوهو', value: u.box_account || '', options: [{ value: '', label: 'دون صندوق' }, ...boxes.map((b) => ({ value: b.id, label: b.name }))] },
-            run: async (account) => { await post('box', { account }); toast(account ? 'رُبط الصندوق' : 'أُلغي ربط الصندوق'); await refresh(); } });
+            also: { label: 'الفرع', value: u.branch || '', options: [{ value: '', label: 'اختر الفرع' }, ...Object.entries(BRANCH).map(([value, label]) => ({ value, label }))] },
+            run: async (account, branch) => { await post('box', { account, branch }); toast(account ? 'رُبط الصندوق' : 'أُلغي ربط الصندوق'); await refresh(); } });
         } catch (e) { toast(errText(e), 'err'); }
-      }}>ربط الصندوق ({u.box_account ? 'مربوط' : 'غير مربوط'})</Button>
+      }}>ربط الصندوق ({u.box_account ? BRANCH[u.branch] || 'مربوط، دون فرع' : 'غير مربوط'})</Button>
       {/* حذف أجهزة البصمة: لهاتف ضاع أو تغيّر. يبقى الدخول بالرمز السري */}
       {u.passkeys ? (
         <Button onClick={() => setAsk({ title: 'حذف البصمة لـ ' + u.display_name, okText: 'احذف البصمة', danger: true,
@@ -297,9 +306,11 @@ export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
       <div className="mt-4">
         {failed ? <ErrorBox onRetry={refresh}>{failed}</ErrorBox> : null}
 
+        {tab === 'accounts' ? <AccountsTab /> : null}
+
         {tab === 'notify' ? <div className="mt-6"><NotifyTab /></div> : null}
 
-        {tab === 'users' ? <Section title="كل الحسابات">
+        {tab === 'users' ? <Section title="كل المستخدمين">
           {!users ? <p className="text-muted">جارٍ التحميل…</p> : (
             <ul className={LINES}>
               {users.map((u) => (

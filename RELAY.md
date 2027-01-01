@@ -130,12 +130,12 @@ https://shikati.zekri3047.workers.dev/api/admin/diag?refresh=1
 المصروف من قسم «الصندوق» يحتاج إنشاء المصاريف وقراءتها وحذفها ورفع صورة الوصل عليها. كرر الخطوة «3 مكرر» بهذه القائمة الكاملة، مفصولة بفاصلة دون مسافات. الرمز الجديد يحل محل القديم، فلا تحذف منها شيئاً:
 
 ```
-ZohoBooks.customerpayments.READ,ZohoBooks.customerpayments.CREATE,ZohoBooks.customerpayments.UPDATE,ZohoBooks.customerpayments.DELETE,ZohoBooks.banking.READ,ZohoBooks.banking.CREATE,ZohoBooks.banking.UPDATE,ZohoBooks.banking.DELETE,ZohoBooks.invoices.READ,ZohoBooks.contacts.READ,ZohoBooks.bills.READ,ZohoBooks.vendorpayments.READ,ZohoBooks.vendorpayments.CREATE,ZohoBooks.vendorpayments.UPDATE,ZohoBooks.vendorpayments.DELETE,ZohoBooks.expenses.READ,ZohoBooks.expenses.CREATE,ZohoBooks.expenses.UPDATE,ZohoBooks.expenses.DELETE
+ZohoBooks.customerpayments.READ,ZohoBooks.customerpayments.CREATE,ZohoBooks.customerpayments.UPDATE,ZohoBooks.customerpayments.DELETE,ZohoBooks.banking.READ,ZohoBooks.banking.CREATE,ZohoBooks.banking.UPDATE,ZohoBooks.banking.DELETE,ZohoBooks.invoices.READ,ZohoBooks.contacts.READ,ZohoBooks.bills.READ,ZohoBooks.vendorpayments.READ,ZohoBooks.vendorpayments.CREATE,ZohoBooks.vendorpayments.UPDATE,ZohoBooks.vendorpayments.DELETE,ZohoBooks.expenses.READ,ZohoBooks.expenses.CREATE,ZohoBooks.expenses.UPDATE,ZohoBooks.expenses.DELETE,ZohoBooks.accountants.READ
 ```
 
 الجديد فيها: `ZohoBooks.banking.UPDATE` لإكمال مطابقة الصندوق بعد مسودتها (29/12/2026)، وصلاحيات المصاريف الأربع، وتعديل دفعة المورد (لتعديل شيك الشركة الصادر). صلاحية تعديل المصاريف احتياط لرفع صورة الوصل: التطبيق نفسه لا يعدّل مصروفاً. قبل التجديد يرفض زوهو المصروف بالرمز 57، فلا يُسجَّل شيء. ودون صلاحية المطابقة يُنشئ التطبيق المسودة ثم يحذفها، ويبقى إقفال الموظف محفوظاً.
 
-والمصروف الشخصي (1/1/2027) يقرأ رصيد الحساب الجاري للشريك بصلاحية البنوك الموجودة. إن ظهر للموظف «رمز زوهو لا يسمح بقراءة رصيد الحساب الجاري»، فأضف إلى آخر القائمة `,ZohoBooks.accountants.READ` وجدّد الرمز.
+وآخرها `ZohoBooks.accountants.READ` (1/1/2027) لشاشة «الحسابات»: قراءة أسماء حسابات المصاريف وما يُضاف إليها. جدّد الرمز إن قالت الشاشة إن الرمز لا يسمح بقراءة القائمة. دونها يعمل كل شيء بالحسابات المفتوحة من قبل، ولا يظهر ما أُضيف في زوهو. ويحتاجها المصروف الشخصي أيضاً إن ظهر للموظف «رمز زوهو لا يسمح بقراءة رصيد الحساب الجاري».
 
 ## صلاحيات تعليقات العملاء (لم تعد مستعملة)
 

@@ -28,7 +28,7 @@ const TYPES: { key: keyof Settings; title: string; desc: string }[] = [
   { key: 'collected', title: 'حُصّل الشيك', desc: 'فوراً لمن أودعه، أو لمن سجّل التحويل.' },
   { key: 'debts_weekly', title: 'ديون تجاوزت 90 يوماً', desc: 'كل أحد صباحاً لكل مندوب، عن زبائنه.' },
   { key: 'box_close', title: 'إقفال الصندوق', desc: 'في السادسة مساءً لمن لم يُقفل صندوقه، وفوراً للمدير إن ظهر فرق، وقراره للموظف.' },
-  { key: 'admin_daily', title: 'ملخص تنبيهات اليوم', desc: 'كل صباح للمدير.' },
+  { key: 'admin_daily', title: 'ملخص تنبيهات اليوم', desc: 'كل صباح للمدير، ومعه ما أُضيف من حسابات المصاريف في زوهو.' },
 ];
 const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
 const LATE = [3, 4, 5, 6, 7, 8, 10, 12, 14, 21, 30];

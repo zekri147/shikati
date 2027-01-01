@@ -3,17 +3,18 @@ import { HttpError, json, readJson } from '../http';
 import { zohoGet } from '../zoho';
 import { audit } from '../audit';
 import { notifyExpense } from '../notify';
-import { todayAlgiers } from './constants';
+import { LOCATIONS, todayAlgiers } from './constants';
 import { boxOf, dropBox, type Txn } from './box';
 import { heldOf, heldSql, writingOf } from './boxheld';
 import { admins, freshBoxes } from './cashhandover';
 import { parseImage } from './ocr';
 import { cashAccount } from './cashaccounts';
 import { createDrawing, creditOf, partnerOf, PERSONAL, removeDrawing } from './personal';
+import { accountOf, kindsFor, stillOpen } from './expenseaccounts';
 import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } from './zohoexpense';
 
 // المصروف النقدي من صندوق الموظف (بموافقة ZEKRI يوم 26/12/2026): مصروف واحد في زوهو، ثم صورة وصله عليه.
-// الصندوق من ربط المدير، والتاريخ يوم التسجيل، والموقع من الصندوق: لا يختار الموظف شيئاً منها.
+// الصندوق من ربط المدير، والتاريخ يوم التسجيل، والموقع من فرعه: لا يختار الموظف شيئاً منها.
 // حتى LIMIT يُسجَّل فوراً. وفوقه ينتظر موافقة المدير: لا شيء في زوهو، والمبلغ محجوز من المتاح في الصندوق.
 // الموظف يحذف مصروفه في يومه، والمدير متى شاء.
 // والمدير يصرف من صندوقه المربوط به (1/1/2027، بطلب ZEKRI): فوراً مهما بلغ، فلا أحد فوقه يوافق. وصورة الوصل لازمة له كغيره.
@@ -28,51 +29,11 @@ const PHOTO_MAX = 1_900_000;       // سطر القاعدة لا يتجاوز 2 
 
 const REQUEST_RE = /^[a-zA-Z0-9-]{16,64}$/;
 
-const ELEULMA = '7418406000000093098';
-const ALGER = '7418406000000093289';
-// صندوقا أمين وإسماعيل في الجزائر، والباقي في العلمة، كما تُسجَّل مصاريفهم في زوهو
-const ALGER_BOXES = new Set(['7418406000000000361', '7418406000000260478']);
-
-// الأنواع بأسماء حساباتها في زوهو كما هي، دون ترجمة (بطلب ZEKRI يوم 29/12/2026)، الأكثر استعمالاً أولاً.
-// إن تغيّر اسم حساب في زوهو فغيّره هنا. ليس هنا عمداً: سحب الشركاء والأجور والإيجار والأصول والضرائب، تبقى في زوهو
-interface Account { id: string; title: string; account: string }
-const KINDS: (Omit<Account, 'account'> & { account?: string; hint?: string })[] = [
-  { id: 'goods', title: 'Transport of Goods', account: '7418406000001347255' },
-  { id: 'vehicle', title: 'Vehicle Expenses', hint: 'Fuel / Maintenance' },
-  { id: 'delivery', title: 'Delivery Companies Fees', account: '7418406000000260750' },
-  { id: 'clark', title: 'Forklift Rental (Clark)', account: '7418406000000570274' },
-  { id: 'housing', title: 'Staff Housing Supplies', account: '7418406000013574302' },
-  { id: 'phone', title: 'Internet & Phone', account: '7418406000000260862' },
-  { id: 'meals', title: 'Meal Expenses', account: '7418406000001155054' },
-  { id: 'office', title: 'Office Supplies', account: '7418406000000260734' },
-  { id: 'warehouse', title: 'Warehouse Supplies', account: '7418406000000260742' },
-  { id: 'water', title: 'Utilities', account: '7418406000000260726' },
-  { id: 'power', title: 'Electricity', account: '7418406000001134477' },
-  { id: 'premises', title: 'Premises Maintenance', account: '7418406000013547252' },
-  { id: 'devices', title: 'Equipment Maintenance', account: '7418406000014365012' },
-  { id: 'travel', title: 'Travel & Missions (Voyage)', account: '7418406000000811905' },
-  { id: 'parking', title: 'Parking', account: '7418406000000996119' },
-  { id: 'gifts', title: 'Gifts & Customer Relations', account: '7418406000000260870' },
-  { id: 'service', title: 'After-Sales Service', account: '7418406000009849062' },
-  { id: 'packaging', title: 'Packaging & Design', account: '7418406000000260854' },
-  { id: 'tools', title: 'Small Equipment (up to 30,000 DA)', account: '7418406000013566296' },
-];
-// حسابات «Vehicle Expenses»: لكل سيارة حسابان. ومعها الوقود الذي ليس لسيارة معيّنة، وإن كان في زوهو خارج هذه المجموعة
-const VEHICLES: Account[] = [
-  { id: 'scudo-fuel', title: 'Scudo – Fuel', account: '7418406000000260782' },
-  { id: 'scudo-repair', title: 'Scudo – Maintenance', account: '7418406000000260790' },
-  { id: 'coolray-fuel', title: 'Coolray – Fuel', account: '7418406000002900470' },
-  { id: 'coolray-repair', title: 'Coolray – Maintenance', account: '7418406000002900478' },
-  { id: 'coxi-fuel', title: 'Coxi – Fuel', account: '7418406000000260798' },
-  { id: 'coxi-repair', title: 'Coxi – Maintenance', account: '7418406000000260806' },
-  { id: 'geely-fuel', title: 'Geely – Fuel (Vehicle-Zakaria)', account: '7418406000013585022' },
-  { id: 'geely-repair', title: 'Geely – Maintenance', account: '7418406000013570600' },
-  { id: 'vms-fuel', title: 'VMS – Fuel', account: '7418406000007213590' },
-  { id: 'vms-repair', title: 'VMS – Maintenance', account: '7418406000007213594' },
-  { id: 'hyster-fuel', title: 'Hyster – Fuel', account: '7418406000001879130' },
-  { id: 'hyster-repair', title: 'Hyster – Maintenance', account: '7418406000001879138' },
-  { id: 'none-fuel', title: 'Fuel – No Specific Vehicle', account: '7418406000000235558' },
-];
+// أنواع المصروف حساباته في زوهو بأسمائها، والمدير يفتحها ويغلقها من «الإدارة» (1/1/2027): القائمة والفحص في expenseaccounts.ts.
+// والموقع من فرع صاحب الصندوق (users.branch)، يختاره المدير مع ربط الصندوق
+const branchOf = async (env: Env, box: string): Promise<string | undefined> =>
+  LOCATIONS[(await env.DB.prepare('SELECT branch FROM users WHERE box_account = ?').bind(box).first<string>('branch')) || '']?.id;
+const NO_BRANCH = 'لم يُحدَّد فرع صاحب هذا الصندوق. لم يُسجَّل شيء. يحدده المدير من «المستخدمون»، ثم «ربط الصندوق».';
 
 const str = (v: unknown) => String(v ?? '').trim();
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -89,10 +50,10 @@ const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cas
 
 export async function expenseOptions(env: Env, user: User): Promise<Response> {
   const box = await boxOf(env, user);
-  const held = await heldOf(env, box.id);
+  const [held, kinds] = await Promise.all([heldOf(env, box.id), kindsFor(env, user)]);
   return json({
     available: round2(box.balance - held), held, limit: user.role === 'admin' ? null : LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN, personal: !!partnerOf(box.id),
-    kinds: KINDS.map((k) => ({ id: k.id, title: k.title, hint: k.hint || null, cars: k.account ? null : VEHICLES.map((v) => ({ id: v.id, title: v.title })) })),
+    kinds,
   });
 }
 
@@ -114,17 +75,14 @@ async function readPlan(env: Env, user: User, b: Body) {
   const amount = round2(Number(b.amount));
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
   const personal = str(b.kind) === 'personal';
-  const kind = KINDS.find((k) => k.id === str(b.kind));
-  if (!kind && !personal) throw new HttpError(400, 'اختر نوع المصروف.');
-  const vehicle = !kind || kind.account ? undefined : VEHICLES.find((v) => v.id === str(b.car));
-  const account = kind?.account || vehicle?.account;
-  if (!account && !personal) throw new HttpError(400, 'اختر السيارة.');
-  const label = vehicle?.title || kind?.title || PERSONAL;
+  const account = personal ? null : await accountOf(env, user, str(b.kind), str(b.car));
+  const label = account?.name || PERSONAL;
   const note = str(b.note).replace(/\s+/g, ' ').slice(0, NOTE_MAX);
   if (note.length < NOTE_MIN) throw new HttpError(400, 'اكتب وصف المصروف: ماذا دفعت ولمن.');
   const own = await boxOf(env, user);
   const partner = personal ? partnerOf(own.id) : undefined;
   if (personal && !partner) throw new HttpError(403, 'المصروف الشخصي لا يُسجَّل من صندوقك.');
+  if (!personal && !(await branchOf(env, own.id))) throw new HttpError(409, NO_BRANCH);
   const box = (await freshBoxes(env, own.id)).find((x) => x.id === own.id);
   if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
   const held = await heldOf(env, box.id);
@@ -132,7 +90,7 @@ async function readPlan(env: Env, user: User, b: Body) {
   if (available < amount) throw short(held);
   const date = todayAlgiers();
   const base = { amount, label, note, box, boxName: box.name, held, available, date, repeated: await sameToday(env, box.id, amount, date, personal) };
-  if (!partner) return { ...base, account: account!, to: null, credit: null, done: 0, approval: !admin && amount > LIMIT };
+  if (!partner) return { ...base, account: account!.id, to: null, credit: null, done: 0, approval: !admin && amount > LIMIT };
   // المبلغ كله في حساب واحد: الجاري إن كفاه رصيده، وإلا التسبيق بعد الموافقة
   const { credit, open, done } = await drawable(env, partner.current, '');
   const covered = round2(credit - open) >= amount;
@@ -227,6 +185,7 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
     if (round2(balance - await writingOf(env, row.box, id)) < row.amount) return fail(409, `رصيد ${row.box_name} لم يعد يكفي لهذا المصروف. لم يُسجَّل شيء.`);
     // ورصيد حسابه الجاري من جديد: منه يُعرف الحساب، وقد تغيّر منذ الطلب. يُحفظ قبل الكتابة، فيعرفه من يتحقق بعد انقطاع
     const partner = personal ? partnerOf(row.box) : undefined;
+    if (!personal && !(await stillOpen(env, row.account_id))) return fail(409, `حساب ${row.kind} مغلق الآن. لم يُسجَّل شيء. افتحه من «الإدارة»، ثم «الحسابات»، أو ارفض الطلب.`);
     if (personal && !partner) return fail(409, 'لا حساب شريك لهذا الصندوق. لم يُسجَّل شيء.');
     if (partner) {
       try {
@@ -238,6 +197,9 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
     }
   }
 
+  const location = personal ? undefined : await branchOf(env, row.box);
+  if (!personal && !location) return fail(409, NO_BRANCH);
+
   // 2. المصروف، أو التحويل إلى حساب الشريك. بعد هذا الطلب لا إعادة تلقائية أبداً
   const NO_RETRY = user.role === 'admin'
     ? 'لم يصل رد واضح من زوهو بعد إرسال المصروف. لا تعد المحاولة: تحقق من حركات الصندوق في زوهو، ثم احسمه من «الإدارة»، ثم «التحقق».'
@@ -248,7 +210,7 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
     paid_through_account_id: row.box,
     date: row.date,
     amount: row.amount,
-    location_id: ALGER_BOXES.has(row.box) ? ALGER : ELEULMA,
+    location_id: location,
     description: by,
   });
   if ('unknown' in r) { await finish('unknown', NO_RETRY); throw new HttpError(504, NO_RETRY); }
