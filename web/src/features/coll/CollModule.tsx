@@ -144,7 +144,7 @@ export function CollModule({ me, hash }: { me: Me; hash: string }) {
   }
 
   const title = 'ديون الزبائن';
-  if (error && !data) return <><ScreenHead title={title} up="home" /><ErrorBox>{error}</ErrorBox></>;
+  if (error && !data) return <><ScreenHead title={title} up="home" /><ErrorBox onRetry={() => load(true)}>{error}</ErrorBox></>;
   if (!data) return <><ScreenHead title={title} up="home" /><SkeletonList rows={8} /></>;
 
   const list = data.customers;

@@ -76,7 +76,7 @@ export function DetailPage({ id, isAdmin, onBack, preview, depositable, collecta
 
   // رأس الصفحة: الرجوع والعنوان و«المزيد» و«الرئيسية»، ثم ورقة الشيك
   const titleOf = (c: { transfer?: string | null; cheque_number?: string }) => (c.transfer ? <>تحويل إلى {c.transfer}</> : c.cheque_number ? <>شيك <Num>{c.cheque_number}</Num></> : 'تفاصيل الشيك');
-  if (error && !d) return <><PlainTop title="تفاصيل الشيك" onBack={onBack} end={<HomeButton />} /><ErrorBox>{error}</ErrorBox></>;
+  if (error && !d) return <><PlainTop title="تفاصيل الشيك" onBack={onBack} end={<HomeButton />} /><ErrorBox onRetry={reload}>{error}</ErrorBox></>;
   if (!d) {
     return (
       <>

@@ -208,7 +208,7 @@ const LOCK_MESSAGES: Record<string, string> = {
 };
 
 // هل حُذفت الدفعة من زوهو؟ نعم فقط إن ردّ زوهو صراحة بأنها غير موجودة. أي خطأ آخر أو انقطاع: لا.
-async function paymentDeleted(env: Env, pid: string): Promise<boolean> {
+export async function paymentDeleted(env: Env, pid: string): Promise<boolean> {
   try {
     const r = await zohoRequest<{ payment?: unknown }>(env, 'GET', `/customerpayments/${pid}`, { timeoutMs: 15_000 });
     return r.status === 404 || r.data?.code === 1002;

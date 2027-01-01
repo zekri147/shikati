@@ -1,7 +1,9 @@
 // عامل الخدمة: يحفظ ملفات الواجهة الثابتة فقط لتسريع الفتح.
 // لا يحفظ أبداً بيانات الشيكات ولا الصفحات المحمية ولا أي طلب إلى /api.
 // آخر البيانات للعرض الفوري تحفظها الواجهة نفسها (web/src/lib/cache.ts)، وتُحدَّث من الخادم عند كل فتح.
-const VERSION = 'shikati-v116';
+const VERSION = 'shikati-v117';
+// اسم الملف يتغيّر مع محتواه (أو الخط لا يتغيّر): المحفوظ يكفي، ولا يُطلب مرة ثانية
+const FIXED = /^\/(assets|fonts)\//;
 const STATIC = /^\/(assets|fonts|img|icons)\/|^\/intro\.js$/;
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -23,6 +25,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       const cache = await caches.open(VERSION);
       const cached = await cache.match(req);
+      if (cached && FIXED.test(url.pathname)) return cached;
       const network = fetch(req).then((res) => {
         if (res.ok) cache.put(req, res.clone());
         return res;

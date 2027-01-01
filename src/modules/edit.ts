@@ -3,7 +3,7 @@ import { HttpError, json, readJson } from '../http';
 import { zohoGet, zohoList, zohoRequest, zohoUpload, ZohoTimeout } from '../zoho';
 import { audit } from '../audit';
 import { ACCOUNT_CHEQUES_IN_HAND, ACCOUNT_ENDORSED, CACHE_KEY, DESTINATIONS, LOCATIONS, STATUS, todayAlgiers } from './constants';
-import { canRegister, decodeBase64, openingDebt, type Allocation } from './register';
+import { canRegister, decodeBase64, openingDebt, paymentDeleted, type Allocation } from './register';
 import { parseImage } from './ocr';
 import { findVendorPayment } from './undo';
 import { canEndorse } from './endorse';
@@ -278,9 +278,18 @@ export async function handleEdit(req: Request, env: Env, user: User): Promise<Re
       await audit(env, user, 'edit', 'denied', target, msg);
       throw new HttpError(502, msg);
     }
-    // قفل التكرار في القاعدة يتبع الرقم الجديد
-    await env.DB.prepare("UPDATE registrations SET cheque_number = ?, amount = ? WHERE payment_id = ? AND state = 'done'")
-      .bind(chq, amount, pid).run();
+    // قفل التكرار في القاعدة يتبع الرقم الجديد. وقد يحجز الرقمَ سطرُ شيك حُذفت دفعته من زوهو مباشرة، فيُحرَّر أولاً.
+    // التعديل تم في زوهو: تعذّر هذا السطر لا يُظهر للموظف فشلاً، فلا يعيد ما نجح
+    try {
+      const other = chq === oldChq ? null : await env.DB.prepare("SELECT payment_id FROM registrations WHERE customer_id = ? AND cheque_number = ? AND state = 'done' AND payment_id != ?")
+        .bind(str(p.customer_id), chq, pid).first<{ payment_id: string }>();
+      if (other && await paymentDeleted(env, other.payment_id)) {
+        await env.DB.prepare("UPDATE registrations SET state = 'failed', message = 'حُذفت دفعته من زوهو مباشرة.' WHERE payment_id = ? AND state = 'done'").bind(other.payment_id).run();
+      }
+      await env.DB.prepare("UPDATE registrations SET cheque_number = ?, amount = ? WHERE payment_id = ? AND state = 'done'").bind(chq, amount, pid).run();
+    } catch (e) {
+      console.error('registration row not updated', pid, e);
+    }
   }
 
   // 2. الصورة الجديدة مرفقاً إضافياً. الصفحة تعرض أحدث صورة. فشلها لا يلغي التعديل.

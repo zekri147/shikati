@@ -93,8 +93,16 @@ export function SkeletonList({ rows = 6, className }: { rows?: number; className
   );
 }
 
-export function ErrorBox({ children }: { children: React.ReactNode }) {
-  return <div className="cut-sm mt-4 border-s-4 border-s-brand bg-tile px-3 py-3">{children}</div>;
+// onRetry: لم يصل شيء يُعرض، فالزر تحت السبب يعيد القراءة. للقراءة وحدها، لا لطلب كتابة
+export function ErrorBox({ children, onRetry }: { children: React.ReactNode; onRetry?: () => unknown }) {
+  const [busy, setBusy] = React.useState(false);
+  const retry = async () => { setBusy(true); try { await onRetry?.(); } finally { setBusy(false); } };
+  return (
+    <div>
+      <div role="alert" className="cut-sm mt-4 border-s-4 border-s-brand bg-tile px-3 py-3">{children}</div>
+      {onRetry ? <Button className="mt-3 w-full" disabled={busy} onClick={retry}>{busy ? 'جارٍ التحميل…' : 'أعد المحاولة'}</Button> : null}
+    </div>
+  );
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {

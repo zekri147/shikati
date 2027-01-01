@@ -2,7 +2,7 @@ import type { Env } from './env';
 import { HttpError, nowSec } from './http';
 import { isTrial, trialRefusal } from './trial';
 
-// طلبات زوهو بوكس. طلبات الكتابة لا تُستعمل إلا من وحدتي الإيداع والتسجيل (modules/deposit.ts وmodules/register.ts).
+// طلبات زوهو بوكس. طلبات الكتابة لا تُستعمل إلا من الوحدات المذكورة في CLAUDE.md (القاعدة 1)، وكلها تعبر zohoRequest أو zohoUpload.
 
 const TOKEN_HINTS: Record<string, string> = {
   invalid_client: 'معرّف العميل أو سرّه غير صحيح، أو التطبيق في مركز بيانات آخر.',
@@ -270,9 +270,11 @@ export async function zohoList<T>(env: Env, path: string, key: string, params: R
   for (let page = 1; page <= maxPages; page++) {
     const d = await zohoGet<Record<string, unknown> & { page_context?: { has_more_page?: boolean } }>(env, path, { ...params, per_page: 200, page });
     out.push(...((d[key] as T[] | undefined) || []));
-    if (!d.page_context?.has_more_page) break;
+    if (!d.page_context?.has_more_page) return out;
   }
-  return out;
+  // قائمة ناقصة تعني شيكاً مسجّلاً لا نراه: يُرفض الطلب بدل أن يمرّ الفحص
+  console.error('zoho list too long', path, maxPages);
+  throw new HttpError(502, 'القائمة في زوهو أطول مما يقرؤه التطبيق. أخبر المدير.');
 }
 
 // رفع ملف إلى زوهو (صورة الشيك مرفقاً على الدفعة). عند 401 يُعاد مرة واحدة لأن زوهو لم ينفّذ الطلب.

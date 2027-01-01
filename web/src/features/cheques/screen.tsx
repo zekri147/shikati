@@ -176,7 +176,7 @@ export function ListPage({ x, title, head, hero, status, onSearch, filter, rows 
           {filter}
         </ListTools>
       ) : null}
-      {x.error && !x.data ? <ErrorBox>{x.error}</ErrorBox> : !x.data ? <SkeletonList rows={rows} /> : <div aria-live="polite">{children}</div>}
+      {x.error && !x.data ? <ErrorBox onRetry={() => x.load(true)}>{x.error}</ErrorBox> : !x.data ? <SkeletonList rows={rows} /> : <div aria-live="polite">{children}</div>}
     </>
   );
 }

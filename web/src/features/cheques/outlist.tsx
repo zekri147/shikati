@@ -102,7 +102,7 @@ export function OutPage({ me, loc, locOptions, onLoc }: {
         {items && filtered ? shownAll.length ? <><span className="font-semibold text-foreground">{outWord(shownAll)}</span> · <Amount value={sum(shownAll)} /></> : 'لا نتائج' : null}
       </div>
       <UnsettledTransfers party="vendor" />
-      {error && !items ? <ErrorBox>{error}</ErrorBox> : !items ? <SkeletonList rows={8} /> : (
+      {error && !items ? <ErrorBox onRetry={() => load(true)}>{error}</ErrorBox> : !items ? <SkeletonList rows={8} /> : (
         <div aria-live="polite">
           {shown.length ? weekGroups(shown).map((g) => (
             <section key={g.title}>

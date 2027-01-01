@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Modal, ModalActions } from '@/components/ui/dialog';
 import { ErrorBox, Footer, Main, Note, SkeletonList } from '@/components/shell';
@@ -13,13 +13,14 @@ import { CollModule } from '@/features/coll/CollModule';
 import { BoxModule } from '@/features/box/BoxModule';
 import { can, HOME, movedTo, openFor, placeOfHash, placesOf, type AccountAct } from '@/lib/places';
 import { toggleTheme } from '@/lib/theme';
+import { loadScreen } from '@/lib/version';
 import { HomeScreen, PlaceScreen } from './places';
 import { toast } from '@/components/toast';
 import { enablePasskey, passkeyOnDevice, passkeySupported } from '@/lib/passkey';
 import { disablePush, enablePush, pushState, syncPush, testPush, type PushState } from '@/lib/push';
 
 // الإدارة تُحمَّل حين يفتحها المدير وحده
-const AdminModule = lazy(() => import('./admin'));
+const AdminModule = lazy(() => loadScreen(() => import('./admin')));
 const MODULES: Record<string, React.ComponentType<{ me: Me; hash: string }>> = { cheques: ChequesModule, coll: CollModule, box: BoxModule, admin: AdminModule };
 
 // العنوان لحظة فتح التطبيق: فارغ عند الفتح من الأيقونة وبعد الدخول، وفيه الشاشة عند الفتح من إشعار أو رابط
@@ -34,22 +35,23 @@ export function AppPage() {
   useMemo(() => { if (me) draftUser(me.user.username); }, [me?.user.username]);
   // يُعاد السؤال عند العودة إلى التطبيق بعد دقيقة: قسم فتحه المدير أو أغلقه يظهر أثره دون إغلاق التطبيق.
   // إن أُغلق قسم، تُمسح البيانات المحفوظة على الهاتف حتى لا يبقى منها شيء
+  const readAt = useRef(0);
+  const readMe = useCallback(() => {
+    readAt.current = Date.now();
+    return api<Me>('/api/me').then((m) => {
+      const old = readCache<Me>('me')?.data;
+      if (old?.user.sections?.some((s) => !can(m, s))) { clearCaches(); clearDrafts(); }
+      writeCache('me', m);
+      setMe(m);
+      setError('');
+    }).catch((e) => setMe((old) => { if (!old) setError(errText(e)); return old; }));
+  }, []);
   useEffect(() => {
-    let at = 0;
-    const get = () => {
-      at = Date.now();
-      api<Me>('/api/me').then((m) => {
-        const old = readCache<Me>('me')?.data;
-        if (old?.user.sections?.some((s) => !can(m, s))) { clearCaches(); clearDrafts(); }
-        writeCache('me', m);
-        setMe(m);
-      }).catch((e) => setMe((old) => { if (!old) setError(errText(e)); return old; }));
-    };
-    get();
-    const onVis = () => { if (document.visibilityState === 'visible' && Date.now() - at > 60_000) get(); };
+    readMe();
+    const onVis = () => { if (document.visibilityState === 'visible' && Date.now() - readAt.current > 60_000) readMe(); };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, []);
+  }, [readMe]);
 
   const places = me ? placesOf(me) : [];
 
@@ -88,7 +90,7 @@ export function AppPage() {
   return (
     <>
       <Main className="pt-[calc(16px+env(safe-area-inset-top))]">
-        {error ? <ErrorBox>{error}</ErrorBox>
+        {error ? <ErrorBox onRetry={readMe}>{error}</ErrorBox>
           : !me ? <SkeletonList className="mt-0" />
             : place && places.includes(place) ? <PlaceScreen key={place.id} place={place} me={me} onAct={onAct} />
               : Mod ? <Suspense fallback={<SkeletonList className="mt-0" />}><Mod key={wanted} me={me} hash={hash} /></Suspense>

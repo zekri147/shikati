@@ -52,7 +52,7 @@ export function AuditTab({ users }: { users: { id: number; display_name: string 
   return (
     <>
       <FilterButton className="w-full" label="اختيار الموظف" value={who ? users?.find((u) => u.id === who)?.display_name || '—' : 'كل الموظفين'} active={!!who} onClick={() => setSheet(true)} />
-      {error ? <ErrorBox>{error}</ErrorBox> : !rows ? <SkeletonList rows={8} /> : !rows.length ? <div className="mt-4"><Empty>لا عمليات مسجّلة.</Empty></div> : days.map(({ day, list }) => (
+      {error ? <ErrorBox onRetry={() => load(who, 0)}>{error}</ErrorBox> : !rows ? <SkeletonList rows={8} /> : !rows.length ? <div className="mt-4"><Empty>لا عمليات مسجّلة.</Empty></div> : days.map(({ day, list }) => (
         <section key={day} className="mt-6">
           <h2 className="m-0 mb-1 text-xl font-bold">{day === today ? 'اليوم' : day === isoAddDays(today, -1) ? 'أمس' : longDate(day)}</h2>
           <ul className={LINES}>

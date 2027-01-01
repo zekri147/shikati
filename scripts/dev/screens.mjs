@@ -286,6 +286,43 @@ async function picks() {
   await c.close();
 }
 
+// ——— النسخة الجديدة بعد النشر، والشاشة التي حُذف ملفها، وزر إعادة المحاولة ———
+async function renew() {
+  const { c, p } = await open('admin1');
+  // الخادم يعيد صفحة بملف جديد للقراءة وحدها، لا لفتح الصفحة
+  await p.route(B + '/', async (r) => {
+    if (r.request().resourceType() !== 'fetch') return r.continue();
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: (await res.text()).replace('/assets/app-', '/assets/app-new') });
+  });
+  const later = () => p.evaluate(() => { const now = Date.now; Date.now = () => now() + 11 * 60_000; window.old = true; });
+  const back = () => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await go(p, REG); await p.waitForSelector('main [data-field="المبلغ"] input'); await settle(p);
+  await field(p, 'المبلغ').fill('321');
+  await later(); await back(); await p.waitForTimeout(900);
+  ok('نسخة جديدة وهو في نموذج: لا تُحمَّل فوقه', await p.evaluate(() => window.old === true) && (await field(p, 'المبلغ').inputValue()) === '321');
+  await go(p, '#cheques');
+  ok('وتُحمَّل وحدها حين يعود إلى القسم', await p.waitForFunction(() => !window.old && document.querySelector('main h1'), null, { timeout: 5000 }).then(() => true, () => false));
+  await settle(p);
+  ok('ويبقى في القسم نفسه، ولا تدور', (await p.evaluate(() => location.hash)) === '#cheques' && await p.evaluate(() => { window.old = true; }).then(() => p.waitForTimeout(900)).then(() => p.evaluate(() => window.old)));
+  // ملف الإدارة غير موجود: 404 مرة واحدة
+  let lost = 0;
+  await p.route('**/assets/admin-*.js', (r) => (lost++ ? r.continue() : r.fulfill({ status: 404, body: '' })));
+  await go(p, '#admin/day').catch(() => { /* الصفحة أُعيد تحميلها */ });
+  ok('شاشة حُذف ملفها بعد النشر: تُفتح وحدها', await p.waitForFunction(() => /نشاط اليوم/.test(document.querySelector('main h1')?.textContent || ''), null, { timeout: 8000 }).then(() => true, () => false) && lost === 2, lost);
+  // أول قراءة تفشل: السبب وزر تحته
+  let down = true;
+  await p.route(/\/api\/(m\/coll|m\/cheques\/register\/options|admin\/audit)/, (r) => (down ? r.fulfill({ status: 502, json: { error: 'زوهو لم يرد.' } }) : r.continue()));
+  for (const h of ['#coll', REG, '#admin/audit']) {
+    down = true; await go(p, h);
+    const again = p.getByRole('button', { name: 'أعد المحاولة' });
+    const shown = await again.waitFor().then(() => true, () => false);
+    down = false; if (shown) await again.click();
+    ok(`${h}: فشل القراءة له زر يعيدها`, shown && await again.waitFor({ state: 'detached' }).then(() => true, () => false));
+  }
+  await c.close();
+}
+
 const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, false, e.message.split('\n').slice(0, 3).join(' ')));
 // وحدها أولاً: توقيتها يختل إن شاركها غيرها المعالج
 await guarded('الافتتاحية', intro());
@@ -295,6 +332,7 @@ await Promise.all([
   guarded('المسودة', drafts()),
   guarded('النماذج', forms()),
   guarded('المحدد', picks()),
+  guarded('النسخة', renew()),
 ]);
 await browser.close();
 end('نجح فحص الشاشات');
