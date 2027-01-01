@@ -5,7 +5,7 @@ import { cacheGetMany, cachePutMany, zohoGet } from '../zoho';
 import { todayAlgiers } from './constants';
 import type { AppModule } from './types';
 import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, handoverRows, listHandovers } from './cashhandover';
-import { countExpenses, expenseOptions, expensePhoto, expenseRows, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses } from './cashexpense';
+import { countExpenses, expenseOptions, expensePhoto, expenseRows, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses, salaryOwed } from './cashexpense';
 import { heldOf } from './boxheld';
 import { closeOf, closeStates, countCloses, gapRows, handleClose, handleCloseDecide, handleCloseZoho } from './boxclose';
 import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, receiptRows, searchReceiptCustomers } from './cashreceipt';
@@ -210,6 +210,7 @@ export const boxModule: AppModule = {
     if (req.method === 'POST' && subpath === '/handovers/undo') return handleHandoverUndo(req, env, user);
     // المصروف من صندوق الموظف: التسجيل، وموافقة المدير فوق الحد، والحذف (cashexpense.ts)
     if (req.method === 'GET' && subpath === '/expense/options') return expenseOptions(env, user);
+    if (req.method === 'GET' && subpath === '/expense/salary') return salaryOwed(env, user);
     if (req.method === 'POST' && subpath === '/expense/preview') return handleExpensePreview(req, env, user);
     if (req.method === 'POST' && subpath === '/expense') return handleExpense(req, env, user);
     if (req.method === 'GET' && subpath === '/expense/photo') return expensePhoto(env, user, new URL(req.url).searchParams.get('id') || '');
