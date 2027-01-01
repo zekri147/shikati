@@ -30,6 +30,7 @@ interface Row {
   account_id: string; name: string; code: string; type: string; parent_id: string; parent_name: string; access: Access; hint: string; seen: number;
 }
 const COLS = 'a.account_id, a.name, a.code, a.type, a.parent_id, a.parent_name, a.access, a.hint, a.seen';
+// حساب الأب (له فروع في زوهو) مغلق دائماً ولا يُعرض: لا يُسجَّل إلا في الفرع (قاعدة ZEKRI يوم 1/1/2027)
 const LIVE = 'a.active = 1 AND a.is_group = 0';
 const ID_RE = /^\d{10,25}$/;
 const HINT_MAX = 80;
@@ -121,9 +122,11 @@ export async function syncAccounts(env: Env): Promise<Sync> {
     await cachePut(env, SYNC_KEY, JSON.stringify(s), YEAR);
     return s;
   }
+  const parents = new Set(chart.map((a) => str(a.parent_account_id)));
+  const isParent = (a: ZAccount) => !!a.is_child_present || parents.has(str(a.account_id));
   const data = JSON.stringify(chart.map((a) => ({
     id: str(a.account_id), name: str(a.account_name), code: str(a.account_code), type: str(a.account_type), pid: str(a.parent_account_id), pname: str(a.parent_account_name),
-    grp: a.is_child_present ? 1 : 0, calm: a.is_child_present || lockOf({ account_id: str(a.account_id), type: str(a.account_type) }) ? 1 : 0,
+    grp: isParent(a) ? 1 : 0, calm: isParent(a) || lockOf({ account_id: str(a.account_id), type: str(a.account_type) }) ? 1 : 0,
   })));
   // أول قراءة: كل ما في زوهو قديم، فلا يُعلَن أنه جديد. وما لم يعد في القائمة أُوقف أو حُذف، ويبقى قرار المدير محفوظاً إن عاد
   await env.DB.batch([
@@ -135,6 +138,9 @@ export async function syncAccounts(env: Env): Promise<Sync> {
        ON CONFLICT (account_id) DO UPDATE SET name = excluded.name, code = excluded.code, type = excluded.type, parent_id = excluded.parent_id, parent_name = excluded.parent_name, is_group = excluded.is_group, active = 1`,
     ).bind(data),
     env.DB.prepare("UPDATE expense_accounts SET active = 0 WHERE active = 1 AND account_id NOT IN (SELECT value ->> 'id' FROM json_each(?1))").bind(data),
+    // مفتوح صار أباً: يُغلق، فلا يعود مفتوحاً وحده إن حُذفت فروعه
+    env.DB.prepare('DELETE FROM expense_account_users WHERE account_id IN (SELECT account_id FROM expense_accounts WHERE is_group = 1)'),
+    env.DB.prepare("UPDATE expense_accounts SET access = 'closed' WHERE is_group = 1 AND access != 'closed'"),
   ]);
   const s: Sync = { at: Date.now(), ok_at: Date.now(), problem: '' };
   await cachePut(env, SYNC_KEY, JSON.stringify(s), YEAR);
