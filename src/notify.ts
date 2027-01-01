@@ -147,18 +147,21 @@ export async function notifyCash(env: Env, actor: User, kind: 'give' | 'accept' 
 
 const EXPENSE_URL = '/#box';
 
-export async function notifyExpense(env: Env, actor: User, kind: 'ask' | 'approve' | 'refuse', r: { amount: number; kind: string; display_name: string | null; message: string | null }, to: number[]): Promise<void> {
+export async function notifyExpense(env: Env, actor: User, kind: 'ask' | 'approve' | 'refuse' | 'done', r: { amount: number; kind: string; note: string; to_account: string | null; display_name: string | null; message: string | null }, to: number[]): Promise<void> {
   try {
     const ids = to.filter((x) => x !== actor.id);
     if (!ids.length || isTrial(env) || !(await getNotifySettings(env)).handover) return;
     const m = money(r.amount);
-    const name = `\u2068${r.kind}\u2069`;
+    const name = r.to_account ? 'مصروف شخصي' : `\u2068${r.kind}\u2069`;
+    const note = `\u2068${r.note}\u2069`;
     const text: Record<typeof kind, [string, string]> = {
-      ask: ['مصروف ينتظر موافقتك', `${r.display_name}: ${name}، ${m}. راجع الوصف والوصل، ثم وافق أو ارفض.`],
+      ask: ['مصروف ينتظر موافقتك', `${r.display_name}: ${name}، ${m}. ${r.to_account ? `${note}. فوق رصيد حسابه الجاري: وافق أو ارفض.` : 'راجع الوصف والوصل، ثم وافق أو ارفض.'}`],
+      // المصروف الشخصي ضمن رصيد الحساب الجاري: سُجّل دون موافقة، فيعرف به المدير
+      done: ['مصروف شخصي', `سجّل ${r.display_name} ${m}: ${note}. من رصيد حسابه الجاري.`],
       approve: ['وُوفق على مصروفك', `وافق ${actor.display_name} على ${name}، ${m}، فخرج المبلغ من صندوقك.`],
       refuse: ['رُفض مصروفك', `رفض ${actor.display_name} ${name}، ${m}${r.message ? `: ${r.message}` : ''}. لم يُسجَّل شيء.`],
     };
-    await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: EXPENSE_URL, tag: kind === 'ask' ? 'expense-in' : 'expense-out', chime: true });
+    await notifySafe(env, ids, { title: text[kind][0], body: text[kind][1], url: EXPENSE_URL, tag: kind === 'done' ? 'expense-personal' : kind === 'ask' ? 'expense-in' : 'expense-out', chime: kind !== 'done' });
   } catch (e) {
     console.error('notify expense', e instanceof Error ? e.message : e);
   }
