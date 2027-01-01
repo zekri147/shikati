@@ -54,6 +54,8 @@ export const PLACES: Place[] = [
 
 export const placesOf = (me: Me) => PLACES.filter((p) => p.show(me));
 export const opsOf = (p: Place, me: Me) => p.ops.filter((o) => !o.show || o.show(me));
+// شاشة صندوق المستخدم: تعود إليها نماذجه. والمدير يرى في القسم كل الصناديق، وصندوقه شاشة بعده
+export const boxHome = (me: Me) => (isAdmin(me) ? '#box/mine' : '#box');
 export const placeTitle = (id: PlaceId) => PLACES.find((p) => p.id === id)!.title;
 export const placeOfHash = (h: string) => { const m = h.match(/^#s\/([a-z]+)$/); return m ? PLACES.find((p) => p.id === m[1] && !p.screen) || null : null; };
 // عنوان قسم صار شاشة واحدة، أو ضُمّ إلى غيره: يفتح مكانه الجديد

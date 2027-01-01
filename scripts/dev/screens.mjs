@@ -19,6 +19,11 @@ for (const [name, account] of [['amine', '7418406000000000361'], ['yacine', '741
   for (const section of ['cheques', 'transfers', 'customers', 'vendors', 'box']) await boss(`/api/admin/users/${id}/section`, { section, on: true });
 }
 
+// وصندوق المدير نفسه، وفيه نقد
+const OWN = '7418406000004604696';
+await boss(`/api/admin/users/${users.find((u) => u.username === 'admin1').id}/box`, { account: OWN });
+await boss('/api/m/box/handover', { request_id: crypto.randomUUID(), from: '7418406000000811491', to: OWN, amount: 90000 });
+
 const browser = await chromium.launch();
 const SMALL = { width: 360, height: 740 };
 async function open(username) {
@@ -251,6 +256,41 @@ async function personal() {
   await y.c.close();
 }
 
+// ——— صندوق المدير: يُفتح من أول القسم، ونماذجه تعود إليه، ولا موافقة له فوق 20,000 ———
+async function own() {
+  const { c, p } = await open('admin1');
+  // القائمة المحفوظة تظهر أولاً، ثم الجديدة
+  const seen = (l) => l.first().waitFor().then(() => true, () => false);
+  const photo = new URL('./cheque-sample.jpg', import.meta.url).pathname;
+  const lines = async (re) => (await (await fetch(Z + '/__log')).json()).filter((l) => re.test(l)).length;
+  await go(p, '#box'); await settle(p);
+  await p.locator(`main a[data-box="${OWN}"]`).click();
+  await p.waitForFunction(() => location.hash === '#box/mine'); await settle(p);
+  ok('صندوقي: شاشة الموظف بعملياتها', (await p.locator('main h1').innerText()) === 'صندوقي' && (await p.locator('main [data-op]').evaluateAll((l) => l.map((x) => x.getAttribute('href')).join(' '))).startsWith('#box/in #box/spend #box/give/mine'));
+  await p.locator('main [data-op=spend]').click(); await p.waitForSelector('main [data-field="المبلغ"] input'); await settle(p);
+  await p.locator('[data-pick="النوع"]').click(); await p.locator('[role=dialog]').getByText('Transport of Goods').click(); await p.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await field(p, 'المبلغ').fill('25000'); await field(p, 'الوصف').fill('نقل حاوية');
+  ok('فوق 20,000: لا ذكر لموافقة، والصورة لازمة', !(await p.locator('main').innerText()).includes('موافقة') && (await p.locator('.formbar').innerText()).includes('صورة الوصل'));
+  await p.locator('[data-receipt-file]').setInputFiles(photo); await p.locator('main img[alt="صورة الوصل"]').waitFor();
+  await p.locator('.formbar button').click();
+  let b = p.locator('[role=dialog]').getByRole('button', { name: 'سجّل المصروف', exact: true });
+  await b.waitFor(); await b.dblclick();
+  await p.waitForFunction(() => location.hash === '#box/mine'); await settle(p);
+  ok('لمستان: مصروف واحد، ويعود إلى صندوقه', (await lines(/^EXPENSE .*نقل حاوية/)) === 1 && await seen(p.locator('main [data-entry=expense]')), await p.locator('main').innerText());
+  await p.locator('main [data-op=give]').click(); await p.waitForSelector('main [data-field="المبلغ"] input'); await settle(p);
+  ok('سلّمت: من صندوقه وحده', !(await p.locator('[data-pick="من"]').count()) && (await p.locator('main').innerText()).includes('المتاح في صندوقك'));
+  await p.locator('[data-pick="المستلم"]').click(); await p.locator('[role=dialog]').getByText('Cash Box – Zakaria').click(); await p.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await field(p, 'المبلغ').fill('3100'); await p.locator('.formbar button').click();
+  b = p.locator('[role=dialog]').getByRole('button', { name: 'سلّم النقد', exact: true });
+  await b.waitFor(); await b.click();
+  await p.waitForFunction(() => location.hash === '#box/mine'); await settle(p);
+  ok('إلى موظف: ينتظر تأكيده', await seen(p.locator('main').getByText('ينتظر تأكيد ياسين')), await p.locator('main').innerText());
+  await go(p, '#box/close'); await p.locator('main input').first().fill('1'); await p.locator('.formbar button').click();
+  await p.locator('[data-result]').waitFor();
+  ok('العدّ: «سلّمت» من صندوقه، ولا ذكر لمدير غيره', (await p.locator('[data-forgot]').evaluateAll((l) => l.map((x) => x.getAttribute('data-forgot')).join())).length > 0 && (await p.locator('a[href="#box/give/mine"]').count()) === 1 && !/إلى المدير|أخبر المدير|قرار المدير/.test(await p.locator('main').innerText()), await p.locator('main').innerText());
+  await c.close();
+}
+
 // ——— العمليات على المحدد: الإيداع بالسحب، والتسليم لزميل، والتحصيل ———
 // ما يبقى بين الشاشات هو ما يضيع بسهولة عند تعديلها: التحديد يبقى عند فتح شيك والرجوع منه، ويسقط عند مغادرة القسم
 async function picks() {
@@ -347,13 +387,14 @@ const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, f
 // وحدها أولاً: توقيتها يختل إن شاركها غيرها المعالج
 await guarded('الافتتاحية', intro());
 await Promise.all([
-  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#coll', '#s/admin', '#s/me'])),
+  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#box/mine', '#box/in', '#box/spend', '#box/give/mine', '#coll', '#s/admin', '#s/me'])),
   guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#coll', '#s/me'])),
   guarded('المسودة', drafts()),
   guarded('النماذج', forms()),
   guarded('المحدد', picks()),
   guarded('النسخة', renew()),
   guarded('المصروف الشخصي', personal()),
+  guarded('صندوق المدير', own()),
 ]);
 await browser.close();
 end('نجح فحص الشاشات');

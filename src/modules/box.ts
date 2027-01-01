@@ -12,6 +12,7 @@ import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, r
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
 // الموظف يرى صندوقه وحده، وهو ما ربطه به المدير (users.box_account). الخزنتان وصندوق الورشة للمدير وحده.
+// والمدير له صندوق أيضاً إن ربطه بحسابه (1/1/2027): يسجّل فيه ما يسجّله الموظف في صندوقه.
 // لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts. وإقفال اليوم في boxclose.ts، ومطابقته في زوهو في boxreconcile.ts.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
@@ -87,7 +88,8 @@ export async function linkedBox(env: Env, user: User): Promise<string> {
 // صندوق المستخدم للكتابة فيه
 export async function boxOf(env: Env, user: User): Promise<Box> {
   const id = await linkedBox(env, user);
-  if (!id) throw new HttpError(409, 'لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».');
+  if (!id) throw new HttpError(409, user.role === 'admin'
+    ? 'لم تربط صندوقك بحسابك بعد. اربطه من «الإدارة»، ثم «المستخدمون».' : 'لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «المستخدمون».');
   const box = (await listBoxes(env)).data.find((b) => b.id === id);
   if (!box || !isStaffBox(box)) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
   return box;
@@ -118,10 +120,10 @@ const isOpen = (x: { state: string }) => ['waiting', 'pending', 'unknown'].inclu
 async function handleList(env: Env, user: User, refresh: boolean): Promise<Response> {
   // حالة إقفال كل صندوق أولاً: تقرأ الأرصدة والحركات معاً، فتكون القائمة بعدها بالأرصدة نفسها
   const closes = await closeStates(env, refresh);
-  const [s, who, handovers, expenses, gaps] = await Promise.all([listBoxes(env, refresh), holders(env), handoverRows(env, user), expenseRows(env, user), gapRows(env)]);
+  const [s, who, mine, handovers, expenses, gaps] = await Promise.all([listBoxes(env, refresh), holders(env), linkedBox(env, user), handoverRows(env, user), expenseRows(env, user), gapRows(env)]);
   return json({
     at: s.at, today: todayAlgiers(), handovers: handovers.filter(isOpen), expenses: expenses.filter(isOpen), gaps,
-    boxes: s.data.map((b) => ({ id: b.id, title: b.name, balance: b.balance, close: closes.find((c) => c.box === b.id)?.close || null, group: b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
+    boxes: s.data.map((b) => ({ id: b.id, title: b.name, balance: b.balance, close: closes.find((c) => c.box === b.id)?.close || null, group: b.id === mine ? 'mine' : b.code.startsWith('530-') ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
       // السالب أولاً، ثم الأكبر رصيداً
       .sort((a, b) => Number(b.balance < 0) - Number(a.balance < 0) || b.balance - a.balance),
   });
@@ -150,15 +152,17 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   if (!Number.isInteger(page) || page < 1 || page > 50) throw new HttpError(400, 'الصفحة غير صالحة.');
   const refresh = q.get('refresh') === '1' && page === 1;
   let id = asked;
-  if (user.role !== 'admin') {
+  // «mine»: المدير في صندوقه المربوط به، كما يرى الموظف صندوقه
+  const own = user.role !== 'admin' || asked === 'mine';
+  if (own) {
     // الحساب من ربط المدير وحده، لا من الطلب: طلب صندوق آخر يُرفض
     id = await linkedBox(env, user);
-    if (asked && asked !== id) throw new HttpError(403, 'هذا الصندوق ليس لك.');
+    if (asked && asked !== 'mine' && asked !== id) throw new HttpError(403, 'هذا الصندوق ليس لك.');
     if (!id) return json({ linked: false });
   }
   const list = await listBoxes(env);
   const box = list.data.find((b) => b.id === id);
-  if (!box || (user.role !== 'admin' && !isStaffBox(box))) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
+  if (!box || (own && !isStaffBox(box))) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
 
   const snap = await boxSnap(env, box, page, refresh);
   const { balance, txns, more } = snap.data;
@@ -166,7 +170,7 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   const [held, receipts, handovers, expenses, close] = page > 1 ? [] : await Promise.all([heldOf(env, id), receiptRows(env, user, id), handoverRows(env, user, id), expenseRows(env, user, id), closeOf(env, id, snap.data)]);
   return json({
     held, receipts, handovers, expenses, close,
-    linked: true, at: snap.at, today: todayAlgiers(), id, title: user.role === 'admin' ? box.name : 'صندوقي',
+    linked: true, at: snap.at, today: todayAlgiers(), id, title: own ? 'صندوقي' : box.name,
     balance, more, moves: txns.map((t) => toMove(t)),
   });
 }

@@ -1,6 +1,7 @@
 // تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): من يسلّم يختار المستلم والمبلغ، والمستلم يؤكد أو يرفض من شاشة الصندوق.
 // لا شيء في زوهو قبل التأكيد. والمدير يسلّم من الخزنتين وإليهما مباشرة، ويحذف المسجّل.
 // ومنذ 30/12/2026 (بموافقة ZEKRI): المدير يحوّل أيضاً بين صندوق أو خزنة وحساب آخر في زوهو (الشركاء والأجور والبنوك…)، من الشاشة نفسها.
+// own (1/1/2027): المدير من صندوقه هو. المُرسِل ثابت، والمستلم خزنة أو حساب آخر فوراً، أو موظف فينتظر تأكيده.
 // لا إعادة بعد انقطاع الرد: لا نعرف إن كان زوهو أنشأ التحويل.
 import { useEffect, useState } from 'react';
 import { Amount, Num } from '@/components/ltr';
@@ -13,40 +14,44 @@ import { api, errText, type Me } from '@/lib/api';
 import { fmtDate, iso, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
-import { placeHash } from '@/lib/places';
+import { boxHome } from '@/lib/places';
 import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell, TextLine } from '@/features/cheques/regkit';
 import { PickField } from './pick';
 
-type Option = { id: string; title: string; confirmer?: string | null; safe?: boolean; mine?: boolean; balance?: number; group?: string; account?: boolean };
+type Option = { id: string; title: string; confirmer?: string | null; safe?: boolean; staff?: boolean; mine?: boolean; balance?: number; group?: string; account?: boolean };
 type Boxes = { from: { id: string; balance: number; held: number; available: number } | null; boxes: Option[]; accounts?: Option[] };
 type Preview = { from: string; to: string; direct: boolean; account: boolean; confirmer: string | null; held: number; balance: number | null; after: number | null; to_after: number | null };
 
 const boxMeta = (o: Option) => (o.account ? null : o.balance !== undefined ? <Amount value={o.balance} /> : o.confirmer ? null : 'يؤكده المدير');
 // للمدير: أحد الطرفين خزنة، أو يسلّم من صندوقه هو إلى موظف، أو صندوق وحساب آخر
-const canPair = (from: Option, to: Option) => from.id !== to.id && (from.account ? !to.account : !!(to.account || from.safe || from.mine || to.safe));
+const canPair = (from: Option, to: Option) => from.id !== to.id && (from.account ? !to.account : !!(to.account || from.safe || to.safe || (from.mine && to.staff)));
 const NO_BOX = 'لا صندوق آخر يُسلَّم إليه.';
 
 type Saved = { from: Option | null; to: Option | null; amount: string; note: string };
 
-export const HandoverForm = ({ me }: { me: Me }) => <WithDraft<Saved> form="handover">{(draft) => <Fields me={me} draft={draft} />}</WithDraft>;
+export const HandoverForm = ({ me, own = false }: { me: Me; own?: boolean }) => <WithDraft<Saved> form={own ? 'handover-mine' : 'handover'}>{(draft) => <Fields me={me} own={own} draft={draft} />}</WithDraft>;
 
-function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
+function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Saved> }) {
   const isAdmin = me.user.role === 'admin';
   const was = draft.start;
   const [data, setData] = useState<Boxes | null>(null);
-  const [from, setFrom] = useState<Option | null>(was?.from || null);
+  // من أي صندوق: يختاره المدير. والموظف، والمدير في صندوقه، من صندوقهما وحده
+  const any = isAdmin && !own;
+  const home = own ? boxHome(me) : '#box';
+  const [picked, setFrom] = useState<Option | null>(was?.from || null);
   const [to, setTo] = useState<Option | null>(was?.to || null);
   const [amount, setAmount] = useState(was?.amount || '');
   const [note, setNote] = useState(was?.note || '');
-  useEffect(() => { document.title = isAdmin ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then(setData).catch((e) => rec.setError(errText(e))); }, []);
+  useEffect(() => { document.title = any ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'; window.scrollTo(0, 0); api<Boxes>('/api/m/box/handover/boxes').then(setData).catch((e) => rec.setError(errText(e))); }, []);
   useFixedBottom(112, true);
-  useKeep(draft, { from, to, amount, note }, !!(from || to || amount || note));
+  const from = own ? data?.boxes.find((b) => b.mine) || null : picked;
+  useKeep(draft, { from: picked, to, amount, note }, !!(picked || to || amount || note));
 
   const value = parseAmount(amount);
   const missing: string[] = [];
-  if (isAdmin && !from) missing.push('من أين');
-  if (!to) missing.push(isAdmin ? 'إلى أين' : 'المستلم');
+  if (any && !from) missing.push('من أين');
+  if (!to) missing.push(any ? 'إلى أين' : 'المستلم');
   if (!value) missing.push('المبلغ');
   const body = { from: from?.id, to: to?.id, amount: value, note };
 
@@ -54,23 +59,23 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
   const targets = all.filter((b) => !isAdmin || !from || canPair(from, b));
 
   const { confirm, ...rec } = useRecord<Preview>({
-    draft, missing, lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة قبل أن تُحسم من «التحقق».',
+    draft, missing, check: () => (own && !from ? (data ? 'صندوقك غير مربوط بحسابك، أو أُوقف في زوهو. راجع «المستخدمون».' : 'جارٍ تحميل صندوقك. حاول بعد لحظة.') : null), lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة قبل أن تُحسم من «التحقق».',
     preview: () => api<Preview>('/api/m/box/handover/preview', { method: 'POST', body }),
   });
 
   const mine = data?.from;
   return (
-    <RegisterShell title={isAdmin ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'} onClose={() => goTo(placeHash('box'))} draft={draft}
+    <RegisterShell title={any ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'} onClose={() => goTo(home)} draft={draft}
       top={<div className="mb-0 mt-4 text-base text-muted">
-        {isAdmin ? <p className="m-0">بين خزنة وصندوق، أو بينهما وبين حساب آخر. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
+        {any ? <p className="m-0">بين خزنة وصندوق، أو بينهما وبين حساب آخر. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
           <>
-            <p className="m-0">يبقى المبلغ في صندوقك حتى يؤكد المستلم أنه وصله.</p>
+            <p className="m-0">{own ? 'إلى خزنة أو حساب آخر يُسجَّل فوراً. وإلى موظف يبقى في صندوقك حتى يؤكد أنه وصله.' : 'يبقى المبلغ في صندوقك حتى يؤكد المستلم أنه وصله.'}</p>
             {mine ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={mine.available} className="font-semibold text-foreground" />{mine.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={mine.held} /></span> : null}</p> : null}
           </>
         )}
       </div>}>
-      {isAdmin ? <PickField meta={boxMeta} empty={NO_BOX} label="من" placeholder="اختر الصندوق أو الحساب" value={from} options={all} onChange={(o) => { setFrom(o); if (to && !canPair(o, to)) setTo(null); }} /> : null}
-      <PickField meta={boxMeta} empty={NO_BOX} label={isAdmin ? 'إلى' : 'المستلم'} placeholder={isAdmin ? 'اختر الصندوق أو الحساب' : 'اختر لمن سلّمت النقد'} value={to} options={targets} onChange={setTo} />
+      {any ? <PickField meta={boxMeta} empty={NO_BOX} label="من" placeholder="اختر الصندوق أو الحساب" value={from} options={all} onChange={(o) => { setFrom(o); if (to && !canPair(o, to)) setTo(null); }} /> : null}
+      <PickField meta={boxMeta} empty={NO_BOX} label={any ? 'إلى' : 'المستلم'} placeholder={any ? 'اختر الصندوق أو الحساب' : 'اختر لمن سلّمت النقد'} value={to} options={targets} onChange={setTo} />
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       <TextLine label="ملاحظة (اختيارية)" maxLength={100} value={note} onChange={setNote} />
       <RecordError rec={rec} />
@@ -78,14 +83,14 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
       {confirm && value ? (
         // تسليم الموظف لا يكتب في زوهو: معرّف الطلب نفسه يمنع التكرار، فتصح إعادة المحاولة بعد انقطاع الشبكة
         <RecordConfirm rec={rec} safe={!confirm.direct} title={confirm.account ? 'تأكيد تحويل نقد' : 'تأكيد تسليم نقد'} path="/api/m/box/handover" label={confirm.account ? 'سجّل التحويل' : 'سلّم النقد'} body={body}
-          done={() => ({ text: confirm.account ? 'سُجّل التحويل في زوهو' : confirm.direct ? 'سُجّل التسليم في زوهو' : `سُلّم، وينتظر تأكيد ${confirm.confirmer || 'المدير'}` })} onDone={() => goTo('#box')}>
+          done={() => ({ text: confirm.account ? 'سُجّل التحويل في زوهو' : confirm.direct ? 'سُجّل التسليم في زوهو' : `سُلّم، وينتظر تأكيد ${confirm.confirmer || 'المدير'}` })} onDone={() => goTo(home)}>
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="المبلغ"><Amount value={value} className="font-display text-lg" /></KV>
             <KV label="من"><bdi>{confirm.from}</bdi></KV>
             <KV label="إلى"><bdi>{confirm.to}</bdi></KV>
             {note.trim() ? <KV label="ملاحظة"><bdi>{note.trim()}</bdi></KV> : null}
-            {confirm.after !== null ? <KV label={confirm.account ? 'يبقى في الصندوق' : confirm.direct ? 'يبقى في الأول' : 'يبقى لك بعده'}><Amount value={confirm.after} /></KV> : null}
-            {confirm.to_after !== null ? <KV label={confirm.account ? 'يصير في الصندوق' : 'يصير في الثاني'}><Amount value={confirm.to_after} /></KV> : null}
+            {confirm.after !== null ? <KV label={own ? 'يبقى لك بعده' : confirm.account ? 'يبقى في الصندوق' : confirm.direct ? 'يبقى في الأول' : 'يبقى لك بعده'}><Amount value={confirm.after} /></KV> : null}
+            {confirm.to_after !== null ? <KV label={own ? 'يصير عند المستلم' : confirm.account ? 'يصير في الصندوق' : 'يصير في الثاني'}><Amount value={confirm.to_after} /></KV> : null}
           </dl>
           <p className="text-sm text-muted">{confirm.direct
             ? 'يُسجَّل تحويل واحد في زوهو بتاريخ اليوم، دون انتظار تأكيد.'

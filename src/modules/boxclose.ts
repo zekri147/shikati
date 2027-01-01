@@ -41,9 +41,9 @@ const rowView = (r: Row) => ({
   diff: r.diff, reason: r.reason, first: r.first_counted, decided_by: r.decided_by,
 });
 
-// من يُقفل: الموظف النشط المربوط بصندوق وقسمه مفتوح. المدير لا يُقفل، والخزنتان خارج المرحلة الأولى
+// من يُقفل: كل نشط مربوط بصندوق وقسمه مفتوح، ومنهم المدير في صندوقه (1/1/2027). والخزنتان خارج المرحلة الأولى
 async function closers(env: Env): Promise<{ id: number; name: string; box: string }[]> {
-  const { results } = await env.DB.prepare(`SELECT id, role, display_name, box_account, ${sectionsSql('users')} FROM users WHERE active = 1 AND role = 'rep' AND box_account IS NOT NULL ORDER BY id`)
+  const { results } = await env.DB.prepare(`SELECT id, role, display_name, box_account, ${sectionsSql('users')} FROM users WHERE active = 1 AND box_account IS NOT NULL ORDER BY id`)
     .all<{ id: number; role: User['role']; display_name: string; box_account: string; sections: string | null }>();
   return results.filter((u) => can(u, 'box')).map((u) => ({ id: u.id, name: u.display_name, box: u.box_account }));
 }
@@ -120,7 +120,7 @@ export async function gapRows(env: Env) {
   return results.map((r) => ({ ...rowView(r), box: r.box, title: boxes.data.find((b) => b.id === r.box)?.name || `صندوق ${r.display_name || ''}`.trim() }));
 }
 
-// العدد في الرئيسية: للمدير الفروق، وللموظف إعادة عدّ طلبها المدير
+// العدد في الرئيسية: للمدير الفروق، وللموظف إعادة عدّ طلبها المدير. وفرق صندوق المدير نفسه مقبول منه عند حفظه، فلا يُعدّ
 export async function countCloses(env: Env, user: User): Promise<Response> {
   if (user.role === 'admin') return json({ n: (await env.DB.prepare("SELECT COUNT(*) AS n FROM cash_counts WHERE state = 'diff'").first<number>('n')) || 0 });
   const box = await linkedBox(env, user);
@@ -129,11 +129,11 @@ export async function countCloses(env: Env, user: User): Promise<Response> {
 
 // ——— العدّ ———
 
+// الصندوق من ربط المدير دائماً، لا من الطلب: لا يُقفل أحد صندوق غيره، والمدير كذلك.
 // المجموع نفسه يُطلب مرتين فقط حين يظهر فرق: الأولى تعرضه، والثانية تحفظه مع السبب
 export async function handleClose(req: Request, env: Env, user: User): Promise<Response> {
   const b = await readJson<{ request_id?: string; counted?: number; reason?: string; seen?: number }>(req);
   const id = str(b.request_id);
-  if (user.role === 'admin') throw new HttpError(403, 'الموظف وحده يُقفل صندوقه.');
   if (!REQUEST_RE.test(id)) throw new HttpError(400, 'طلب غير صالح. أعد فتح الشاشة.');
   if (typeof b.counted !== 'number' || !Number.isFinite(b.counted) || b.counted < 0 || b.counted > 1e10) throw new HttpError(400, 'اكتب كم معك في يدك. إن لم يكن معك شيء فاكتب 0.');
   const counted = round2(b.counted);
@@ -180,12 +180,14 @@ export async function handleClose(req: Request, env: Env, user: User): Promise<R
   }
 
   const first = await env.DB.prepare("SELECT counted FROM cash_counts WHERE box = ? AND state = 'try' AND id > ? ORDER BY id LIMIT 1").bind(box.id, last?.id || 0).first<number>('counted');
-  const state = diff ? 'diff' : 'match';
+  // فرق صندوق المدير: سببه يُحفظ، وهو صاحب القرار فيه، فلا ينتظر أحداً
+  const own = user.role === 'admin';
+  const state = !diff ? 'match' : own ? 'accepted' : 'diff';
   try {
     await env.DB.batch([
       env.DB.prepare("UPDATE cash_counts SET state = 'replaced' WHERE box = ? AND state = 'diff'").bind(box.id),
-      env.DB.prepare('INSERT INTO cash_counts (request_id, state, box, user_id, display_name, day, counted, book, given, carry, diff, reason, first_counted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .bind(id, state, box.id, user.id, user.display_name, today, counted, balance, given, carry, diff, diff ? reason : null, first !== null && !zero(first - counted) ? first : null),
+      env.DB.prepare(`INSERT INTO cash_counts (request_id, state, box, user_id, display_name, day, counted, book, given, carry, diff, reason, first_counted, decided_by, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?14, CASE WHEN ?14 IS NULL THEN NULL ELSE datetime('now') END)`)
+        .bind(id, state, box.id, user.id, user.display_name, today, counted, balance, given, carry, diff, diff ? reason : null, first !== null && !zero(first - counted) ? first : null, state === 'accepted' ? user.display_name : null),
     ]);
   } catch (e) {
     // ضغطة مزدوجة: الأولى حُفظت
@@ -195,7 +197,7 @@ export async function handleClose(req: Request, env: Env, user: User): Promise<R
   }
   await audit(env, user, 'cash_count', 'ok', box.id, `عدّ ${counted} / فرق ${diff}${diff ? ' / ' + reason : ''}`);
   if (diff) {
-    await notifyBoxGap(env, user, diff, reason);
+    if (!own) await notifyBoxGap(env, user, diff, reason);
     // مطابقة اليوم قالت غير هذا العدّ، فتُلغى. إن تعذّر ذلك يبقى العدّ محفوظاً، والمدير يرى المطابقة ويتراجع عنها
     await undoReconcile(env, user, box.id, { day: today }).catch((e) => console.error('reconcile undo', e instanceof Error ? e.message : e));
   }
@@ -228,7 +230,7 @@ export async function handleCloseDecide(req: Request, env: Env, user: User): Pro
   }
   // صاحب الصندوق الآن، ولو أقفله غيره من قبل
   const owner = (await closers(env)).find((c) => c.box === row.box)?.id;
-  if (owner && to !== 'diff') await notifyBoxDecision(env, user, to, row.diff, owner);
+  if (owner && owner !== user.id && to !== 'diff') await notifyBoxDecision(env, user, to, row.diff, owner);
   return json({ ok: true, state: to, warning });
 }
 
@@ -244,19 +246,19 @@ async function runZoho(env: Env, actor: User | null, box: Box, force = false, wh
   }
 }
 
-// sync: للموظف في صندوقه بعد العدّ، وللمدير في أي صندوق. undo: للمدير وحده
+// sync: لكل واحد في صندوقه بعد العدّ (دون box)، وللمدير في أي صندوق. undo: للمدير وحده
 export async function handleCloseZoho(req: Request, env: Env, user: User): Promise<Response> {
   const b = await readJson<{ action?: string; box?: string }>(req);
   const admin = user.role === 'admin';
   const action = str(b.action);
   if (!['sync', 'undo'].includes(action)) throw new HttpError(400, 'طلب غير صالح.');
   if (action === 'undo' && !admin) throw new HttpError(403, 'التراجع عن المطابقة للمدير وحده.');
-  const box = admin ? (await listBoxes(env)).data.find((x) => x.id === str(b.box) && isStaffBox(x)) : await boxOf(env, user);
+  const box = admin && (b.box || action === 'undo') ? (await listBoxes(env)).data.find((x) => x.id === str(b.box) && isStaffBox(x)) : await boxOf(env, user);
   if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف.');
   if (action === 'undo') {
     const no = await undoReconcile(env, user, box.id);
     if (no) throw new HttpError(409, no);
-  } else await runZoho(env, user, box, admin);
+  } else await runZoho(env, user, box, admin && !!b.box);
   const { zoho } = await stateFor(env, box.id, (await boxSnap(env, box)).data);
   return json({ ok: true, zoho });
 }

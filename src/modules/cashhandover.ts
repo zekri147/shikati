@@ -57,9 +57,12 @@ export async function handoverBoxes(env: Env, user: User): Promise<Response> {
   const [who, linked] = await Promise.all([confirmers(env), linkedBox(env, user)]);
   if (user.role === 'admin') {
     const boxes = (await listBoxes(env)).data;
+    // صندوقه هو إن كان مربوطاً به: يسلّم منه من شاشته كما يسلّم الموظف
+    const own = boxes.find((b) => b.id === linked && isStaffBox(b));
+    const held = own ? await heldOf(env, own.id) : 0;
     return json({
-      from: null,
-      boxes: boxes.map((b) => ({ id: b.id, title: b.name, safe: isSafe(b), mine: b.id === linked, balance: b.balance }))
+      from: own ? { id: own.id, balance: own.balance, held, available: round2(own.balance - held) } : null,
+      boxes: boxes.map((b) => ({ id: b.id, title: b.name, safe: isSafe(b), staff: isStaffBox(b), mine: b.id === own?.id, confirmer: who.get(b.id)?.name || null, balance: b.balance }))
         .sort((a, b) => Number(b.safe) - Number(a.safe)),
       accounts: CASH_ACCOUNTS.map((a) => ({ id: a.id, title: a.title, group: a.group, account: true })),
     });
@@ -262,7 +265,8 @@ function deleteBlocker(user: User, r: Row): string | null {
 // في صندوق واحد (شاشة الصندوق)، أو كل ما يراه المستخدم. «dir» من جهة ذلك الصندوق
 export async function handoverRows(env: Env, user: User, only?: string) {
   const admin = user.role === 'admin';
-  const box = only || await linkedBox(env, user);
+  // والمدير في قائمة كل الصناديق لا جهة له: يُذكر له الطرفان
+  const box = only || (admin ? '' : await linkedBox(env, user));
   // المعلّق دائماً مهما قدُم، والباقي 30 يوماً. الموظف يرى ما خرج من صندوقه أو دخله، وما سجّله هو
   const stmt = env.DB.prepare(
     `SELECT ${COLS} FROM cash_handovers WHERE (state IN ('waiting', 'pending', 'unknown') OR (state IN ('done', 'refused', 'failed') AND created_at >= datetime('now', '-30 days')))` +
