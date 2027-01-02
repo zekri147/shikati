@@ -226,6 +226,30 @@ await shut(187500); await sync();
 ok('وبعد العدّ تعود المطابقة', (await recs()).length === 2 && (await zs()) === 'done');
 d1('execute', 'shikati', '--command', `UPDATE cash_counts SET day = date('${today}', '-4 days') WHERE box = '${BOX}'`);
 ok('وبعد 3 أيام يفتحها المدير وحده', (await undoRec(amine)).s === 409 && (await recs()).length === 2 && /المدير/.test((await amine('/api/m/box/close/history')).d.blocker) && (await boss('/api/m/box/close/history?account=' + BOX)).d.blocker === null);
+// حذف الموظف لما سجّله في يوم سابق: بعد فتح المطابقة وحدها، وما بعد المطابقة التي قبلها فقط
+const oldX = [randomUUID(), randomUUID()];
+for (const [i, id] of oldX.entries()) await amine('/api/m/box/expense', { request_id: id, kind: '7418406000001347255', amount: 131 + i, note: 'نقل' });
+const back = (n) => new Date(Date.parse(today + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10);
+const aged = async (table, id, txn, n) => { d1('execute', 'shikati', '--command', `UPDATE ${table} SET date = '${back(n)}' WHERE request_id = '${id}'`); await fetch(`${Z}/__date/${txn}/${back(n)}`); };
+const dayOf = async (id, n) => aged('cash_expenses', id, (await amine('/api/m/box/expenses')).d.expenses.find((x) => x.id === id).txn, n);
+const oldR = randomUUID(), payer = (await amine('/api/m/box/receipt/customers?q=COMINOX')).d;
+await amine('/api/m/box/receipt', { request_id: oldR, customer_id: (payer.items || payer.customers)[0].id, amount: 300, location: 'EL EULMA' });
+const rcp = (await amine('/api/m/box/receipts')).d.receipts.find((x) => x.id === oldR);
+const delR = () => amine('/api/m/box/receipts/undo', { payment_id: rcp.payment_id });
+const delX = (id, who = amine) => who('/api/m/box/expenses/undo', { id });
+const seenX = async (id) => (await amine('/api/m/box/expenses')).d.expenses.find((x) => x.id === id).remove;
+await shut((await state()).last ? 187500 - 263 + 300 : 0); await sync();
+d1('execute', 'shikati', '--command', `UPDATE cash_counts SET day = date('${today}', '-5 days') WHERE box = '${BOX}' AND state = 'match' AND id != (SELECT MAX(id) FROM cash_counts WHERE box = '${BOX}')`);
+await dayOf(oldX[0], 1); await dayOf(oldX[1], 6); await aged('cash_receipts', oldR, rcp.payment_id, 1);
+ok('عملية من يوم سابق والمطابقة مقفلة: لا يحذفها الموظف', !(await seenX(oldX[0])) && (await delX(oldX[0])).s === 403 && (await delR()).s === 403);
+r = await undoRec(amine);
+ok('وبعد فتحها يظهر له الحذف لعمليات تلك الفترة وحدها', r.s === 200 && (await seenX(oldX[0])) && !(await seenX(oldX[1])) && (await delX(oldX[1])).s === 403 && (await delX(oldX[0], yacine)).s === 404, r);
+const still = (await boss('/api/m/box/list')).d.boxes.find((x) => x.id === BOX).balance;
+ok('فيحذف مصروفه وقبضه من اليوم السابق، ويتغيّر الرصيد', (await delX(oldX[0])).s === 200 && (await delR()).s === 200 && (await boss('/api/m/box/list')).d.boxes.find((x) => x.id === BOX).balance === still + 131 - 300);
+ok('وبعد العدّ الجديد ينتهي الإذن، والأقدم للمدير', (await shut(187500 - 132)).d.state === 'match' && (await delX(oldX[1])).s === 403);
+await undoRec(); ok('والمدير يحذف الأقدم', (await delX(oldX[1], boss)).s === 200);
+await shut(187500); await sync();
+d1('execute', 'shikati', '--command', `UPDATE cash_counts SET day = date('${today}', '-4 days') WHERE box = '${BOX}'`);
 // 3 أيام دون عدّ
 d1('execute', 'shikati', '--command', `UPDATE box_rules SET count_from = date('${today}', '-9 days') WHERE account_id = '${BOX}'`);
 const paper = { kind: '7418406000001347255', amount: 120, note: 'نقل' };
@@ -262,7 +286,8 @@ r = (await sync(yacine)).d;
 ok('صندوق بلا نقطة بداية: لا يُطابَق', r.zoho.state === 'failed' && /يبدأ/.test(r.zoho.message) && (await recs('7418406000006154296')).length === 0, r);
 
 // ——— تعديل رقم شيك إلى رقم حُذفت دفعته من زوهو مباشرة (1/1/2027) ———
-const [gone, kept] = [(await amine(REG, cheque('4100021'))).d.payment_id, (await amine(REG, cheque('4100022'))).d.payment_id];
+// الباقي أولاً: الخادم الوهمي يرفض عمداً تعديل دفعة ينتهي معرّفها بـ 6
+const [kept, gone] = [(await amine(REG, cheque('4100022'))).d.payment_id, (await amine(REG, cheque('4100021'))).d.payment_id];
 await fetch(`${Z}/books/v3/customerpayments/${gone}`, { method: 'DELETE', headers: { authorization: 'Zoho-oauthtoken T' } });
 const fix = { payment_id: kept, cheque_number: '4100021', amount: 25000, date: today, location: 'EL EULMA', destination: 'ELONAC' };
 const edits = await log(`PUT ${kept}`);

@@ -1,6 +1,7 @@
 import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { zohoGet, zohoRequest } from '../zoho';
+import { inReopened, reopened, type Reopened } from './boxclose';
 import { isReconciled, LOCKED } from './reconciled';
 import { audit } from '../audit';
 import { LOCATIONS, todayAlgiers } from './constants';
@@ -9,7 +10,7 @@ import { boxOf, dropBox, listBoxes } from './box';
 import { heldOf } from './boxheld';
 
 // القبض النقدي من عميل (بموافقة ZEKRI يوم 26/12/2026): دفعة عميل بطريقة «نقد» في صندوق الموظف المربوط به وحده،
-// موزّعة على أقدم فواتيره، بتاريخ اليوم. والتراجع حذف الدفعة: الموظف ما سجّله هو في يومه، والمدير أي قبض من التطبيق،
+// موزّعة على أقدم فواتيره، بتاريخ اليوم. والتراجع حذف الدفعة: الموظف ما سجّله هو في يومه أو بعد فتح مطابقته للتصحيح، والمدير أي قبض من التطبيق،
 // ويُمنع إن كان يجعل الصندوق بالسالب.
 // القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
 
@@ -184,12 +185,12 @@ interface Row {
 }
 
 // سبب منع الحذف، أو null. والرصيد يُفحص عند الحذف نفسه
-function undoBlocker(user: User, r: Pick<Row, 'state' | 'user_id' | 'date' | 'payment_id'>): string | null {
+function undoBlocker(user: User, r: Pick<Row, 'state' | 'user_id' | 'date' | 'payment_id' | 'box'>, open: Reopened): string | null {
   if (r.state !== 'done') return 'لم تُعرف نتيجته بعد. يتحقق منه المدير في زوهو، ثم يحسمه من «الإدارة»، ثم «التحقق». لا تسجّله مرة ثانية.';
   if (!r.payment_id) return 'حسمه المدير بعد انقطاع، فلا يُحذف من التطبيق. حذفه في زوهو مباشرة.';
   if (user.role === 'admin') return null;
   if (r.user_id !== user.id) return 'تحذف ما سجّلته أنت فقط.';
-  return r.date === todayAlgiers() ? null : 'تحذف القبض في يومه فقط. اطلب ذلك من المدير.';
+  return r.date === todayAlgiers() || inReopened(open, r.box, r.date) ? null : 'مضى يومه، ومطابقته غير مفتوحة للتصحيح. اطلب حذفه من المدير.';
 }
 
 // ما قُبض من التطبيق في آخر 30 يوماً: في صندوق واحد (شاشة الصندوق)، أو كل ما يراه المستخدم
@@ -198,11 +199,11 @@ export async function receiptRows(env: Env, user: User, box?: string) {
   const stmt = env.DB.prepare(
     "SELECT request_id, state, user_id, display_name, box, customer, amount, date, started_at, payment_id FROM cash_receipts WHERE state IN ('done', 'unknown') " +
     `AND started_at >= datetime('now', '-30 days')${by && ' AND ' + by} ORDER BY started_at DESC LIMIT 200`);
-  const [{ results }, boxes] = await Promise.all([(by ? stmt.bind(box || user.id) : stmt).all<Row>(), listBoxes(env)]);
+  const [{ results }, boxes, open] = await Promise.all([(by ? stmt.bind(box || user.id) : stmt).all<Row>(), listBoxes(env), reopened(env, user)]);
   const titles = new Map(boxes.data.map((b) => [b.id, b.name]));
   return results.map((r) => ({
     id: r.request_id, payment_id: r.payment_id, state: r.state, customer: r.customer || 'زبون', amount: r.amount, date: r.date, started_at: r.started_at,
-    by: r.display_name, box: titles.get(r.box) || 'صندوق', blocker: undoBlocker(user, r),
+    by: r.display_name, box: titles.get(r.box) || 'صندوق', blocker: undoBlocker(user, r, open),
   }));
 }
 export const listReceipts = async (env: Env, user: User) => json({ at: Date.now(), today: todayAlgiers(), receipts: await receiptRows(env, user) });
@@ -220,7 +221,7 @@ export async function handleReceiptUndo(req: Request, env: Env, user: User): Pro
   const row = await env.DB.prepare("SELECT state, user_id, date, payment_id, box, customer, amount FROM cash_receipts WHERE payment_id = ? AND state = 'done'")
     .bind(pid).first<Row>();
   if (!row) return deny(404, 'هذا القبض غير مسجّل من التطبيق، أو حُذف من قبل.');
-  const blocker = undoBlocker(user, row);
+  const blocker = undoBlocker(user, row, await reopened(env, user));
   if (blocker) return deny(403, blocker);
   const markDeleted = async (message: string) => {
     await env.DB.prepare("UPDATE cash_receipts SET state = 'deleted', message = ?, finished_at = datetime('now') WHERE payment_id = ? AND state = 'done'")
