@@ -239,9 +239,10 @@ const rowOf = async (amount, who = boss) => (await who('/api/m/box/expenses')).d
 const actP = (id, action, who = boss) => who('/api/m/box/expenses/act', { id, action });
 const credit = (how) => fetch(`${Z}/__credit/${how}`);
 const box0 = (await boss('/api/m/box/list')).d.boxes.find((b) => b.id === BOX).balance, n0 = (await funds()).length, e0 = await log('EXPENSE'), ring0 = await pushedTo('boss');
+const access = async (id) => (await boss(`/api/admin/users/${id}/access`)).d;
 const setPay = (id, body, who = boss) => who(`/api/admin/users/${id}/pay`, body);
 ok('المصروف الشخصي: لا يأتي من ربط الصندوق، ولا يفتحه الموظف لنفسه', (await amine('/api/m/box/expense/options')).d.personal === false && (await mineP(100)).s === 403 && (await setPay(uid, { current: CUR, advance: ADV }, amine)).s === 403);
-ok('ولا يُحفظ بحساب ليس له: أب، أو مصروف، أو دون تسبيق، أو معكوساً', (await setPay(uid, { current: '7418406000001453876', advance: ADV })).s === 400 && (await setPay(uid, { current: SAFE, advance: ADV })).s === 400 && (await setPay(uid, { current: CUR, advance: '' })).s === 400 && (await setPay(uid, { current: ADV, advance: CUR })).s === 400);
+ok('ولا يُحفظ بحساب ليس له: أب، أو مصروف، أو دون تسبيق، أو معكوساً', (await setPay(uid, { current: '7418406000001453884', advance: ADV })).s === 400 && (await setPay(uid, { current: SAFE, advance: ADV })).s === 400 && (await setPay(uid, { current: CUR, advance: '' })).s === 400 && (await setPay(uid, { current: ADV, advance: CUR })).s === 400);
 r = await setPay(uid, { current: CUR, advance: ADV });
 ok('ويفتحه المدير، لشريك واحد في كل حساب', r.s === 200 && (await setPay(uy, { current: CUR, advance: '7418406000001380080' })).s === 409 && (await setPay(uy, { current: '7418406000001453904', advance: ADV })).s === 409, r);
 ok('المصروف الشخصي: لصاحبه وحده', (await amine('/api/m/box/expense/options')).d.personal === true && (await yacine('/api/m/box/expense/options')).d.personal === false && (await mineP(100, {}, yacine)).s === 403 && (await mineP(100, {}, boss)).s === 409);
@@ -358,6 +359,17 @@ r = await boss('/api/m/box/close/zoho', { action: 'sync' });
 ok('ومطابقته من صندوقه دون أن يسمّيه، والتراجع بالاسم وحده', r.s === 200 && (await boss('/api/m/box/close/zoho', { action: 'undo' })).s === 404, r);
 const mineX = (await myBox()).expenses.find((x) => x.amount === 30000);
 ok('ويحذف ما سجّله', (await boss('/api/m/box/expenses/undo', { id: mineX.id })).s === 200 && (await myBox()).balance === 97100 && (await myBox()).close.state === 'changed');
+// مصروفه الشخصي (2/1/2027): في هذا الخادم له 30 000 في حسابه الجاري
+const ZCUR = '7418406000001453876', ZADV = '7418406000001380088', mineZ = (amount) => mineP(amount, {}, boss);
+ok('المصروف الشخصي للمدير: مغلق دون حسابيه، ولا يأخذ حساب غيره، ولا الراتب', (await boss('/api/m/box/expense/options')).d.personal === false && (await mineZ(100)).s === 403 && (await setPay(bid, { current: CUR, advance: ZADV })).s === 409 && (await setPay(bid, { salary: true })).s === 400);
+ok('وبعد اختيارهما يجده في «صرفت»', (await setPay(bid, { current: ZCUR, advance: ZADV })).s === 200 && (await boss('/api/m/box/expense/options')).d.personal === true && (await access(bid)).personal.current === ZCUR);
+const z0 = (await funds()).length, rz = await pushedTo('boss'), seeZ = async (amount) => (await boss('/api/m/box/expense/preview', { kind: 'personal', amount, note: 'مصروف البيت' })).d;
+ok('والحساب مكتوب قبل التأكيد: الجاري إن كفاه، وإلا التسبيق، دون موافقة', /Current Account – Zakaria/.test((await seeZ(20000)).onto) && /Advance – Zakaria/.test((await seeZ(30001)).onto) && (await seeZ(30001)).approval === false);
+r = [await mineZ(20000), await mineZ(10001)];
+fs1 = (await funds()).slice(z0);
+ok('ويُسجَّل فوراً: تحويلان من صندوقه، الأول إلى الجاري وما لم يكفه إلى التسبيق، ولا إشعار له', r.every((x) => x.s === 200 && x.d.state === 'done') && fs1.map((f) => f.to_account_id).join() === [ZCUR, ZADV].join() && fs1.every((f) => f.from_account_id === OWN) && (await myBox()).balance === 67099 && (await pushedTo('boss')) === rz, [r, fs1]);
+for (const a of [20000, 10001]) await boss('/api/m/box/expenses/undo', { id: (await rowOf(a)).id });
+ok('ويحذفهما', (await myBox()).balance === 97100);
 
 // ——— حسابات المصاريف يفتحها المدير (1/1/2027) ———
 const accounts = async (refresh = true) => (await boss('/api/admin/accounts' + (refresh ? '?refresh=1' : ''))).d;
@@ -487,9 +499,9 @@ const oth = (id, open, who = boss) => who('/api/admin/others/' + id, { open });
 const picks = async () => (await boss('/api/m/box/handover/boxes')).d.accounts.map((a) => a.id);
 const EURO = '7418406000005799288', TAX = '7418406000000000376', NEWPAY = '7418406000019600001', KID = '7418406000019600002', BRAH = '7418406000007147056';
 r = await others();
-ok('الحسابات الأخرى: ما في زوهو دون أب ولا رأس مال ولا مخزون، والمفتوح 31', r.problem === '' && r.accounts.filter((a) => a.open).length === 31 && !r.accounts.some((a) => a.fresh || ['7418406000001453876', '7418406000001658003', '7418406000000000382', '7418406000000034001', '7418406000000000373'].includes(a.id)) && r.accounts.find((a) => a.id === CUR).partner === users.find((u) => u.id === uid).display_name, r.accounts.length);
+ok('الحسابات الأخرى: ما في زوهو دون أب ولا رأس مال ولا مخزون، والمفتوح 31', r.problem === '' && r.accounts.filter((a) => a.open).length === 31 && !r.accounts.some((a) => a.fresh || ['7418406000001453884', '7418406000001658003', '7418406000000000382', '7418406000000034001', '7418406000000000373'].includes(a.id)) && r.accounts.find((a) => a.id === CUR).partner === users.find((u) => u.id === uid).display_name, r.accounts.length);
 ok('وهي للمدير وحده', (await amine('/api/admin/others')).s === 403 && (await oth(EURO, true, amine)).s === 403);
-ok('حساب الأب وما يكتبه زوهو لا يُفتحان', (await oth('7418406000001453876', true)).s === 403 && (await oth(TAX, true)).s === 403 && !(await picks()).includes(TAX));
+ok('حساب الأب وما يكتبه زوهو لا يُفتحان', (await oth('7418406000001658003', true)).s === 403 && (await oth(TAX, true)).s === 403 && !(await picks()).includes(TAX));
 await oth(EURO, true); await oth(BRAH, false);
 ok('المفتوح يظهر للمدير، والمغلق يختفي ويُرفض', (await picks()).includes(EURO) && !(await picks()).includes(BRAH) && (await pay({ to: BRAH, amount: 10 })).s === 409 && (await pay({ to: EURO, amount: 11 })).s === 200);
 await oth(EURO, false);
@@ -514,7 +526,6 @@ await chartNow('gone/' + SUB); await others();
 ok('ويعود حين يزول فرعه', (await amine('/api/m/box/expense/options')).d.personal === true);
 
 // ——— صفحة الموظف، وموظف جديد «يعمل مثل» (1/1/2027) ———
-const access = async (id) => (await boss(`/api/admin/users/${id}/access`)).d;
 const allow = (id, kind, what, on, who = boss) => who(`/api/admin/users/${id}/access`, { kind, id: what, on });
 r = await access(uy);
 ok('صفحة الموظف: صندوقه وحساباته ومن يسلّم إليهم', r.box.id === BRA && r.accounts.length > 20 && r.accounts.every((a) => a.on === a.all || a.on) && !r.boxes.some((b) => b.id === BRA) && r.boxes.filter((b) => b.safe).length === 2 && r.boxes.filter((b) => b.safe).every((b) => !b.give), r);

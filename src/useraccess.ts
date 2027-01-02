@@ -89,9 +89,9 @@ export async function setUserPay(req: Request, env: Env, admin: User, uid: numbe
   const b = await readJson<{ current?: unknown; advance?: unknown; salary?: unknown }>(req);
   const u = await find(env, uid);
   if (!u) throw new HttpError(404, 'المستخدم غير موجود.');
-  if (u.role === 'admin') throw new HttpError(400, 'المدير يدفع الراتب ويسحب لشريك من «سلّم أو حوّل نقداً».');
   if (!u.active) throw new HttpError(409, `حساب ${u.display_name} موقوف. فعّله أولاً.`);
   if (typeof b.salary === 'boolean') {
+    if (u.role === 'admin') throw new HttpError(400, 'المدير يدفع الراتب من «سلّم أو حوّل نقداً».');
     await env.DB.prepare('UPDATE users SET pays_salary = ? WHERE id = ?').bind(b.salary ? 1 : 0, uid).run();
     await audit(env, admin, 'user.pay', 'ok', u.username, b.salary ? 'يدفع راتب سمير' : 'لا يدفع راتب سمير');
     return json({ ok: true });

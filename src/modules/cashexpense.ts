@@ -20,6 +20,7 @@ import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } fro
 // الموظف يحذف مصروفه في يومه، والمدير متى شاء.
 // والمدير يصرف من صندوقه المربوط به (1/1/2027، بطلب ZEKRI): فوراً مهما بلغ، فلا أحد فوقه يوافق. وصورة الوصل لازمة له كغيره.
 // والمصروف الشخصي لمن اختاره المدير (1/1/2027) يمر من هنا أيضاً، لكنه تحويل إلى حساب الشريك (personal.ts)، ورصيد حسابه الجاري مكان LIMIT.
+// والمدير كذلك في صندوقه (2/1/2027، بطلب ZEKRI): لا موافقة فوقه، فما لا يكفيه رصيده الجاري يذهب فوراً إلى تسبيقه.
 // وراتب سمير كذلك (1/1/2027): مصروف على ما علينا له (salary.ts)، وما بقي له مكان LIMIT.
 // القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
 
@@ -128,7 +129,9 @@ const short = (held: number) => new HttpError(409, held > 0
 
 export async function handleExpensePreview(req: Request, env: Env, user: User): Promise<Response> {
   const p = await readPlan(env, user, await readJson<Body>(req));
-  return json({ label: p.label, approval: p.approval, repeated: p.repeated, owed: p.owed, after: round2(p.available - p.amount) });
+  // الحساب الذي يدخله مصروف المدير الشخصي: يراه قبل التأكيد، فلا أحد بعده يراجعه
+  const onto = user.role === 'admin' && p.to ? (await otherAccounts(env)).get(p.to)?.title || null : null;
+  return json({ label: p.label, approval: p.approval, repeated: p.repeated, owed: p.owed, onto, after: round2(p.available - p.amount) });
 }
 
 export async function handleExpense(req: Request, env: Env, user: User): Promise<Response> {
@@ -170,7 +173,7 @@ export async function handleExpense(req: Request, env: Env, user: User): Promise
   const row = (await getRow(env, id))!;
   if (!p.approval) {
     const res = await execute(env, user, row, 'failed');
-    if (limited) await notifyExpense(env, user, 'done', row, await admins(env));
+    if (limited && user.role !== 'admin') await notifyExpense(env, user, 'done', row, await admins(env));
     return res;
   }
   await audit(env, user, 'cash_expense', 'ok', `${id} / ${p.amount}`, `waiting: ${p.boxName}: ${p.label}: ${p.note}`);

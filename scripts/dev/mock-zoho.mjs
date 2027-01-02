@@ -250,9 +250,9 @@ const fundsOf = (id) => Object.entries(txns).filter(([, t]) => t.transaction_typ
 const expenses = {};
 const spentOf = (id) => Object.values(expenses).filter((x) => x.paid_through_account_id === id).reverse();
 const boxBalance = (b) => Math.round((b[4] - spentOf(b[0]).reduce((t, x) => t + x.amount, 0) + cashIn(b[0]).reduce((t, p) => t + p.amount, 0) + fundsOf(b[0]).reduce((t, [, f]) => t + (f.to_account_id === b[0] ? f.amount : -f.amount), 0)) * 100) / 100;
-// الحساب الجاري للشريك: ما له، ينقص بما يخرج إليه. أمين له 100 000، وإسماعيل لا شيء
+// الحساب الجاري للشريك: ما له، ينقص بما يخرج إليه. أمين له 100 000، وزكرياء 30 000، وإسماعيل لا شيء
 // وما بقي من راتب سمير (421-02): 20 000، ينقص بما يُدفع له مصروفاً من أي صندوق
-const CREDIT = { '7418406000001453651': 100000, '7418406000001453904': 0, '7418406000005389022': 20000 };
+const CREDIT = { '7418406000001453651': 100000, '7418406000001453904': 0, '7418406000001453876': 30000, '7418406000005389022': 20000 };
 const creditLeft = (id) => CREDIT[id] - Object.values(expenses).filter((x) => x.account_id === id).reduce((t, x) => t + x.amount, 0) + fundsOf(id).reduce((t, [, f]) => t + (f.from_account_id === id ? f.amount : -f.amount), 0);
 // GET /__credit/<how>: direct من عنوان الرصيد، أو chart من شجرة الحسابات وحدها، أو off لا يُقرأ (الرمز 57)
 let creditFrom = 'direct';

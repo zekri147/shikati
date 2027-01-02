@@ -184,7 +184,7 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
   const askPersonal = () => {
     const list = (l: { id: string; name: string }[]) => l.map((x) => ({ value: x.id, label: x.name }));
     setAsk({ title: 'المصروف الشخصي لـ ' + u.display_name, okText: 'احفظ',
-      text: 'يسجّل ما يأخذه لنفسه من صندوقه: فوراً على حسابه الجاري إن كفاه رصيده، وإلا ينتظر موافقتك ويُحسب على تسبيقه. لا يمسّ مصاريف الشركة.',
+      text: `يسجّل ما يأخذه لنفسه من صندوقه: فوراً على حسابه الجاري إن كفاه رصيده، وإلا ${boss ? 'فعلى' : 'ينتظر موافقتك ويُحسب على'} تسبيقه. لا يمسّ مصاريف الشركة.`,
       choices: { label: 'حسابه الجاري في زوهو', value: a.personal && a.currents.some((x) => x.id === a.personal!.current) ? a.personal.current : '', options: [{ value: '', label: 'دون مصروف شخصي' }, ...list(a.currents)] },
       also: { label: 'حساب تسبيقه', value: a.personal && a.advances.some((x) => x.id === a.personal!.advance) ? a.personal.advance : '', options: [{ value: '', label: 'اختر حساب تسبيقه' }, ...list(a.advances)] },
       run: async (current, advance) => { await post('pay', { current, advance }); await then(current ? 'حُفظ حساباه' : 'لا مصروف شخصي له بعد الآن'); } });
@@ -214,12 +214,14 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
             <Line title="يصرف في" sub={`${accountsWord(common)} للجميع${mine ? `، و${mine} له` : ''}`} onClick={() => setKind('account')} />
             <Line title="يسلّم إلى" disabled={!a.boxes} sub={!a.boxes ? unread : gives.length ? names(gives) : 'لا أحد'} onClick={() => setKind('give')} />
             <Line title="يرى رصيد" disabled={!a.boxes} sub={!a.boxes ? unread : views.length ? <>{a.box ? 'صندوقه، و' : ''}{names(views)}</> : a.box ? 'صندوقه وحده' : 'لا شيء'} onClick={() => setKind('view')} />
-            <Line title="مصروفه الشخصي" sub={!a.personal ? 'لا' : a.personal.stale ? <span className="text-warning">أحد حسابيه صار أباً أو أُوقف في زوهو. اختر غيره.</span> : <>على <bdi>{a.personal.name}</bdi></>} onClick={askPersonal} />
+          </>}
+          <Line title="مصروفه الشخصي" sub={!a.personal ? 'لا' : a.personal.stale ? <span className="text-warning">أحد حسابيه صار أباً أو أُوقف في زوهو. اختر غيره.</span> : <>على <bdi>{a.personal.name}</bdi></>} onClick={askPersonal} />
+          {boss ? null : (
             <li data-salary className="flex min-h-15 items-center justify-between gap-3 py-2">
               <span className="min-w-0"><span className="block font-semibold">يدفع راتب سمير</span><span className="block text-sm text-muted">من صندوقه، حتى ما بقي له</span></span>
               <Switch label="يدفع راتب سمير" on={a.salary} words={['يدفع', 'لا']} onChange={askSalary} />
             </li>
-          </>}
+          )}
         </ul>
         {boss ? <p className="mb-0 mt-2 text-sm text-muted">المدير يصرف في كل حساب مفتوح، ويسلّم إلى كل الصناديق ويراها.</p> : null}
       </section>
