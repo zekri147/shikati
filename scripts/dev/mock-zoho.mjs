@@ -410,6 +410,8 @@ http.createServer((req, res) => {
     if (path === '/__log') return send(log);
     if ((m = path.match(/^\/__rec\/([a-z-]+)$/))) { recNext = m[1] === 'off' ? '' : m[1]; return send({ rec: recNext }); }
     if ((m = path.match(/^\/__recs\/(\d+)$/))) return send(recsOf(m[1]).map((x) => ({ ...x, ids: [...x.ids].length })));
+    // GET /__date/<حركة>/<تاريخ>: كأن العملية سُجّلت في ذلك اليوم
+    if (url.pathname.startsWith('/__date/')) { const [, , tx, when] = url.pathname.split('/'); (expenses[tx] || payments[tx]).date = when; return send({ ok: true }); }
     if ((m = path.match(/^\/__credit\/(direct|chart|off)$/))) { creditFrom = m[1]; return send({ creditFrom }); }
     if ((m = path.match(/^\/__chart\/(on|off|short)$/))) { chartNow = m[1]; return send({ chartNow }); }
     if ((m = path.match(/^\/__chart\/(new|other|name|gone|back)\/(\d+)(?:\/(\d+))?(?:\/(.+))?$/))) {

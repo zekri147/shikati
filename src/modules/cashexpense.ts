@@ -5,7 +5,7 @@ import { audit } from '../audit';
 import { notifyExpense } from '../notify';
 import { LOCATIONS, todayAlgiers } from './constants';
 import { boxOf, dropBox, type Box, type Txn } from './box';
-import { checkCounted } from './boxclose';
+import { checkCounted, inReopened, reopened, type Reopened } from './boxclose';
 import { heldOf, heldSql, writingOf } from './boxheld';
 import { admins, freshBoxes } from './cashhandover';
 import { parseImage } from './ocr';
@@ -18,7 +18,7 @@ import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } fro
 // المصروف النقدي من صندوق الموظف (بموافقة ZEKRI يوم 26/12/2026): مصروف واحد في زوهو، ثم صورة وصله عليه.
 // الصندوق من ربط المدير، والتاريخ يوم التسجيل، والموقع من فرعه: لا يختار الموظف شيئاً منها.
 // حتى LIMIT يُسجَّل فوراً. وفوقه ينتظر موافقة المدير: لا شيء في زوهو، والمبلغ محجوز من المتاح في الصندوق.
-// الموظف يحذف مصروفه في يومه، والمدير متى شاء.
+// الموظف يحذف مصروفه في يومه أو بعد فتح مطابقته للتصحيح، والمدير متى شاء.
 // والمدير يصرف من صندوقه المربوط به (1/1/2027، بطلب ZEKRI): فوراً مهما بلغ، فلا أحد فوقه يوافق. وصورة الوصل لازمة له كغيره.
 // والمصروف الشخصي لمن اختاره المدير (1/1/2027) يمر من هنا أيضاً، لكنه تحويل إلى حساب الشريك (personal.ts)، ورصيد حسابه الجاري مكان LIMIT.
 // والمدير كذلك في صندوقه (2/1/2027، بطلب ZEKRI): لا موافقة فوقه، فما لا يكفيه رصيده الجاري يذهب فوراً إلى تسبيقه.
@@ -317,13 +317,13 @@ export const countExpenses = async (env: Env, user: User) => json({
   n: user.role === 'admin' ? (await env.DB.prepare("SELECT COUNT(*) AS n FROM cash_expenses WHERE state = 'waiting'").first<number>('n')) || 0 : 0,
 });
 
-function undoBlocker(user: User, r: Row): string | null {
+function undoBlocker(user: User, r: Row, open: Reopened): string | null {
   if (r.state !== 'done') return null;
   if (!r.expense_id) return 'حسمه المدير بعد انقطاع، فلا يُحذف من التطبيق. حذفه في زوهو مباشرة.';
   if (user.role === 'admin') return null;
   if (r.user_id !== user.id) return 'تحذف ما سجّلته أنت فقط.';
   if (r.count_id && !r.to_account) return 'نقص في صندوقك وافق المدير أن يُحسب من راتبك. حذفه للمدير وحده.';
-  return r.date === todayAlgiers() ? null : 'تحذف المصروف في يومه فقط. اطلب ذلك من المدير.';
+  return r.date === todayAlgiers() || inReopened(open, r.box, r.date) ? null : 'مضى يومه، ومطابقته غير مفتوحة للتصحيح. اطلب حذفه من المدير.';
 }
 
 // في صندوق واحد (شاشة الصندوق)، أو كل ما يراه المستخدم
@@ -333,12 +333,12 @@ export async function expenseRows(env: Env, user: User, box?: string) {
   const stmt = env.DB.prepare(
     `SELECT ${COLS} FROM cash_expenses WHERE (state IN ('waiting', 'pending', 'unknown') OR (created_at >= datetime('now', '-30 days') AND (state IN ('done', 'refused') OR (state = 'failed' AND message LIKE 'حسمه%'))))` +
     `${box ? ' AND box = ?1' : admin ? '' : ' AND user_id = ?1'} ORDER BY created_at DESC LIMIT 200`);
-  const [{ results }, others] = await Promise.all([(box ? stmt.bind(box) : admin ? stmt : stmt.bind(user.id)).all<Row>(), admin ? otherAccounts(env) : null]);
+  const [{ results }, others, open] = await Promise.all([(box ? stmt.bind(box) : admin ? stmt : stmt.bind(user.id)).all<Row>(), admin ? otherAccounts(env) : null, reopened(env, user)]);
   return results.map((r) => ({
       id: r.request_id, txn: r.expense_id, personal: !!r.to_account, salary: r.account_id === SALARY.account || (!!r.count_id && !r.to_account), gap: !!r.count_id || r.note === GAP_NOTE, account: (r.to_account && others?.get(r.to_account)?.title) || null, state: r.state, kind: r.kind, amount: r.amount, note: r.note, by: r.display_name, box: r.box_name, date: r.date, at: r.created_at, again: !!r.again, photo: r.photo,
-      decided_by: r.decided_by, approve: admin && r.state === 'waiting', cancel: !admin && r.state === 'waiting' && r.user_id === user.id, remove: r.state === 'done' && !undoBlocker(user, r),
+      decided_by: r.decided_by, approve: admin && r.state === 'waiting', cancel: !admin && r.state === 'waiting' && r.user_id === user.id, remove: r.state === 'done' && !undoBlocker(user, r, open),
       resend: r.state === 'done' && !!r.expense_id && r.photo === 'held' && (admin || r.user_id === user.id),
-      message: r.state === 'waiting' || r.state === 'refused' ? r.message : null, blocker: undoBlocker(user, r),
+      message: r.state === 'waiting' || r.state === 'refused' ? r.message : null, blocker: undoBlocker(user, r, open),
   }));
 }
 export const listExpenses = async (env: Env, user: User) => json({ at: Date.now(), today: todayAlgiers(), expenses: await expenseRows(env, user) });
@@ -360,7 +360,7 @@ export async function handleExpenseUndo(req: Request, env: Env, user: User): Pro
     throw new HttpError(status, message);
   };
   if (!row || row.state !== 'done' || (user.role !== 'admin' && row.user_id !== user.id)) return deny(404, 'هذا المصروف غير مسجّل، أو حُذف من قبل.');
-  const blocker = undoBlocker(user, row);
+  const blocker = undoBlocker(user, row, await reopened(env, user));
   if (blocker || !row.expense_id) return deny(403, blocker || 'لا يُحذف من التطبيق.');
   const markDeleted = async (message: string) => {
     await env.DB.prepare("UPDATE cash_expenses SET state = 'deleted', message = ?, finished_at = datetime('now') WHERE request_id = ? AND state = 'done'").bind(message, id).run();

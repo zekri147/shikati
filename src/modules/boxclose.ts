@@ -415,6 +415,19 @@ export async function handleCloseOpen(req: Request, env: Env, user: User): Promi
   return json({ ok: true });
 }
 
+// صناديق الموظف المفتوحة الآن للتصحيح، ومعها يوم المطابقة التي قبلها: ما سجّله هو بعد ذلك اليوم يحذفه بنفسه
+// (بموافقة ZEKRI يوم 2/1/2027). تنتهي بالعدّ الجديد. والمدير يحذف متى شاء، فلا يُسأل عنه
+export type Reopened = Map<string, string>;
+export async function reopened(env: Env, user: User): Promise<Reopened> {
+  if (user.role === 'admin') return new Map();
+  const { results } = await env.DB.prepare(
+    "SELECT c.box, COALESCE((SELECT MAX(p.day) FROM cash_counts p WHERE p.box = c.box AND p.state = 'match' AND p.id < c.id), '') AS prev FROM box_rules r " +
+    "JOIN cash_counts c ON c.id = (SELECT MAX(id) FROM cash_counts x WHERE x.box = r.account_id AND x.state != 'try') " +
+    "WHERE r.owner_id = ? AND r.open = 1 AND r.kind = 'work' AND c.state = 'recount' AND c.reason = ?").bind(user.id, OPENED).all<{ box: string; prev: string }>();
+  return new Map(results.map((r) => [r.box, r.prev]));
+}
+export const inReopened = (open: Reopened, box: string, date: string) => open.has(box) && date > open.get(box)!;
+
 // ——— المطابقة في زوهو ———
 
 // آخر إقفال للصندوق مطابق، ولم يتغيّر بعده شيء، ولا تسليم معلّق: يُطابَق. force: المدير يعيد ما لم يكتمل أو تُراجع عنه
