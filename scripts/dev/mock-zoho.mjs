@@ -287,7 +287,7 @@ function boxMoves(id) {
     const [transaction_type, debit_or_credit, amount, payee, offset_account_code, offset_account_name, reference_number = '', description = ''] = BOX_PATTERN[(id.endsWith('478') ? i + 5 : i) % BOX_PATTERN.length];
     const running_balance = Math.round(left * 100) / 100;
     left -= debit_or_credit === 'debit' ? amount : -amount;
-    return { transaction_id: `9${id.slice(-6)}${String(i).padStart(4, '0')}`, date: day(-Math.floor(i / 4)), amount, transaction_type, transaction_type_formatted: typeName(transaction_type), debit_or_credit, payee, offset_account_code, offset_account_name, reference_number, description, running_balance };
+    return { transaction_id: `9${id.slice(-6)}${9999 - i}`, date: day(-Math.floor(i / 4)), amount, transaction_type, transaction_type_formatted: typeName(transaction_type), debit_or_credit, payee, offset_account_code, offset_account_name, reference_number, description, running_balance };
   }));
 }
 

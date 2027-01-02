@@ -180,7 +180,7 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   const [held, receipts, handovers, expenses, close] = page > 1 ? [] : await Promise.all([heldOf(env, id), receiptRows(env, user, id), handoverRows(env, user, id), expenseRows(env, user, id), closeOf(env, id, snap.data)]);
   return json({
     held, receipts, handovers, expenses, close, mine,
-    linked: true, at: snap.at, today: todayAlgiers(), id, title: box.name, store: isStore(box),
+    linked: true, at: snap.at, today: todayAlgiers(), id, title: box.name, store: isStore(box), closed: box.kind === 'closed',
     balance, more, moves,
   });
 }

@@ -49,7 +49,7 @@ export type IconAct = { id: string; href: string; label: string; Icon: LucideIco
 // العمليات: خانة لكل عملية بعرض عمودها واسمها تحتها. الأولى هي الأكثر استعمالاً، فهي الحمراء
 export function IconActs({ items }: { items: IconAct[] }) {
   return (
-    <nav aria-label="سجّل عملية" className={cn('mt-5 grid gap-2', items.length === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
+    <nav aria-label="سجّل عملية" className={cn('mt-5 grid gap-2', items.length === 2 ? 'grid-cols-2' : items.length === 3 ? 'grid-cols-3' : 'grid-cols-4')}>
       {/* off: موقوفة الآن، ولمسها يقول لماذا */}
       {items.map((a, i) => a.off ? (
         <button key={a.id} type="button" data-op={a.id} aria-disabled onClick={() => toast(a.off!, 'err')} className="flex flex-col items-center gap-2 text-center text-sm font-semibold leading-snug text-soft">

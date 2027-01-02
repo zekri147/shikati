@@ -30,9 +30,9 @@ const nameOf = (x: Box | { title: string }) => ('title' in x ? x.title : x.name)
 
 interface Row {
   request_id: string; state: string; user_id: number | null; display_name: string | null; from_box: string; from_name: string; to_box: string; to_name: string;
-  amount: number; note: string | null; confirmed_by: string | null; date: string | null; txn_id: string | null; message: string | null; created_at: string;
+  amount: number; note: string | null; confirmed_by: string | null; date: string | null; txn_id: string | null; message: string | null; created_at: string; finished_at: string | null;
 }
-const COLS = 'request_id, state, user_id, display_name, from_box, from_name, to_box, to_name, amount, note, confirmed_by, date, txn_id, message, created_at';
+const COLS = 'request_id, state, user_id, display_name, from_box, from_name, to_box, to_name, amount, note, confirmed_by, date, txn_id, message, created_at, finished_at';
 const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cash_handovers WHERE request_id = ?`).bind(id).first<Row>();
 
 // من يؤكد استلام كل صندوق: من معه الصندوق (boxaccess.ts). غيره يؤكده المدير
@@ -293,7 +293,7 @@ export async function handoverRows(env: Env, user: User, only?: string) {
       return {
         account: others.has(r.from_box) || others.has(r.to_box),
         id: r.request_id, txn: r.txn_id, state: r.state, from: r.from_name, to: r.to_name, dir: ours.includes(r.from_box) ? 'out' : ours.includes(r.to_box) ? 'in' : '',
-        amount: r.amount, note: r.note, by: r.display_name, confirmer: who.get(r.to_box)?.name || 'المدير', confirmed_by: r.confirmed_by, at: r.created_at, date: r.date,
+        amount: r.amount, note: r.note, by: r.display_name, confirmer: who.get(r.to_box)?.name || 'المدير', confirmed_by: r.confirmed_by, at: r.created_at, done_at: r.finished_at, date: r.date,
         accept, cancel: r.state === 'waiting' && (admin || r.user_id === user.id), remove: admin && r.state === 'done' && !!r.txn_id,
         // نص رفض زوهو أو نقص الرصيد في آخر محاولة تأكيد
         message: r.state === 'waiting' || r.state === 'failed' ? r.message : null,

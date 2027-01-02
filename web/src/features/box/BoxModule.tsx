@@ -2,9 +2,10 @@
 // الموظف: رصيده، ثم «قبضت» و«صرفت» و«سلّمت»، ثم ما ينتظر جوابه، ثم كل حركاته في قائمة واحدة (ledger.tsx).
 // المدير: المجموع، ثم ما ينتظر جوابه، ثم كل خزنة وصندوق. لمس الصندوق يفتح حركاته (‎#box/c/<معرّف>).
 // وصندوقه هو، إن ربطه بحسابه، أولها (1/1/2027، بطلب ZEKRI): يفتح ‎#box/mine، وهي شاشة الموظف نفسها بعملياتها.
+// التسليم والتحويل من داخل الصندوق وحده (2/1/2027، بطلب ZEKRI): الصندوق معروف، ويبقى الطرف الآخر.
 // النماذج وبطاقاتها في receipt.tsx وexpense.tsx وhandover.tsx، وإقفال اليوم في close.tsx.
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ChevronLeft, TriangleAlert } from 'lucide-react';
+import { ArrowDownToLine, ArrowRightLeft, ArrowUpFromLine, ChevronLeft, Landmark, TriangleAlert } from 'lucide-react';
 import { Amount } from '@/components/ltr';
 import { Hero, IconActs, Money, PLAIN_LI, PLAIN_ROW, PlainHead, PlainList, type IconAct } from '@/components/plain';
 import { PullToRefresh } from '@/components/pull';
@@ -28,7 +29,7 @@ import { ReceiptForm } from './receipt';
 
 type Box = { id: string; title: string; balance: number; group: 'mine' | 'store' | 'staff' | 'other'; closed: boolean; store: boolean; close: Close | null };
 type ListData = Omit<Ops, 'receipts'> & { at: number; today: string; boxes: Box[]; gaps: Count[] };
-type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[]; close?: Close | null; store?: boolean; mine?: MyBox[] }) | { linked: false };
+type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[]; close?: Close | null; store?: boolean; closed?: boolean; mine?: MyBox[] }) | { linked: false };
 
 const DAYS = 30;
 const STALE_MS = 120_000;
@@ -78,8 +79,9 @@ export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   const [, id = '', lastOf = '', day = ''] = hash.match(/^#box(?:\/c\/(\d{10,25}))?(\/last(?:\/(\d{4}-\d\d-\d\d))?)?$/) || [];
   const last = lastOf ? { day } : null;
   const gap = isAdmin && hash.match(/^#box\/gap\/(\d+)$/)?.[1];
-  // ‎#box/give/mine: المدير يسلّم من صندوقه هو. و‎#box/give من أي صندوق أو خزنة
-  const form = hash === '#box/give' ? <HandoverForm me={me} /> : hash === '#box/give/mine' && isAdmin ? <HandoverForm key="mine" me={me} own />
+  // التسليم: ‎#box/give للموظف من صندوقه. وللمدير ‎#box/give/mine من صندوقه، و‎#box/give/<معرّف> من غيره، و‎#box/take/… يُدخل إليه من حساب آخر
+  const pass = isAdmin ? hash.match(/^#box\/(give|take)\/(mine|\d{10,25})$/) : null;
+  const form = pass ? <HandoverForm key={hash} me={me} box={pass[2]} take={pass[1] === 'take'} /> : hash === '#box/give' && !isAdmin ? <HandoverForm me={me} box="mine" />
     : hash === '#box/in' ? <ReceiptForm me={me} /> : hash === '#box/spend' ? <ExpenseForm me={me} /> : hash === '#box/close' ? <CloseForm me={me} /> : gap ? <GapScreen key={gap} id={gap} /> : null;
   const mine = isAdmin && (hash === '#box/mine' || (!id && !!last));
   // عناوين القوائم القديمة، ومنها إشعارات وصلت قبل التحديث: كلها الآن في هذه الشاشة
@@ -150,7 +152,7 @@ function AllBoxes({ me }: { me: Me }) {
               </section>
             ) : null;
           })}
-          {data.boxes.length ? <Button asChild className="mt-4 w-full py-3"><a href="#box/give" data-op="give">سلّم أو حوّل نقداً</a></Button> : <Empty>لا صناديق نشطة في زوهو.</Empty>}
+          {data.boxes.length ? <p className="mb-0 mt-4 text-sm text-muted">لتسلّم نقداً أو تحوّله، المس الصندوق الذي يخرج منه.</p> : <Empty>لا صناديق نشطة في زوهو.</Empty>}
           {data.boxes.some((b) => b.group === 'mine') ? null : <LinkHint />}
         </>
       )}
@@ -188,7 +190,11 @@ const acts = (isAdmin: boolean, off?: string): IconAct[] => [
   { id: 'in', href: '#box/in', label: 'قبضت', Icon: ArrowDownToLine },
   { id: 'spend', href: '#box/spend', label: 'صرفت', Icon: ArrowUpFromLine, off },
   { id: 'give', href: isAdmin ? '#box/give/mine' : '#box/give', label: 'سلّمت', Icon: ArrowRightLeft, off },
+  ...(isAdmin ? [take('mine')] : []),
 ];
+// المدير في أي صندوق آخر: يُخرج منه، أو يُدخل إليه من حساب. والمغلق يُفرغ ولا يُملأ
+const take = (box: string): IconAct => ({ id: 'take', href: '#box/take/' + box, label: 'أدخل من حساب', Icon: Landmark });
+const bossActs = (box: string, closed: boolean): IconAct[] => [{ id: 'give', href: '#box/give/' + box, label: 'سلّم أو حوّل', Icon: ArrowRightLeft }, ...(closed ? [] : [take(box)])];
 
 // ——— صندوق واحد: صندوق صاحبه بعملياته (id فارغ)، أو أي صندوق يراجعه المدير ———
 function Ledger({ me, id, last, onChoose }: { me: Me; id: string; last: { day: string } | null; onChoose?: (b: MyBox) => void }) {
@@ -259,7 +265,7 @@ function Ledger({ me, id, last, onChoose }: { me: Me; id: string; last: { day: s
           <div><dt className="text-muted">خرج اليوم</dt><dd className="m-0"><Money value={sumOf(false)} className="text-base" /></dd></div>
         </dl>
       ) : null}
-      {d && !review && !d.store ? <IconActs items={acts(boss, c?.locked ? 'عُدّ صندوقك أولاً، ثم سجّل ما خرج منه.' : undefined)} /> : null}
+      {d && review && boss ? <IconActs items={bossActs(d.id, !!d.closed)} /> : d && !review && !d.store ? <IconActs items={acts(boss, c?.locked ? 'عُدّ صندوقك أولاً، ثم سجّل ما خرج منه.' : undefined)} /> : null}
       {d?.store ? <p className="mb-0 mt-3 text-sm text-muted">للتخزين: يدخله المال ويخرج منه فقط{boss ? '' : '، والمدير من يحرّكه'}.</p> : null}
     </Head>
   );

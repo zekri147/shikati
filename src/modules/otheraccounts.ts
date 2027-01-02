@@ -5,7 +5,7 @@ import { lockOf, otherAccounts, usable } from './cashaccounts';
 import { freshChart } from './expenseaccounts';
 
 // «الحسابات الأخرى» في «الإدارة»، ثم «الحسابات» (2/1/2027، بموافقة ZEKRI): ما يحوّل إليه المدير النقد ويأخذه منه.
-// للمدير وحده في كل حال: المفتاح يقرر ما يظهر له في «سلّم أو حوّل نقداً»، ولا يراها أي موظف. لا كتابة في زوهو هنا.
+// للمدير وحده في كل حال: المفتاح يقرر ما يظهر له في «سلّم أو حوّل» و«أدخل من حساب» داخل كل صندوق، ولا يراها أي موظف. لا كتابة في زوهو هنا.
 
 // جديدة في زوهو تنتظر قراره
 export const newOthers = async (env: Env) => [...(await otherAccounts(env)).values()].filter((a) => !a.row.seen && usable(a.row));
