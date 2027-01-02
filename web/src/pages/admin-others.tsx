@@ -45,7 +45,7 @@ export function OthersTab({ onChanged }: { onChanged: () => void }) {
     setSaving(a.id);
     try {
       await api('/api/admin/others/' + a.id, { method: 'POST', body: { open } });
-      toast(open ? 'فُتح الحساب: تجده في «سلّم أو حوّل نقداً»' : 'أُغلق الحساب');
+      toast(open ? 'فُتح الحساب: تجده داخل كل صندوق حين تحوّل النقد' : 'أُغلق الحساب');
       await load(); onChanged();
     } catch (e) { toast(errText(e), 'err'); }
     setSaving('');
