@@ -198,11 +198,11 @@ export async function notifyCollected(env: Env, actorId: number | null, r: { pid
 export const gapText = (diff: number) => `${diff < 0 ? 'ناقص' : 'زائد'} ${money(Math.abs(diff))}`;
 
 // فوراً للمدير: أقفل موظف صندوقه وفيه فرق
-export async function notifyBoxGap(env: Env, actor: User, diff: number, reason: string): Promise<void> {
+export async function notifyBoxGap(env: Env, box: { id: string; name: string }, diff: number, reason: string): Promise<void> {
   try {
     if (isTrial(env) || !(await getNotifySettings(env)).box_close) return;
     await notifySafe(env, await adminIds(env), {
-      title: `فرق في صندوق ${actor.display_name}`, body: `${gapText(diff)}. السبب: ${reason}`, url: CASH_URL, tag: 'box-gap-' + actor.id, chime: true,
+      title: `فرق في ${box.name}`, body: `${gapText(diff)}. السبب: ${reason}`, url: CASH_URL, tag: 'box-gap-' + box.id, chime: true,
     });
   } catch (e) {
     console.error('notify gap', e instanceof Error ? e.message : e);
@@ -223,13 +223,16 @@ export async function notifyBoxDecision(env: Env, actor: User, state: 'accepted'
 // السادسة مساءً: صندوق تحرّك اليوم ولم يُقفل، أو تغيّر بعد إقفاله، أو طلب المدير عدّه من جديد
 const CLOSE_HOUR = 18;
 async function notifyBoxClose({ today, closes, out }: Run): Promise<void> {
-  for (const c of await closes()) {
+  const all = await closes();
+  for (const c of all) {
+    // من له أكثر من صندوق يُسمّى له
+    const name = all.filter((x) => x.id === c.id).length > 1 ? `${c.title}: ` : '';
     const again = c.close.state === 'changed' || c.close.state === 'recount';
     if (!again && !(c.moved && ['open', 'never'].includes(c.close.state))) continue;
-    out.push({ key: `boxclose:${today}:${c.id}`, to: [c.id], msg: {
+    out.push({ key: `boxclose:${today}:${c.id}:${c.box}`, to: [c.id], msg: {
       title: again ? 'أعد عدّ صندوقك' : 'أقفل صندوقك',
-      body: again ? (c.close.state === 'recount' ? 'طلب المدير أن تعدّ النقد من جديد.' : 'سُجّلت حركة بعد إقفالك. عُدّ النقد الذي في يدك من جديد.') : 'عُدّ النقد الذي في يدك، واكتبه في «الصندوق» قبل أن تنهي يومك.',
-      url: CASH_URL, tag: 'box-close',
+      body: name + (again ? (c.close.state === 'recount' ? 'طلب المدير أن تعدّ النقد من جديد.' : 'سُجّلت حركة بعد إقفالك. عُدّ النقد الذي في يدك من جديد.') : 'عُدّ النقد الذي في يدك، واكتبه في «الصندوق» قبل أن تنهي يومك.'),
+      url: CASH_URL, tag: 'box-close-' + c.box,
     } });
   }
 }
@@ -257,8 +260,8 @@ async function notifyNewAccounts({ env, users, out }: Run): Promise<void> {
     const last = boxes.map((b) => b.id).sort().pop();
     for (const u of admins) out.push({ key: `boxes:${last}:${u.id}`, to: [u.id], msg: {
       title: boxes.length === 1 ? 'صندوق جديد في زوهو' : 'صناديق جديدة في زوهو',
-      body: `${boxes.map((b) => b.name).join('، ').slice(0, 120)}. ${boxes.length === 1 ? 'مغلق' : 'مغلقة'} حتى تقرر من يستعمل${boxes.length === 1 ? 'ه' : 'ها'}.`,
-      url: '/#admin/accounts', tag: 'boxes-new',
+      body: `${boxes.map((b) => b.name).join('، ').slice(0, 120)}. ${boxes.length === 1 ? 'مغلق' : 'مغلقة'} حتى تقرر مع من ${boxes.length === 1 ? 'هو' : 'هي'}.`,
+      url: '/#admin/boxes', tag: 'boxes-new',
     } });
   }
   if (!list.length) return;

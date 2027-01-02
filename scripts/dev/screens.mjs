@@ -15,7 +15,7 @@ const { B, Z, boss, d1 } = await boot(8793, 8794);
 const users = (await boss('/api/admin/users')).d.users;
 for (const [name, account] of [['amine', '7418406000000000361'], ['yacine', '7418406000000260460']]) {
   const { id } = users.find((u) => u.username === name);
-  await boss(`/api/admin/users/${id}/box`, { account, branch: 'EL EULMA' });
+  await boss('/api/admin/boxes/' + account, { kind: 'work', owner: id, branch: 'EL EULMA' });
   for (const section of ['cheques', 'transfers', 'customers', 'vendors', 'box']) await boss(`/api/admin/users/${id}/section`, { section, on: true });
 }
 
@@ -25,7 +25,7 @@ await pay({ current: '7418406000001453651', advance: '7418406000001380096' }); a
 
 // وصندوق المدير نفسه، وفيه نقد
 const OWN = '7418406000004604696';
-await boss(`/api/admin/users/${users.find((u) => u.username === 'admin1').id}/box`, { account: OWN, branch: 'EL EULMA' });
+await boss('/api/admin/boxes/' + OWN, { kind: 'work', owner: users.find((u) => u.username === 'admin1').id, branch: 'EL EULMA' });
 await boss('/api/m/box/handover', { request_id: crypto.randomUUID(), from: '7418406000000811491', to: OWN, amount: 90000 });
 
 const browser = await chromium.launch();
@@ -412,14 +412,17 @@ async function accounts() {
   await p.getByRole('button', { name: /^تحديث/ }).click();
   const box = p.locator('[data-new-accounts]');
   await box.getByText('Printing Services').click();
-  const card = p.locator('[role=dialog]');
-  await card.getByText('محددون').click();
-  await card.getByRole('button', { name: 'احفظ' }).click();
-  ok('الحسابات: لمحددين دون اختيار أحد لا يُحفظ', (await card.locator('[role=alert]').innerText()).includes('اختر موظفاً'));
-  await card.getByRole('switch', { name: 'ياسين' }).click();
-  await card.locator('input').fill('طباعة الفواتير');
-  await card.getByRole('button', { name: 'احفظ' }).click();
-  ok('يُحفظ، ويخرج من الجديدة', await box.waitFor({ state: 'detached' }).then(() => true, () => false));
+  await p.waitForFunction(() => location.hash === '#admin/accounts/7418406000019000009'); await settle(p);
+  ok('حساب جديد: مطفأ للكل', (await p.locator('main [data-who] [aria-checked=true]').count()) === 0 && (await p.locator('main [data-who]').count()) >= 3);
+  await p.getByRole('switch', { name: 'ياسين' }).click();
+  await p.locator('[data-who] [aria-checked=true][aria-label="ياسين"]').waitFor();
+  await p.locator('[data-hint]').click();
+  await p.locator('[role=dialog] input').fill('طباعة الفواتير');
+  await p.locator('[role=dialog]').getByRole('button', { name: 'احفظ' }).click();
+  await p.locator('[role=dialog]').waitFor({ state: 'detached' });
+  ok('المفتاح يُحفظ فور لمسه، والشرح لا يغيّره', (await p.locator('main [data-who] [aria-checked=true]').count()) === 1 && (await p.locator('[data-hint]').innerText()).includes('طباعة الفواتير'));
+  await p.getByRole('button', { name: 'رجوع' }).click();
+  ok('ويخرج من الجديدة', await p.locator('main [data-account="7418406000019000009"]').waitFor().then(() => box.count(), () => 1) === 0);
   const y = await open('yacine');
   const pick = async () => { await jump(y.p, '#box/spend'); await y.p.waitForSelector('main [data-field="المبلغ"] input'); await settle(y.p); };
   await pick();
@@ -434,35 +437,50 @@ async function accounts() {
   await y.c.close(); await c.close();
 }
 
-// ——— «الصناديق»: صندوق جديد يُفتح لموظف وحده، فيجده من يسلّم إليه ويراه من أُذن له ———
+// ——— «الصناديق»: صندوق جديد يُعطى لموظف ثانياً، فيختار بين صندوقيه، ثم يصير للتخزين ———
 async function boxes() {
+  const NEW = '7418406000019500001';
+  // موظف وحده لهذا الفحص: ياسين يسجّل من صندوقه في فحوص تعمل الآن
+  await boss('/api/admin/users', { username: 'karim', display_name: 'كريم', role: 'rep', rep_code: 'KARIM', password: PW, account: '7418406000002900904', branch: 'ALGER' });
   const { c, p } = await open('admin1');
-  await jump(p, '#admin/accounts');
-  await p.getByRole('radio', { name: /^الصناديق/ }).click();
-  await fetch(`${Z}/__box/7418406000019500001/531-09/${encodeURIComponent('Cash Box – Karim')}`);
+  await jump(p, '#admin/boxes');
+  await fetch(`${Z}/__box/${NEW}/531-09/${encodeURIComponent('Cash Box – Karim')}`);
   // التحديث اليدوي لا يطلب زوهو قبل 20 ثانية من آخر قراءة: تُمسح القراءة المحفوظة
   d1('execute', 'shikati', '--command', "DELETE FROM cache WHERE key = 'box_accounts'");
   await p.getByRole('button', { name: /^تحديث/ }).click();
   const box = p.locator('[data-new-boxes]');
   await box.getByText('Cash Box – Karim').click();
-  const card = p.locator('[role=dialog]');
-  await card.getByRole('radiogroup', { name: 'من يسلّم إليه' }).getByText('محددون').click();
-  await card.getByRole('button', { name: 'احفظ' }).click();
-  ok('الصناديق: لمحددين دون اختيار أحد لا يُحفظ', (await card.locator('[role=alert]').innerText()).includes('اختر موظفاً'));
-  await card.getByRole('switch', { name: 'ياسين يسلّم' }).click();
-  await card.getByRole('radiogroup', { name: 'من يرى رصيده' }).getByText('محددون').click();
-  await card.getByRole('switch', { name: 'ياسين يرى' }).click();
-  await card.getByRole('button', { name: 'احفظ' }).click();
-  ok('يُحفظ، ويخرج من الجديدة', await box.waitFor({ state: 'detached' }).then(() => true, () => false));
-  const y = await open('yacine');
+  await p.waitForFunction((x) => location.hash === '#admin/boxes/' + x, NEW); await settle(p);
+  ok('صندوق جديد: مغلق، ولا يُسأل مع من هو', (await p.getByRole('radio', { name: 'مغلق' }).getAttribute('aria-checked')) === 'true' && !(await p.locator('[data-owner]').count()));
+  await p.getByRole('radio', { name: 'للعمل' }).click();
+  await p.locator('[data-owner]').filter({ hasText: 'كريم' }).click();
+  await p.getByRole('button', { name: 'احفظ' }).click();
+  ok('يُحفظ، ويخرج من الجديدة', await p.locator(`main [data-box="${NEW}"]`).filter({ hasText: 'مع كريم' }).waitFor().then(() => box.count(), () => 1) === 0);
+  await boss('/api/m/box/handover', { request_id: crypto.randomUUID(), from: '7418406000000811491', to: NEW, amount: 5000 });
+  const y = await open('karim');
   await jump(y.p, '#box');
-  await y.p.locator('[data-others] a').filter({ hasText: 'Karim' }).click();
-  await y.p.waitForFunction(() => /Karim/.test(document.querySelector('main h1')?.textContent || ''));
-  await settle(y.p);
-  ok('من أُذن له يفتحه دون أزرار تسجيل', !(await y.p.locator('main [data-op]').count()));
-  await jump(y.p, '#box/give'); await settle(y.p);
-  await y.p.locator('[data-pick="المستلم"]').click();
-  ok('ويسلّم إليه', (await y.p.locator('[role=dialog]').innerText()).includes('Cash Box – Karim'));
+  await y.p.locator('[data-my-boxes] [data-pick]').click();
+  await y.p.locator('[role=dialog]').getByText('Cash Box – Karim').click();
+  await y.p.waitForFunction(() => !document.querySelector('[role=dialog]')); await settle(y.p);
+  await y.p.locator('main [data-op=spend]').click(); await y.p.waitForSelector('main [data-field="المبلغ"] input'); await settle(y.p);
+  ok('من معه صندوقان: يختار، والنموذج يسمّي الصندوق', (await y.p.locator('[data-which-box]').innerText()) === 'Cash Box – Karim');
+  await y.p.locator('[data-pick="النوع"]').click(); await y.p.locator('[role=dialog]').getByText('Transport of Goods').click(); await y.p.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await field(y.p, 'المبلغ').fill('900'); await field(y.p, 'الوصف').fill('من الصندوق الثاني');
+  await y.p.locator('.formbar button').click();
+  const b = y.p.locator('[role=dialog]').getByRole('button', { name: 'سجّل المصروف', exact: true });
+  await b.waitFor(); await b.dblclick();
+  await y.p.waitForFunction(() => location.hash === '#box'); await settle(y.p);
+  const paid = (await (await fetch(Z + '/__log')).json()).filter((l) => /^EXPENSE .*من الصندوق الثاني/.test(l));
+  ok('والمصروف من الصندوق الذي اختاره وحده', paid.length === 1 && paid[0].includes(NEW), paid);
+  await jump(p, '#admin/boxes/' + NEW);
+  await p.getByRole('radio', { name: 'للتخزين' }).click();
+  await p.getByRole('button', { name: 'احفظ' }).click();
+  await p.locator(`main [data-box="${NEW}"]`).waitFor();
+  await y.p.reload(); await settle(y.p);
+  await y.p.locator('[data-my-boxes] [data-pick]').click();
+  await y.p.locator('[role=dialog]').getByText('Cash Box – Karim').click();
+  await y.p.waitForFunction(() => !document.querySelector('[role=dialog]') && !document.querySelector('main [data-op]')).catch(() => {});
+  ok('وصندوق التخزين دون أزرار تسجيل', !(await y.p.locator('main [data-op]').count()) && (await y.p.locator('main').innerText()).includes('Cash Box – Karim'), await y.p.locator('main').innerText());
   await y.c.close(); await c.close();
 }
 
@@ -493,39 +511,52 @@ async function staff() {
   await p.locator('.user-row').filter({ hasText: 'yacine' }).click();
   await p.waitForFunction(() => /ياسين/.test(document.querySelector('main h1')?.textContent || ''));
   await settle(p);
-  await p.getByRole('button', { name: /^يرى رصيد/ }).click();
   const sheet = p.locator('[role=dialog]');
-  await sheet.getByRole('switch', { name: 'يرى رصيد COFFER ALGER' }).click();
-  ok('صفحة الموظف: الإذن يُحفظ فور لمسه', await sheet.locator('[role=switch][aria-checked=true][aria-label="يرى رصيد COFFER ALGER"]').waitFor().then(() => true, () => false));
-  await sheet.getByRole('button', { name: 'إغلاق' }).click();
-  await sheet.waitFor({ state: 'detached' });
-  ok('ويظهر في سطره', (await p.getByRole('button', { name: /^يرى رصيد/ }).innerText()).includes('COFFER ALGER'));
+  ok('صفحة الموظف: صندوقه بمفتاح نعم', (await p.locator('[data-part=boxes] [data-flip="7418406000000260460"] [aria-checked=true]').count()) === 1);
+  await p.locator('[data-part=accounts] button').filter({ hasText: 'المصاريف' }).click();
+  await p.waitForFunction(() => /accounts$/.test(location.hash)); await settle(p);
+  const fuel = p.locator('main [data-flip]').filter({ hasText: 'Office Supplies' }).first();
+  const was = await fuel.getByRole('switch').getAttribute('aria-checked');
+  const no = was === 'true' ? 'false' : 'true';
+  await fuel.getByRole('switch').click();
+  ok('وحساباته بمفاتيح تُحفظ فور لمسها', await fuel.locator(`[aria-checked=${no}]`).waitFor().then(() => true, () => false));
+  await p.waitForTimeout(300); await fuel.getByRole('switch').click(); await fuel.locator(`[aria-checked=${was}]`).waitFor();
+  await p.getByRole('button', { name: 'رجوع' }).click();
+  await p.waitForFunction(() => /^#admin\/users\/\d+$/.test(location.hash)); await settle(p);
   await p.getByRole('button', { name: 'رجوع' }).click();
   await p.waitForFunction(() => location.hash === '#admin/users');
   await p.getByRole('button', { name: 'أضف موظفاً' }).click();
-  await p.getByLabel('الاسم', { exact: true }).fill('كريم');
-  await p.getByLabel('اسم الدخول').fill('karim');
+  await p.getByLabel('الاسم', { exact: true }).fill('سليم');
+  await p.getByLabel('اسم الدخول').fill('salim');
   await p.locator('main input[type=password]').fill('KarimPass123');
-  await p.getByLabel(/^رمز المندوب/).fill('KARIM');
+  await p.getByLabel(/^رمز المندوب/).fill('SALIM');
   await p.getByLabel('يعمل مثل').selectOption({ label: 'أمين' });
   await p.waitForFunction(() => /للموردين/.test(document.querySelector('[data-summary]')?.textContent || '') && !document.querySelector('main button[type=submit]').disabled);
   const said = await p.locator('[data-summary]').innerText();
   ok('موظف جديد: الملخّص يقول ما سيراه قبل الحفظ، وما لا يأخذه من زميله', said.includes('دون صندوق') && said.includes('المصروف الشخصي') && said.includes('راتب سمير'));
-  await p.getByRole('button', { name: 'أضف كريم' }).click();
-  ok('وبعد إضافته تُفتح صفحته', await p.waitForFunction(() => /^#admin\/users\/\d+$/.test(location.hash) && /كريم/.test(document.querySelector('main h1')?.textContent || '')).then(() => true, () => false));
+  await p.getByRole('button', { name: 'أضف سليم' }).click();
+  ok('وبعد إضافته تُفتح صفحته', await p.waitForFunction(() => /^#admin\/users\/\d+$/.test(location.hash) && /سليم/.test(document.querySelector('main h1')?.textContent || '')).then(() => true, () => false));
   await settle(p);
-  // المصروف الشخصي والراتب: كلاهما ببطاقة
-  await p.getByRole('button', { name: /^مصروفه الشخصي/ }).click();
+  // صندوق لا أحد معه يُعطى من صفحته، ويُسأل عن فرعه لأنه بلا فرع
+  await p.locator('[data-add-box]').click();
+  await sheet.getByText('Cash Box – Workshop').click(); await p.waitForTimeout(400);
+  ok('صندوق للتخزين يُعطى دون سؤال عن الفرع', await p.locator('[data-part=boxes] [data-flip] [aria-checked=true]').waitFor().then(() => true, () => false));
+  await p.locator('[data-part=boxes] [aria-checked=true]').click();
+  await sheet.getByRole('button', { name: 'خذ الصندوق منه' }).click();
+  ok('ويُؤخذ منه بعد تأكيد', await p.locator('[data-part=boxes] [aria-checked=true]').waitFor({ state: 'detached' }).then(() => true, () => false));
+  await sheet.waitFor({ state: 'detached' }); await p.waitForTimeout(400);
+  // المصروف الشخصي والراتب: كلاهما بمفتاح يفتح بطاقة
+  await p.locator('[data-flip=personal] [role=switch]').click();
   await sheet.locator('select').first().selectOption({ label: 'Partner Current Account – Smail' });
   await sheet.getByRole('button', { name: 'احفظ' }).click();
   ok('المصروف الشخصي دون حساب تسبيقه لا يُحفظ', (await sheet.locator('[role=alert]').innerText()).includes('تسبيقه'));
   await sheet.locator('select').nth(1).selectOption({ label: 'Partner Advance – Smail (Masarif Smail)' });
   await sheet.getByRole('button', { name: 'احفظ' }).click();
   await sheet.waitFor({ state: 'detached' });
-  ok('ويظهر حسابه في سطره', (await p.getByRole('button', { name: /^مصروفه الشخصي/ }).innerText()).includes('Smail'));
+  ok('ويظهر حسابه في سطره', (await p.locator('[data-flip=personal]').innerText()).includes('Smail'));
   // البطاقة السابقة تُزال بعد حركتها
   await p.waitForTimeout(400);
-  const wage = (on) => p.locator(`[data-salary] [aria-checked=${on}]`);
+  const wage = (on) => p.locator(`[data-flip=salary] [aria-checked=${on}]`);
   await wage(false).click(); await sheet.getByRole('button', { name: 'اسمح له بالدفع' }).click();
   ok('ودفع الراتب بعد تأكيد', await wage(true).waitFor().then(() => true, () => false));
   await sheet.waitFor({ state: 'detached' });
@@ -536,7 +567,7 @@ const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, f
 // وحدها أولاً: توقيتها يختل إن شاركها غيرها المعالج
 await guarded('الافتتاحية', intro());
 await Promise.all([
-  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#box/mine', '#box/in', '#box/spend', '#box/give/mine', '#coll', '#s/admin', '#admin/accounts', '#admin/users', '#s/me'])),
+  guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#box/mine', '#box/in', '#box/spend', '#box/give/mine', '#coll', '#s/admin', '#admin/accounts', '#admin/boxes', '#admin/users', '#s/me'])),
   guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#coll', '#s/me'])),
   guarded('المسودة', drafts()),
   guarded('النماذج', forms()),

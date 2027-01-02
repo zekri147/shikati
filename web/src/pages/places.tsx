@@ -1,7 +1,7 @@
 // الرئيسية وشاشات الأقسام (26/12/2026، بطلب ZEKRI): الرئيسية تعرض الأقسام وحدها بعدد ما ينتظر في كل قسم،
 // والقسم يعرض عملياته. الخريطة نفسها في lib/places.ts، والأعداد في lib/counts.ts.
 import { ChevronLeft, Moon, Sun } from 'lucide-react';
-import { Money, PLAIN_LI, PlainList, PLAIN_ROW, TOP_TOOL } from '@/components/plain';
+import { Money, PLAIN_LI, PlainHead, PlainList, PLAIN_ROW, TOP_TOOL } from '@/components/plain';
 import { Logo, Note, ScreenHead } from '@/components/shell';
 import type { Me } from '@/lib/api';
 import { placeCount, useCounts } from '@/lib/counts';
@@ -73,7 +73,7 @@ export function PlaceScreen({ place, me, onAct }: { place: Place; me: Me; onAct:
     const sub = o.act === 'theme' ? (theme === 'dark' ? 'داكن الآن، المس للفاتح' : 'فاتح الآن، المس للداكن') : o.sub;
     return (
       <>
-        <span className="grid size-11 flex-none place-items-center bg-tile"><o.Icon aria-hidden className={cn('size-5.5', o.danger && 'text-danger')} strokeWidth={1.7} /></span>
+        {o.group ? null : <span className="grid size-11 flex-none place-items-center bg-tile"><o.Icon aria-hidden className={cn('size-5.5', o.danger && 'text-danger')} strokeWidth={1.7} /></span>}
         <span className="flex min-w-0 flex-1 flex-col leading-snug">
           <span className={cn('text-base font-semibold', o.danger && 'text-danger')}>{o.title}</span>
           {sub ? <span className="text-sm text-muted">{sub}</span> : null}
@@ -83,17 +83,18 @@ export function PlaceScreen({ place, me, onAct }: { place: Place; me: Me; onAct:
       </>
     );
   };
+  const ops = opsOf(place, me);
   return (
     <>
       <ScreenHead title={place.title} up="home" />
-      <div className="mt-4"><PlainList>
-        {opsOf(place, me).map((o) => (
+      {[...new Set(ops.map((o) => o.group))].map((g) => <section key={g || ''} className={g ? 'mt-7' : 'mt-4'}>{g ? <PlainHead title={g} /> : null}<PlainList>
+        {ops.filter((o) => o.group === g).map((o) => (
           <li key={o.id} className={PLAIN_LI}>
             {o.act ? <button type="button" className={row} onClick={() => onAct(o.act!)}>{inner(o)}</button>
               : <a href={o.href} data-op={o.id} className={row}>{inner(o)}</a>}
           </li>
         ))}
-      </PlainList></div>
+      </PlainList></section>)}
     </>
   );
 }

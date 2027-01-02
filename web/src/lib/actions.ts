@@ -2,7 +2,7 @@
 export const ACTION: Record<string, string> = {
   login: 'دخول', setup: 'الإعداد الأولي', 'client.error': 'شاشة تعطّلت في الهاتف',
   'user.create': 'إنشاء مستخدم', 'user.disable': 'إيقاف مستخدم', 'user.enable': 'تفعيل مستخدم', 'user.password': 'تغيير رمز سري', 'user.rep': 'تغيير رمز المندوب',
-  'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.box': 'ربط صندوق', 'user.name': 'تغيير الاسم الظاهر', 'account.access': 'إذن حساب', 'user.pay': 'مصروف شخصي أو راتب', 'box.access': 'إعداد صندوق',
+  'user.vendor': 'إذن دفعة المورد', 'user.section': 'إذن قسم', 'user.box': 'ربط صندوق', 'user.branch': 'فرع موظف', 'user.name': 'تغيير الاسم الظاهر', 'account.access': 'إذن حساب', 'user.pay': 'مصروف شخصي أو راتب', 'box.access': 'إعداد صندوق',
   'passkey.add': 'تفعيل البصمة', 'passkey.clear': 'حذف البصمة',
   register: 'تسجيل شيك', 'register.read': 'قراءة صورة', edit: 'تعديل شيك', 'undo.register': 'حذف شيك مسجّل',
   deposit: 'إيداع شيك', 'undo.deposit': 'تراجع عن إيداع', 'deposit.release': 'تحرير إيداع', 'deposit.reverted': 'إيداع أُلغي في زوهو', 'stuck.resolve': 'حسم عملية منقطعة',

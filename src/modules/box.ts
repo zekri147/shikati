@@ -7,13 +7,13 @@ import type { AppModule } from './types';
 import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPreview, handleHandoverUndo, handoverBoxes, handoverRows, listHandovers } from './cashhandover';
 import { countExpenses, expenseOptions, expensePhoto, expenseRows, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses, salaryOwed } from './cashexpense';
 import { heldOf } from './boxheld';
-import { boxRules, isOpenBox, sees, shown } from './boxaccess';
+import { boxRules, NEW_BOX, ownBoxes, type Rule } from './boxaccess';
 import { closeOf, closeStates, countCloses, gapRows, handleClose, handleCloseDecide, handleCloseZoho } from './boxclose';
 import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, receiptRows, searchReceiptCustomers } from './cashreceipt';
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
-// الموظف يرى صندوقه، وهو ما ربطه به المدير (users.box_account)، وما أذن له برؤيته. ومن يسلّم إلى كل صندوق في boxaccess.ts (1/1/2027).
-// والمدير له صندوق أيضاً إن ربطه بحسابه (1/1/2027): يسجّل فيه ما يسجّله الموظف في صندوقه.
+// الموظف يرى صناديقه وحدها، وهي ما أعطاه المدير (boxaccess.ts). ومن له أكثر من صندوق يختار منها، وكل طلب يحمل ما اختاره (2/1/2027).
+// والمدير له صندوق أيضاً (1/1/2027): يسجّل فيه ما يسجّله الموظف في صندوقه.
 // لا كتابة في هذا الملف: القبض النقدي في cashreceipt.ts، وتسليم النقد في cashhandover.ts، والمصروف في cashexpense.ts. وإقفال اليوم في boxclose.ts، ومطابقته في زوهو في boxreconcile.ts.
 
 // في شجرة الحسابات: 530 الخزائن، و531 صناديق الموظفين. حسابات الشيكات (511) والمقاصة (58) نوعها cash أيضاً وليست صناديق
@@ -32,7 +32,9 @@ const slim = (t: Txn): Txn => ({
   reconcile_status: t.reconcile_status,
 });
 
-export interface Box { id: string; code: string; name: string; balance: number }
+interface ZohoBox { id: string; code: string; name: string; balance: number }
+// ومعه قرار المدير فيه: نوعه ومع من هو
+export type Box = ZohoBox & Rule;
 export interface Move { id: string; date: string; in: boolean; amount: number; kind: string; type: string; what: string; note: string; balance: number; lock: boolean }
 export interface Txn {
   transaction_id: string; date: string; amount: number; transaction_type: string; transaction_type_formatted?: string; debit_or_credit: string;
@@ -41,9 +43,10 @@ export interface Txn {
   reconcile_status?: string;
 }
 
-export const isSafe = (b: Box) => b.code.startsWith('530-');
-// صندوق يصلح لموظف: ليس خزنة
-export const isStaffBox = (b: Box) => b.code.startsWith('531-');
+export const isStore = (b: Box) => b.kind === 'store';
+export const isWork = (b: Box) => b.kind === 'work';
+// المغلق يختفي من قوائم المدير أيضاً، إلا وفيه مال: المال لا يُخفى
+export const shown = (b: Box) => b.kind !== 'closed' || b.balance !== 0;
 
 type Snap<T> = { at: number; data: T };
 // عدة مفاتيح بقراءة واحدة وحفظ واحد. ما تعذّر جلبه لا يوقف غيره
@@ -69,30 +72,39 @@ async function cached<T>(env: Env, key: string, refresh: boolean, load: () => Pr
   return r.value;
 }
 
-export const listBoxes = (env: Env, refresh = false) => cached<Box[]>(env, LIST_KEY, refresh, async () => {
+const zohoBoxes = (env: Env, refresh: boolean) => cached<ZohoBox[]>(env, LIST_KEY, refresh, async () => {
   const r = await zohoGet<{ bankaccounts: { account_id: string; account_name: string; account_code?: string; account_type: string; balance: number | string }[] }>(
     env, '/bankaccounts', { filter_by: 'Status.Active', per_page: 200 });
   return r.bankaccounts.filter((a) => a.account_type === 'cash' && BOX_CODE.test(a.account_code || ''))
     .map((a) => ({ id: a.account_id, code: a.account_code!, name: a.account_name, balance: Number(a.balance) || 0 }));
 });
+// الأرصدة محفوظة دقيقتين، وقرارات المدير من القاعدة في كل مرة: ما أغلقه يسري من الطلب التالي
+export async function listBoxes(env: Env, refresh = false): Promise<Snap<Box[]>> {
+  const [s, rules] = await Promise.all([zohoBoxes(env, refresh), boxRules(env)]);
+  return { at: s.at, data: s.data.map((b) => ({ ...b, ...(rules.get(b.id) || NEW_BOX) })) };
+}
 
 // بعد كل قبض أو حذف: الأرصدة وحركات الصندوق تُقرأ من جديد
 export const dropBox = (env: Env, id: string) =>
   env.DB.prepare('DELETE FROM cache WHERE key = ? OR key LIKE ?').bind(LIST_KEY, `box_moves:${id}:%`).run();
 
-// الحساب المربوط بالمستخدم. من ربط المدير وحده، لا من الطلب أبداً
+// الصندوق الذي يقرأه المستخدم: ما اختاره إن كان له، وإلا أول صناديقه
 export async function linkedBox(env: Env, user: User): Promise<string> {
-  const row = await env.DB.prepare('SELECT box_account FROM users WHERE id = ?').bind(user.id).first<{ box_account: string | null }>();
-  return row?.box_account || '';
+  const list = await ownBoxes(env, user.id);
+  return (list.find((b) => b.id === user.box) || list[0])?.id || '';
 }
 
-// صندوق المستخدم للكتابة فيه
+// وللكتابة فيه: بلا تخمين. من له صندوقا عمل ولم يختر، أو اختار ما لم يعد له، لا يُكتب له شيء
 export async function boxOf(env: Env, user: User): Promise<Box> {
-  const id = await linkedBox(env, user);
-  if (!id) throw new HttpError(409, user.role === 'admin'
-    ? 'لم تربط صندوقك بحسابك بعد. اربطه من «الإدارة»، ثم «الموظفون».' : 'لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «الموظفون».');
-  const box = (await listBoxes(env)).data.find((b) => b.id === id);
-  if (!box || !isStaffBox(box)) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
+  const list = await ownBoxes(env, user.id);
+  if (!list.length) throw new HttpError(409, user.role === 'admin' ? 'لا صندوق معك. اختر صندوقك من «الإدارة»، ثم «الصناديق».' : 'لا صندوق معك. اطلب من المدير أن يعطيك صندوقك.');
+  const work = list.filter((b) => b.kind === 'work');
+  const mine = user.box ? list.find((b) => b.id === user.box) : work.length === 1 ? work[0] : work.length ? null : list[0];
+  if (mine === null) throw new HttpError(409, 'لك أكثر من صندوق. ارجع إلى «الصندوق»، واختر الصندوق أولاً.');
+  if (!mine) throw new HttpError(403, 'هذا الصندوق لم يعد لك. ارجع إلى «الصندوق» واختر من جديد.');
+  if (mine.kind !== 'work') throw new HttpError(409, 'هذا الصندوق للتخزين: لا قبض فيه ولا مصروف.');
+  const box = (await listBoxes(env)).data.find((b) => b.id === mine.id);
+  if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
   return box;
 }
 
@@ -109,22 +121,16 @@ export function toMove(t: Txn): Move {
   };
 }
 
-// الموظف المربوط بكل صندوق
-export async function holders(env: Env): Promise<Map<string, string>> {
-  const { results } = await env.DB.prepare('SELECT box_account, display_name FROM users WHERE box_account IS NOT NULL').all<{ box_account: string; display_name: string }>();
-  return new Map(results.map((r) => [r.box_account, r.display_name]));
-}
-
 // ما لم ينتهِ: يظهر فوق الصناديق في شاشة المدير
 const isOpen = (x: { state: string }) => ['waiting', 'pending', 'unknown'].includes(x.state);
 
 async function handleList(env: Env, user: User, refresh: boolean): Promise<Response> {
   // حالة إقفال كل صندوق أولاً: تقرأ الأرصدة والحركات معاً، فتكون القائمة بعدها بالأرصدة نفسها
   const closes = await closeStates(env, refresh);
-  const [s, who, mine, handovers, expenses, gaps, rules] = await Promise.all([listBoxes(env, refresh), holders(env), linkedBox(env, user), handoverRows(env, user), expenseRows(env, user), gapRows(env), boxRules(env)]);
+  const [s, handovers, expenses, gaps] = await Promise.all([listBoxes(env, refresh), handoverRows(env, user), expenseRows(env, user), gapRows(env)]);
   return json({
     at: s.at, today: todayAlgiers(), handovers: handovers.filter(isOpen), expenses: expenses.filter(isOpen), gaps,
-    boxes: s.data.filter((b) => shown(rules, b)).map((b) => ({ id: b.id, title: b.name, balance: b.balance, closed: !isOpenBox(rules, b.id), close: closes.find((c) => c.box === b.id)?.close || null, group: b.id === mine ? 'mine' : isSafe(b) ? 'safe' : who.has(b.id) ? 'staff' : 'other' }))
+    boxes: s.data.filter(shown).map((b) => ({ id: b.id, title: b.name, balance: b.balance, closed: b.kind === 'closed', store: isStore(b), close: closes.find((c) => c.box === b.id)?.close || null, group: b.owner === user.id ? 'mine' : isStore(b) ? 'store' : b.owner ? 'staff' : 'other' }))
       // السالب أولاً، ثم الأكبر رصيداً
       .sort((a, b) => Number(b.balance < 0) - Number(a.balance < 0) || b.balance - a.balance),
   });
@@ -152,53 +158,47 @@ async function handleMoves(req: Request, env: Env, user: User): Promise<Response
   const page = Number(q.get('page') || '1');
   if (!Number.isInteger(page) || page < 1 || page > 50) throw new HttpError(400, 'الصفحة غير صالحة.');
   const refresh = q.get('refresh') === '1' && page === 1;
+  // «mine»: المدير في صندوقه، كما يرى الموظف صندوقه. والموظف لا يطلب إلا صناديقه
+  const own = user.role !== 'admin' || asked === 'mine';
   let id = asked;
-  // «mine»: المدير في صندوقه المربوط به، كما يرى الموظف صندوقه
-  let own = user.role !== 'admin' || asked === 'mine';
-  // ضيف: موظف أذن له المدير برؤية صندوق غير صندوقه. الرصيد وحركات زوهو وحدها
-  let guest = false;
-  const rules = own ? await boxRules(env) : null;
   if (own) {
-    // الحساب من ربط المدير وحده، لا من الطلب: طلب صندوق آخر يُرفض، إلا ما أذن برؤيته
-    id = await linkedBox(env, user);
-    if (asked && asked !== 'mine' && asked !== id) {
-      if (!sees(rules!, user, asked)) throw new HttpError(403, 'هذا الصندوق ليس لك.');
-      id = asked; guest = true; own = false;
-    }
+    const pick = asked === 'mine' ? '' : asked;
+    id = await linkedBox(env, pick ? { ...user, box: pick } : user);
+    if (pick && id !== pick) throw new HttpError(403, 'هذا الصندوق ليس لك.');
     if (!id) return json({ linked: false });
   }
   const list = await listBoxes(env);
   const box = list.data.find((b) => b.id === id);
-  if (!box || (own && !isStaffBox(box))) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
+  if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
 
   const snap = await boxSnap(env, box, page, refresh);
   const { balance, txns, more } = snap.data;
   const moves = txns.map((t) => toMove(t));
-  if (guest) return json({ linked: true, guest: true, at: snap.at, today: todayAlgiers(), id, title: box.name, balance, more, moves, held: 0, receipts: [], handovers: [], expenses: [], close: null });
-  // صناديق أخرى يراها: تحت صندوقه
-  const others = own && user.role !== 'admin' && page === 1 ? list.data.filter((b) => b.id !== id && sees(rules!, user, b.id)).map((b) => ({ id: b.id, title: b.name, balance: b.balance })) : undefined;
+  // كل صناديقه: يختار منها في أعلى الشاشة إن كانت أكثر من واحد
+  const mine = own && page === 1 ? list.data.filter((b) => b.owner === user.id).map((b) => ({ id: b.id, title: b.name })) : undefined;
   // عمليات التطبيق في هذا الصندوق، حيّةً من القاعدة: تطابقها الواجهة بحركات زوهو برقم الحركة، فتصير قائمة واحدة
   const [held, receipts, handovers, expenses, close] = page > 1 ? [] : await Promise.all([heldOf(env, id), receiptRows(env, user, id), handoverRows(env, user, id), expenseRows(env, user, id), closeOf(env, id, snap.data)]);
   return json({
-    held, receipts, handovers, expenses, close, others,
-    linked: true, at: snap.at, today: todayAlgiers(), id, title: own ? 'صندوقي' : box.name,
+    held, receipts, handovers, expenses, close, mine,
+    linked: true, at: snap.at, today: todayAlgiers(), id, title: box.name, store: isStore(box),
     balance, more, moves,
   });
 }
 
-// سطر الرئيسية: رصيد صندوق الموظف، وللمدير مجموع الخزائن والصناديق
+// سطر الرئيسية: رصيد صناديق الموظف، وللمدير مجموع الخزائن والصناديق
 async function handleStatus(env: Env, user: User): Promise<Response> {
-  if (user.role === 'admin') return json({ linked: true, balance: Math.round((await listBoxes(env)).data.reduce((t, b) => t + b.balance, 0) * 100) / 100 });
-  if (!(await linkedBox(env, user))) return json({ linked: false });
-  return json({ linked: true, balance: (await boxOf(env, user)).balance });
+  const { data } = await listBoxes(env);
+  const list = user.role === 'admin' ? data : data.filter((b) => b.owner === user.id);
+  return json(list.length ? { linked: true, n: list.length, balance: Math.round(list.reduce((t, b) => t + b.balance, 0) * 100) / 100 } : { linked: false });
 }
 
 export const boxModule: AppModule = {
   id: 'box',
   title: 'الصندوق',
   roles: ['admin', 'rep'],
-  async handle(req, env, user, subpath) {
-    requireSection(user, 'box');
+  async handle(req, env, me, subpath) {
+    requireSection(me, 'box');
+    const user = { ...me, box: req.headers.get('X-Box') || undefined };
     if (req.method === 'GET' && subpath === '/moves') return handleMoves(req, env, user);
     if (req.method === 'GET' && subpath === '/status') return handleStatus(env, user);
     if (req.method === 'GET' && subpath === '/list') {

@@ -8,7 +8,7 @@ import { FormError } from '@/components/shell';
 import { errText } from '@/lib/api';
 
 type Choice = { label: string; value: string; options: { value: string; label: string }[] };
-// also: قائمة ثانية تُطلب مع الأولى (الفرع مع الصندوق)، وتختفي حين تكون الأولى فارغة
+// also: قائمة ثانية تُطلب مع الأولى (حساب التسبيق مع الحساب الجاري)، وتختفي حين تكون الأولى فارغة
 export type Ask = { title: string; text: string; okText: string; danger?: boolean; password?: boolean; field?: { label: string; value: string; placeholder: string; text?: boolean }; choices?: Choice; also?: Choice; run: (v?: string, also?: string) => Promise<void> };
 
 // بطاقة تأكيد بدل نوافذ المتصفح. مع password يطلب رمزاً سرياً في حقل مخفي، ومع field نصاً قصيراً.

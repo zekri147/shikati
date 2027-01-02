@@ -15,7 +15,9 @@ import { rememberParty } from '@/lib/draft';
 import { fmtDate, parseAmount, round2 } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
+import { boxForm, myBox } from '@/lib/mybox';
 import { boxHome } from '@/lib/places';
+import { WhichBox } from './which';
 import { load, save } from '@/lib/storage';
 import { AllocList, KV, PartyPicker, type Party } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell, SideRow } from '@/features/cheques/regkit';
@@ -29,7 +31,7 @@ const LOCATIONS = [{ value: 'ALGER', label: 'الجزائر' }, { value: 'EL EUL
 
 type Saved = { who: Party | null; amount: string; location: string };
 
-export const ReceiptForm = ({ me }: { me: Me }) => <WithDraft<Saved> form="receipt">{(draft) => <Fields me={me} draft={draft} />}</WithDraft>;
+export const ReceiptForm = ({ me }: { me: Me }) => <WithDraft<Saved> form={boxForm('receipt')}>{(draft) => <Fields me={me} draft={draft} />}</WithDraft>;
 
 function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
   const isAdmin = me.user.role === 'admin';
@@ -54,7 +56,7 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
 
   return (
     <RegisterShell title="قبضت نقداً" onClose={() => goTo(boxHome(me))} draft={draft}
-      top={<p className="mb-0 mt-4 text-base text-muted">النقد الذي استلمته الآن من زبون. يدخل صندوقك بتاريخ اليوم، ويُدفع به أقدم فواتيره.</p>}>
+      top={<><WhichBox /><p className="mb-0 mt-4 text-base text-muted">النقد الذي استلمته الآن من زبون. يدخل صندوقك بتاريخ اليوم، ويُدفع به أقدم فواتيره.</p></>}>
       <div><span className="block text-sm text-muted">الزبون</span><PartyPicker kind="customer" value={who} onChange={setWho} searchPath="/api/m/box/receipt/customers" underline /></div>
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       <SideRow label="الموقع">
@@ -71,6 +73,7 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
           {confirm.repeated ? <Note tone="warn" className="mt-2">سُجّل اليوم قبض نقدي بالمبلغ نفسه من هذا الزبون. أكّد فقط إن استلمت المبلغ مرة ثانية.</Note> : null}
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="الزبون">{who.name}</KV>
+            {myBox() ? <KV label="الصندوق"><bdi>{myBox()!.title}</bdi></KV> : null}
             <KV label="المبلغ"><Amount value={value} /></KV>
             <KV label="الموقع">{LOCATIONS.find((l) => l.value === location)?.label}</KV>
             <KV label="دينه الآن"><Amount value={confirm.debt} /></KV>

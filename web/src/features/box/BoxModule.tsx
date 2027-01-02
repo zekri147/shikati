@@ -16,15 +16,17 @@ import { api, ApiError, errText, type Me } from '@/lib/api';
 import { readCache, writeCache } from '@/lib/cache';
 import { fmtAmount, isoAddDays, longDate, round2, todayIso } from '@/lib/format';
 import { replaceHash, savedScroll } from '@/lib/hash';
+import { myBox, setMyBox, type MyBox } from '@/lib/mybox';
 import { CloseForm, CloseLine, CloseRow, CloseStrip, CountCard, GapAsk, mustClose, ZohoCard, ZohoRow, type Close, type Count } from './close';
 import { ExpenseForm } from './expense';
 import { HandoverForm } from './handover';
 import { Asking, buildLedger, EntryCard, EntryRow, openEntries, type Entry, type Move, type Ops } from './ledger';
+import { PickField } from './pick';
 import { ReceiptForm } from './receipt';
 
-type Box = { id: string; title: string; balance: number; group: 'mine' | 'safe' | 'staff' | 'other'; closed: boolean; close: Close | null };
+type Box = { id: string; title: string; balance: number; group: 'mine' | 'store' | 'staff' | 'other'; closed: boolean; store: boolean; close: Close | null };
 type ListData = Omit<Ops, 'receipts'> & { at: number; today: string; boxes: Box[]; gaps: Count[] };
-type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[]; close?: Close | null; guest?: boolean; others?: { id: string; title: string; balance: number }[] }) | { linked: false };
+type MovesData = (Ops & { linked: true; at: number; today: string; id: string; title: string; balance: number; held: number; more: boolean; moves: Move[]; close?: Close | null; store?: boolean; mine?: MyBox[] }) | { linked: false };
 
 const DAYS = 30;
 const STALE_MS = 120_000;
@@ -66,7 +68,10 @@ function useBoxData<T extends object>(key: string, path: string) {
 
 export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   const isAdmin = me.user.role === 'admin';
-  // الموظف يفتح صندوقاً غير صندوقه إن أذن له المدير برؤيته، والخادم يفحص
+  // من معه أكثر من صندوق يختار في أعلى الشاشة، فتُفتح من جديد بالصندوق الذي اختاره (lib/mybox.ts)
+  const [turn, setTurn] = useState(0);
+  const choose = (b: MyBox) => { setMyBox(b); setTurn((n) => n + 1); };
+  // كل الصناديق للمدير، والخادم يفحص
   const id = hash.match(/^#box\/c\/(\d{10,25})$/)?.[1] || '';
   // ‎#box/give/mine: المدير يسلّم من صندوقه هو. و‎#box/give من أي صندوق أو خزنة
   const form = hash === '#box/give' ? <HandoverForm me={me} /> : hash === '#box/give/mine' && isAdmin ? <HandoverForm key="mine" me={me} own />
@@ -77,16 +82,17 @@ export function BoxModule({ me, hash }: { me: Me; hash: string }) {
   useEffect(() => { if (stray) replaceHash('#box'); }, [stray]);
   if (form) return form;
   if (id) return <Ledger key={id} me={me} id={id} />;
-  return !isAdmin || mine ? <Ledger key="mine" me={me} id="" /> : <AllBoxes me={me} />;
+  return !isAdmin || mine ? <Ledger key={'mine' + turn} me={me} id="" onChoose={choose} /> : <AllBoxes me={me} />;
 }
 
 // رأس الشاشة: الرجوع والاسم ووقت التحديث، ثم الرصيد
-function Head({ title, up, label, value, at, busy, onRefresh, children }: {
-  title: string; up: 'home' | 'box'; label: string; value?: number; at: number; busy: boolean; onRefresh: () => void; children?: React.ReactNode;
+function Head({ title, up, label, value, at, busy, onRefresh, before, children }: {
+  title: string; up: 'home' | 'box'; label: string; value?: number; at: number; busy: boolean; onRefresh: () => void; before?: React.ReactNode; children?: React.ReactNode;
 }) {
   return (
     <>
       <ScreenHead title={<bdi>{title}</bdi>} up={up} />
+      {before}
       {value === undefined ? null : (
         <Hero label={label} value={value} end={<RefreshButton busy={busy} loadedAt={at} onClick={onRefresh} />}>
           {value < 0 ? <div className="mt-1 flex items-center gap-1 text-sm font-semibold text-danger"><TriangleAlert aria-hidden className="size-4" />الرصيد بالسالب: خرج أكثر مما دخل. راجع التسجيل.</div> : null}
@@ -100,7 +106,7 @@ function Head({ title, up, label, value, at, busy, onRefresh, children }: {
 const Heading = ({ children }: { children: React.ReactNode }) => <PlainHead title={children} />;
 
 // ——— المدير: كل الخزائن والصناديق ———
-const GROUPS: [Box['group'], string][] = [['mine', 'صندوقي'], ['safe', 'الخزائن'], ['staff', 'صناديق الموظفين'], ['other', 'صناديق أخرى']];
+const GROUPS: [Box['group'], string][] = [['mine', 'معي'], ['store', 'للتخزين'], ['staff', 'مع الموظفين'], ['other', 'لا أحد معها']];
 
 function AllBoxes({ me }: { me: Me }) {
   const { data, at, error, busy, load } = useBoxData<ListData>('box-all:' + me.user.username, '/api/m/box/list');
@@ -111,7 +117,7 @@ function AllBoxes({ me }: { me: Me }) {
   return (
     <>
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
-      <Head title="الصندوق" up="home" label="في كل الخزائن والصناديق" value={data ? round2(data.boxes.reduce((t, b) => t + b.balance, 0)) : undefined} at={at} busy={busy} onRefresh={() => load(true)} />
+      <Head title="الصندوق" up="home" label="في كل الصناديق" value={data ? round2(data.boxes.reduce((t, b) => t + b.balance, 0)) : undefined} at={at} busy={busy} onRefresh={() => load(true)} />
       {!data ? (error ? <ErrorBox onRetry={() => load(true)}>{error}</ErrorBox> : <SkeletonList rows={8} />) : (
         <>
           <Waiting asking={asking} open={open} gaps={data.gaps} onGap={setGap} onPick={(e, refuse) => setPicked({ e, refuse })} />
@@ -123,7 +129,7 @@ function AllBoxes({ me }: { me: Me }) {
                 <PlainList>
                   {items.map((b) => (
                     <li key={b.id} className={PLAIN_LI}>
-                      <a href={g === 'mine' ? '#box/mine' : '#box/c/' + b.id} data-box={b.id} aria-label={`${b.title}، ${fmtAmount(b.balance)}${b.balance < 0 ? '، بالسالب' : ''}`}
+                      <a href={g === 'mine' && !b.store ? '#box/mine' : '#box/c/' + b.id} onClick={() => { if (g === 'mine' && !b.store) setMyBox(items.length > 1 ? { id: b.id, title: b.title } : null); }} data-box={b.id} aria-label={`${b.title}، ${fmtAmount(b.balance)}${b.balance < 0 ? '، بالسالب' : ''}`}
                         className={PLAIN_ROW}>
                         <span className="flex min-w-0 flex-1 flex-col leading-snug">
                           <span className="text-base font-semibold [overflow-wrap:anywhere]"><bdi>{b.title}</bdi></span>
@@ -150,9 +156,9 @@ function AllBoxes({ me }: { me: Me }) {
   );
 }
 
-// المدير دون صندوق: يربطه بنفسه، ولا يُستنتج من اسمه
+// المدير دون صندوق: يختاره بنفسه، ولا يُستنتج من اسمه
 const LinkHint = () => (
-  <p className="mb-0 mt-4 text-sm text-muted">لتسجّل في صندوقك ما تقبضه وتصرفه وتسلّمه: افتح <a href="#admin/users" data-link-box className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4">الموظفون</a>، ثم اسمك، ثم «ربط الصندوق».</p>
+  <p className="mb-0 mt-4 text-sm text-muted">لتسجّل في صندوقك ما تقبضه وتصرفه وتسلّمه: افتح <a href="#admin/boxes" data-link-box className="inline-flex min-h-11 items-center font-semibold text-foreground underline underline-offset-4">الصناديق</a>، ثم المس صندوقك، ثم اختر اسمك.</p>
 );
 
 // ما ينتظر جواب المستخدم بأزراره، ثم ما سجّله ولم ينتهِ
@@ -182,12 +188,13 @@ const acts = (isAdmin: boolean): IconAct[] => [
 ];
 
 // ——— صندوق واحد: صندوق صاحبه بعملياته (id فارغ)، أو أي صندوق يراجعه المدير ———
-function Ledger({ me, id }: { me: Me; id: string }) {
+function Ledger({ me, id, onChoose }: { me: Me; id: string; onChoose?: (b: MyBox) => void }) {
   const boss = me.user.role === 'admin';
   const review = !!id;
   const here = review ? '' : boss ? '#box/mine' : '#box';
   const account = id || (boss ? 'mine' : '');
-  const { data, at, error, busy, load } = useBoxData<MovesData>(`box-one:${me.user.username}:${id || 'mine'}`, '/api/m/box/moves' + (account ? '?account=' + account : ''));
+  const [cacheKey] = useState(() => `box-one:${me.user.username}:${id || myBox()?.id || 'mine'}`);
+  const { data, at, error, busy, load } = useBoxData<MovesData>(cacheKey, '/api/m/box/moves' + (account ? '?account=' + account : ''));
   const [dir, setDir] = useState<'' | 'in' | 'out'>('');
   const [picked, setPicked] = useState<{ e: Entry; refuse?: boolean } | null>(null);
   const [count, setCount] = useState<Count | null>(null);
@@ -200,6 +207,9 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   useEffect(() => { document.title = review ? 'حركات الصندوق' : boss ? 'صندوقي' : 'الصندوق'; window.scrollTo(0, here ? savedScroll(here) : 0); }, [review, boss, here]);
 
   const d = data?.linked ? data : null;
+  // ما يعرضه الخادم هو الصندوق الذي تُسجَّل فيه النماذج. أُخذ منه صندوق أو بقي له واحد: يُصحَّح هنا
+  const several = !review && (d?.mine?.length || 0) > 1;
+  useEffect(() => { if (!review && data) setMyBox(several ? { id: d!.id, title: d!.title } : null); }, [review, data, several]);
   const next = older && older.base === d?.at ? older : null;
   const seen = new Set<string>();
   const loaded = d ? [...d.moves, ...(next?.moves || [])].filter((m) => !seen.has(m.id) && seen.add(m.id)) : [];
@@ -228,7 +238,8 @@ function Ledger({ me, id }: { me: Me; id: string }) {
   for (const e of shown) { const g = groups[groups.length - 1]; if (g?.date === e.date) g.items.push(e); else groups.push({ date: e.date, items: [e] }); }
 
   const head = (
-    <Head title={review ? d?.title || 'الصندوق' : boss ? 'صندوقي' : 'الصندوق'} up={boss || review ? 'box' : 'home'} label={review ? 'فيه الآن' : 'في صندوقك الآن'} value={d?.balance} at={at} busy={busy} onRefresh={() => load(true)}>
+    <Head title={review ? d?.title || 'الصندوق' : boss ? 'صندوقي' : 'الصندوق'} up={boss || review ? 'box' : 'home'} label={review ? 'فيه الآن' : 'في صندوقك الآن'} value={d?.balance} at={at} busy={busy} onRefresh={() => load(true)}
+      before={several ? <div className="mt-3" data-my-boxes><PickField label="أي صندوق؟" placeholder="اختر الصندوق" value={{ id: d!.id, title: d!.title }} options={d!.mine!} onChange={(b) => { if (b.id !== d!.id) onChoose?.(b); }} /></div> : null}>
       {d?.held ? <p className="mb-0 mt-1 text-sm text-muted">منها <Amount value={d.held} className="font-semibold text-foreground" /> لم تنتهِ بعد، والمتاح <Amount value={round2(d.balance - d.held)} className="font-semibold text-foreground" /></p> : null}
       {d ? (
         <dl className="m-0 mt-3 grid grid-cols-2 gap-3 text-sm">
@@ -236,13 +247,14 @@ function Ledger({ me, id }: { me: Me; id: string }) {
           <div><dt className="text-muted">خرج اليوم</dt><dd className="m-0"><Money value={sumOf(false)} className="text-base" /></dd></div>
         </dl>
       ) : null}
-      {d && !review ? <IconActs items={acts(boss)} /> : null}
+      {d && !review && !d.store ? <IconActs items={acts(boss)} /> : null}
+      {d?.store ? <p className="mb-0 mt-3 text-sm text-muted">للتخزين: يدخله المال ويخرج منه فقط{boss ? '' : '، والمدير من يحرّكه'}.</p> : null}
     </Head>
   );
-  if (data && !data.linked) return <>{head}{boss ? <LinkHint /> : <Note tone="warn" className="mt-4">لم يُربط صندوقك بحسابك بعد. اطلب من المدير ربطه من «الموظفون».</Note>}</>;
+  if (data && !data.linked) return <>{head}{boss ? <LinkHint /> : <Note tone="warn" className="mt-4">لا صندوق معك بعد. اطلب من المدير أن يعطيك صندوقك.</Note>}</>;
   if (!d) return <>{head}{error ? <ErrorBox onRetry={() => load(true)}>{error}</ErrorBox> : <SkeletonList rows={7} />}</>;
   const pick = (e: Entry, refuse?: boolean) => setPicked({ e, refuse });
-  const c = d.close || null;
+  const c = d.store ? null : d.close || null;
   // زر الإقفال تحت حركات اليوم: آخر ما يفعله صاحب الصندوق في يومه. والنتيجة، وما طلبه المدير، وما بقي من أيام سابقة، فوق القائمة
   const strip = !review && c ? <CloseStrip c={c} today={today} boss={boss} onSynced={synced} /> : null;
   const early = !!strip && (!mustClose(c) || groups[0]?.date !== today || c!.state === 'recount' || c!.state === 'changed' || (mustClose(c) && !!c!.since && c!.since < today));
@@ -251,22 +263,6 @@ function Ledger({ me, id }: { me: Me; id: string }) {
       <PullToRefresh busy={busy} onRefresh={() => load(true)} />
       {head}
       <Waiting asking={asking} open={open} onPick={pick} />
-      {d.others?.length ? (
-        <section className="mt-7" data-others>
-          <Heading>{d.others.length === 1 ? 'صندوق تراه' : 'صناديق تراها'}</Heading>
-          <PlainList>
-            {d.others.map((b) => (
-              <li key={b.id} className={PLAIN_LI}>
-                <a href={'#box/c/' + b.id} className={PLAIN_ROW}>
-                  <bdi className="min-w-0 flex-1 text-right text-base font-semibold [overflow-wrap:anywhere]">{b.title}</bdi>
-                  <Money value={b.balance} className="text-base" />
-                  <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
-                </a>
-              </li>
-            ))}
-          </PlainList>
-        </section>
-      ) : null}
       {review ? <Segmented label="نوع الحركة" className="mt-6" value={dir} onChange={setDir}
         options={[{ value: '', label: 'الكل' }, { value: 'in', label: 'ما دخل' }, { value: 'out', label: 'ما خرج' }]} /> : null}
       {early ? strip : null}

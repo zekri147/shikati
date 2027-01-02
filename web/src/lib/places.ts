@@ -2,7 +2,7 @@
 // كل قسم أو عملية جديدة تُضاف هنا وحده، فتظهر في الرئيسية وفي شاشة قسمها، وتأخذ شاشتها زر الرجوع إليه.
 // القسم الذي لم يُبنَ لا يُكتب هنا، فلا يظهر «قريباً».
 import { TRIAL } from './trial';
-import { ArrowDownToLine, ArrowUpFromLine, Bell, BellRing, ChartColumn, ClipboardList, Fingerprint, HandCoins, HelpCircle, ListChecks, LogOut,
+import { ArrowDownToLine, ArrowUpFromLine, Bell, BellRing, ChartColumn, ClipboardList, Fingerprint, HandCoins, HelpCircle, ListChecks, LogOut, Vault,
   Scale, ShieldCheck, SunMoon, TriangleAlert, UserRound, Users, Wallet, type LucideIcon } from 'lucide-react';
 import type { Me, SectionId } from './api';
 
@@ -11,12 +11,14 @@ export type PlaceId = 'cheques' | 'vendors' | 'box' | 'customers' | 'admin' | 'm
 export const placeHash = (id: PlaceId): string => PLACES.find((p) => p.id === id)?.screen || '#s/' + id;
 
 // ما ينتظر المستخدم: يُحسب في counts.ts. العدد على العملية التي يُنهى منها، ومجموعها على القسم
-export type CountKey = 'custody' | 'alerts' | 'transfers' | 'cash' | 'expense' | 'gap' | 'verify' | 'accounts';
+export type CountKey = 'custody' | 'alerts' | 'transfers' | 'cash' | 'expense' | 'gap' | 'verify' | 'accounts' | 'boxes';
 // account: ليست شاشة، بل فعل في «حسابي» (النافذة أو الوضع أو الخروج) تنفّذه places.tsx
 export type AccountAct = 'passkey' | 'notify' | 'theme' | 'logout';
 export type Op = {
   id: string; title: string; sub: string; Icon: LucideIcon; href?: string; act?: AccountAct; count?: CountKey;
   show?: (me: Me) => boolean; danger?: boolean;
+  // عنوان مجموعة العمليات في شاشة القسم. والمجمّعة أسطر بلا رموز
+  group?: string;
 };
 // screen: قسم له شاشة واحدة بدل قائمة العمليات، و‎counts ما ينتظر فيه
 // sub: ما في القسم، تحت اسمه في الرئيسية
@@ -35,14 +37,16 @@ export const PLACES: Place[] = [
   { id: 'vendors', title: 'للموردين', sub: () => 'شيكات وتحويلات وضرائب', Icon: ArrowUpFromLine, show: (me) => can(me, 'vendors'), screen: '#cheques/out', ops: [] },
   { id: 'box', title: 'الصندوق', sub: () => 'النقد', Icon: Wallet, show: (me) => can(me, 'box'), screen: '#box', counts: ['cash', 'expense', 'gap'], ops: [] },
   { id: 'customers', title: 'ديون الزبائن', sub: () => 'الأرصدة والفواتير', Icon: HandCoins, show: hasColl, screen: '#coll', ops: [] },
-  { id: 'admin', title: 'الإدارة', sub: () => 'نشاط الموظفين والتحقق', Icon: ShieldCheck, show: isAdmin, ops: [
-    { id: 'day', title: 'نشاط اليوم', sub: 'ما وصل، وما سجّله كل موظف', Icon: ChartColumn, href: '#admin/day' },
-    { id: 'users', title: 'الموظفون', sub: 'ما يراه كل واحد وما يسجّل فيه', Icon: Users, href: '#admin/users' },
-    { id: 'accounts', title: 'الحسابات والصناديق', sub: 'من يصرف في كل حساب، ومن يستعمل كل صندوق', Icon: ListChecks, href: '#admin/accounts', count: 'accounts' },
-    { id: 'verify', title: 'التحقق', sub: 'عمليات معلّقة، وإشعارات البنك، والربط', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
-    { id: 'reconcile', title: 'المطابقة', sub: 'إيداعات الأسبوع مع زوهو', Icon: Scale, href: '#admin/reconcile' },
-    { id: 'notify', title: 'إعدادات الإشعارات', sub: 'المواعيد، وإشعار يدوي للفريق', Icon: BellRing, href: '#admin/notify', show: () => !TRIAL },
-    { id: 'audit', title: 'السجل', sub: 'كل العمليات، لكل موظف', Icon: ClipboardList, href: '#admin/audit' },
+  { id: 'admin', title: 'الإدارة', sub: () => 'الموظفون والصناديق والحسابات', Icon: ShieldCheck, show: isAdmin, ops: [
+    // ثلاثة أبواب للتحكم، ثم ما يُتابَع (2/1/2027، بموافقة ZEKRI على الصورة)
+    { id: 'users', group: 'أتحكم في', title: 'الموظفون', sub: 'ماذا يستعمل كل واحد', Icon: Users, href: '#admin/users' },
+    { id: 'boxes', group: 'أتحكم في', title: 'الصناديق', sub: 'مع من كل صندوق', Icon: Vault, href: '#admin/boxes', count: 'boxes' },
+    { id: 'accounts', group: 'أتحكم في', title: 'الحسابات', sub: 'من يسجّل في كل حساب', Icon: ListChecks, href: '#admin/accounts', count: 'accounts' },
+    { id: 'day', group: 'أتابع', title: 'نشاط اليوم', sub: '', Icon: ChartColumn, href: '#admin/day' },
+    { id: 'verify', group: 'أتابع', title: 'التحقق', sub: '', Icon: TriangleAlert, href: '#admin/verify', count: 'verify' },
+    { id: 'reconcile', group: 'أتابع', title: 'المطابقة', sub: '', Icon: Scale, href: '#admin/reconcile' },
+    { id: 'notify', group: 'أتابع', title: 'إعدادات الإشعارات', sub: '', Icon: BellRing, href: '#admin/notify', show: () => !TRIAL },
+    { id: 'audit', group: 'أتابع', title: 'السجل', sub: '', Icon: ClipboardList, href: '#admin/audit' },
   ] },
   { id: 'me', title: 'حسابي', sub: () => 'البصمة والمساعدة', Icon: UserRound, show: () => true, ops: [
     { id: 'passkey', title: 'الدخول بالبصمة', sub: 'على هذا الهاتف', Icon: Fingerprint, act: 'passkey' },

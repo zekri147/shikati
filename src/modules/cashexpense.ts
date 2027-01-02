@@ -33,10 +33,10 @@ const PHOTO_MAX = 1_900_000;       // سطر القاعدة لا يتجاوز 2 
 const REQUEST_RE = /^[a-zA-Z0-9-]{16,64}$/;
 
 // أنواع المصروف حساباته في زوهو بأسمائها، والمدير يفتحها ويغلقها من «الإدارة» (1/1/2027): القائمة والفحص في expenseaccounts.ts.
-// والموقع من فرع صاحب الصندوق (users.branch)، يختاره المدير مع ربط الصندوق
+// والموقع من فرع صاحب الصندوق (users.branch)، يختاره المدير حين يعطيه أول صندوق
 const branchOf = async (env: Env, box: string): Promise<string | undefined> =>
-  LOCATIONS[(await env.DB.prepare('SELECT branch FROM users WHERE box_account = ?').bind(box).first<string>('branch')) || '']?.id;
-const NO_BRANCH = 'لم يُحدَّد فرع صاحب هذا الصندوق. لم يُسجَّل شيء. يحدده المدير من «الموظفون»، ثم «ربط الصندوق».';
+  LOCATIONS[(await env.DB.prepare('SELECT u.branch FROM box_rules r JOIN users u ON u.id = r.owner_id WHERE r.account_id = ?').bind(box).first<string>('branch')) || '']?.id;
+const NO_BRANCH = 'لم يُحدَّد فرع صاحب هذا الصندوق. لم يُسجَّل شيء. يحدده المدير من صفحته في «الموظفون».';
 
 const str = (v: unknown) => String(v ?? '').trim();
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -208,7 +208,7 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
     if (round2(balance - await writingOf(env, row.box, id)) < row.amount) return fail(409, `رصيد ${row.box_name} لم يعد يكفي لهذا المصروف. لم يُسجَّل شيء.`);
     // ورصيد حسابه الجاري من جديد: منه يُعرف الحساب، وقد تغيّر منذ الطلب. يُحفظ قبل الكتابة، فيعرفه من يتحقق بعد انقطاع
     const partner = personal ? (await payOf(env, row.user_id)).partner : undefined;
-    if (!personal && row.account_id !== SALARY.account && !(await stillOpen(env, row.account_id))) return fail(409, `حساب ${row.kind} مغلق الآن. لم يُسجَّل شيء. افتحه من «الإدارة»، ثم «الحسابات والصناديق»، أو ارفض الطلب.`);
+    if (!personal && row.account_id !== SALARY.account && !(await stillOpen(env, row.account_id))) return fail(409, `حساب ${row.kind} أُوقف في زوهو، أو لم يعد يُسجَّل فيه. لم يُسجَّل شيء. ارفض الطلب.`);
     if (personal && !partner) return fail(409, `لا حساب شريك صالحاً لـ ${row.display_name}. لم يُسجَّل شيء. اختره من صفحته في «الموظفون»، أو ارفض الطلب.`);
     if (partner) {
       try {

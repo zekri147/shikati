@@ -257,7 +257,7 @@ const creditLeft = (id) => CREDIT[id] - Object.values(expenses).filter((x) => x.
 // GET /__credit/<how>: direct من عنوان الرصيد، أو chart من شجرة الحسابات وحدها، أو off لا يُقرأ (الرمز 57)
 let creditFrom = 'direct';
 // شجرة حسابات المصاريف. GET /__chart/<how>: on، أو off الرمز دون صلاحية، أو short رد ناقص.
-// و/__chart/new/<id>/<group>/<name> حساب جديد، و/__chart/other/<id>/<group>/<name>?code=455-09 حساب آخر، و/__chart/name/<id>/<name> تغيير اسم، و/__chart/gone/<id> إيقاف
+// و/__chart/new/<id>/<group>/<name> حساب جديد، و/__chart/other/<id>/<group>/<name>?code=455-09 حساب آخر، و/__chart/name/<id>/<name> تغيير اسم، و/__chart/gone/<id> إيقاف، و/__chart/back/<id> إعادته
 let chartNow = 'on';
 const chartNew = [], chartNames = {}, chartGone = new Set();
 const typeName = (t) => t.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -412,11 +412,12 @@ http.createServer((req, res) => {
     if ((m = path.match(/^\/__recs\/(\d+)$/))) return send(recsOf(m[1]).map((x) => ({ ...x, ids: [...x.ids].length })));
     if ((m = path.match(/^\/__credit\/(direct|chart|off)$/))) { creditFrom = m[1]; return send({ creditFrom }); }
     if ((m = path.match(/^\/__chart\/(on|off|short)$/))) { chartNow = m[1]; return send({ chartNow }); }
-    if ((m = path.match(/^\/__chart\/(new|other|name|gone)\/(\d+)(?:\/(\d+))?(?:\/(.+))?$/))) {
+    if ((m = path.match(/^\/__chart\/(new|other|name|gone|back)\/(\d+)(?:\/(\d+))?(?:\/(.+))?$/))) {
       if (m[1] === 'new') chartNew.push([m[2], '', decodeURIComponent(m[4]), 'expense', m[3] || '']);
       if (m[1] === 'other') chartNew.push([m[2], url.searchParams.get('code'), decodeURIComponent(m[4]), url.searchParams.get('type') || 'other_current_liability', m[3] || '']);
       if (m[1] === 'name') chartNames[m[2]] = decodeURIComponent(m[4]);
       if (m[1] === 'gone') chartGone.add(m[2]);
+      if (m[1] === 'back') chartGone.delete(m[2]);
       return send({ ok: true });
     }
     // صندوق جديد في زوهو: ‎/__box/<id>/<code>/<name>

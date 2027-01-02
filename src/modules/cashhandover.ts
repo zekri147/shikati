@@ -4,18 +4,18 @@ import { zohoRequest } from '../zoho';
 import { isReconciled, LOCKED } from './reconciled';
 import { audit } from '../audit';
 import { notifyCash } from '../notify';
-import { can, sectionsSql } from '../sections';
 import { todayAlgiers } from './constants';
 import { heldOf, heldSql, writingOf } from './boxheld';
 import { otherAccounts } from './cashaccounts';
-import { boxOf, dropBox, isSafe, isStaffBox, linkedBox, listBoxes, type Box } from './box';
-import { boxRules, givesTo, isOpenBox, shown } from './boxaccess';
+import { boxOf, dropBox, isStore, isWork, listBoxes, shown, type Box } from './box';
+import { keepers, ownBoxes } from './boxaccess';
 
 // تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): الموظف يسلّم من صندوقه، والمستلم يؤكد أو يرفض.
 // لا شيء في زوهو قبل التأكيد، ثم تحويل واحد بين الصندوقين (transfer_fund) بتاريخ يوم الاستلام.
-// والمدير يختار من يسلّم إلى كل صندوق (1/1/2027، boxaccess.ts). الخزنتان للمدير وحده: يسلّم منهما وإليهما دون انتظار تأكيد. والصندوق الذي لا موظف له في التطبيق يؤكد المدير استلامه.
+// والتسليم ممكن إلى كل صندوق عمل (2/1/2027، boxaccess.ts). صناديق التخزين يحرّكها المدير وحده: يسلّم منها وإليها دون انتظار تأكيد. وصندوق العمل الذي لا أحد معه يؤكد المدير استلامه.
+// ومن له صندوقا عمل يسلّم بينهما فوراً: هو من يسلّم وهو من يستلم.
 // بعد التأكيد لا يحذف التحويل إلا المدير، ويُمنع إن كان يجعل صندوق المستلم بالسالب.
-// ومنذ 30/12/2026 (بموافقة ZEKRI): المدير وحده يحوّل أيضاً بين صندوق أو خزنة وحساب آخر في زوهو، مما فتحه من «الحسابات والصناديق» (cashaccounts.ts)، فوراً دون تأكيد.
+// ومنذ 30/12/2026 (بموافقة ZEKRI): المدير وحده يحوّل أيضاً بين صندوق أو خزنة وحساب آخر في زوهو، مما فتحه من «الحسابات» (cashaccounts.ts)، فوراً دون تأكيد.
 // القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
 
 const ID_RE = /^\d{10,25}$/;
@@ -34,12 +34,8 @@ interface Row {
 const COLS = 'request_id, state, user_id, display_name, from_box, from_name, to_box, to_name, amount, note, confirmed_by, date, txn_id, message, created_at';
 const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cash_handovers WHERE request_id = ?`).bind(id).first<Row>();
 
-// من يؤكد استلام كل صندوق: الموظف النشط المربوط به وقسمه مفتوح. غيره يؤكده المدير
-export async function confirmers(env: Env): Promise<Map<string, { id: number; name: string }>> {
-  const { results } = await env.DB.prepare(`SELECT id, role, display_name, box_account, ${sectionsSql('users')} FROM users WHERE active = 1 AND box_account IS NOT NULL`)
-    .all<{ id: number; role: User['role']; display_name: string; box_account: string; sections: string | null }>();
-  return new Map(results.filter((u) => can(u, 'box')).map((u) => [u.box_account, { id: u.id, name: u.display_name }]));
-}
+// من يؤكد استلام كل صندوق: من معه الصندوق (boxaccess.ts). غيره يؤكده المدير
+export const confirmers = async (env: Env) => new Map((await keepers(env)).map((k) => [k.box, { id: k.id, name: k.name }]));
 const confirms = (user: User, toBox: string, who: Map<string, { id: number }>) => {
   const c = who.get(toBox);
   return c ? c.id === user.id : user.role === 'admin';
@@ -54,17 +50,18 @@ export async function freshBoxes(env: Env, ...ids: string[]): Promise<Box[]> {
 // ——— الصناديق التي يختار منها ———
 
 export async function handoverBoxes(env: Env, user: User): Promise<Response> {
-  const [who, linked, rules] = await Promise.all([confirmers(env), linkedBox(env, user), boxRules(env)]);
+  const who = await confirmers(env);
   if (user.role === 'admin') {
     const [list, others] = await Promise.all([listBoxes(env), otherAccounts(env)]);
-    const boxes = list.data.filter((b) => shown(rules, b));
-    // صندوقه هو إن كان مربوطاً به: يسلّم منه من شاشته كما يسلّم الموظف
-    const own = boxes.find((b) => b.id === linked && isStaffBox(b));
+    const boxes = list.data.filter(shown);
+    // صندوقه هو: يسلّم منه من شاشته كما يسلّم الموظف
+    const mine = boxes.filter((b) => b.owner === user.id && isWork(b));
+    const own = mine.find((b) => b.id === user.box) || (mine.length === 1 ? mine[0] : undefined);
     const held = own ? await heldOf(env, own.id) : 0;
     return json({
       from: own ? { id: own.id, balance: own.balance, held, available: round2(own.balance - held) } : null,
-      boxes: boxes.map((b) => ({ id: b.id, title: b.name, safe: isSafe(b), staff: isStaffBox(b), mine: b.id === own?.id, closed: !isOpenBox(rules, b.id), confirmer: who.get(b.id)?.name || null, balance: b.balance }))
-        .sort((a, b) => Number(b.safe) - Number(a.safe)),
+      boxes: boxes.map((b) => ({ id: b.id, title: b.name, store: isStore(b), work: isWork(b), mine: b.owner === user.id && isWork(b), closed: b.kind === 'closed', confirmer: who.get(b.id)?.name || null, balance: b.balance }))
+        .sort((a, b) => Number(b.store) - Number(a.store)),
       accounts: [...others.values()].filter((a) => a.open).map((a) => ({ id: a.id, title: a.title, group: a.group, account: true })),
     });
   }
@@ -72,8 +69,8 @@ export async function handoverBoxes(env: Env, user: User): Promise<Response> {
   const [{ data }, held] = await Promise.all([listBoxes(env), heldOf(env, mine.id)]);
   return json({
     from: { id: mine.id, balance: mine.balance, held, available: round2(mine.balance - held) },
-    // ما أذن له المدير بالتسليم إليه. وأرصدة الزملاء لا تُرسل
-    boxes: data.filter((b) => givesTo(rules, user, b) && b.id !== mine.id).map((b) => ({ id: b.id, title: b.name, confirmer: who.get(b.id)?.name || null }))
+    // كل صندوق عمل. وأرصدة الزملاء لا تُرسل
+    boxes: data.filter((b) => isWork(b) && b.id !== mine.id).map((b) => ({ id: b.id, title: b.name, confirmer: who.get(b.id)?.name || null }))
       .sort((a, b) => Number(!!b.confirmer) - Number(!!a.confirmer)),
   });
 }
@@ -87,9 +84,9 @@ async function readPlan(env: Env, user: User, b: Body) {
   if (!Number.isFinite(amount) || amount <= 0 || amount > 1e9) throw new HttpError(400, 'المبلغ غير صالح.');
   const note = str(b.note).replace(/\s+/g, ' ').slice(0, NOTE_MAX) || null;
   const admin = user.role === 'admin';
-  // الموظف: من صندوقه المربوط به دائماً، لا من الطلب
+  // الموظف: من صندوقه دائماً، لا من الطلب
   const own = admin ? null : await boxOf(env, user);
-  const [who, linked, rules, others] = await Promise.all([confirmers(env), linkedBox(env, user), boxRules(env), admin ? otherAccounts(env) : null]);
+  const [who, others] = await Promise.all([confirmers(env), admin ? otherAccounts(env) : null]);
   const boxes = await freshBoxes(env, own?.id || str(b.from));
   // الحسابات الأخرى للمدير وحده، ولا رصيد لها هنا
   const find = (id: string) => boxes.find((x) => x.id === id) || others?.get(id);
@@ -97,10 +94,10 @@ async function readPlan(env: Env, user: User, b: Body) {
   const to = find(str(b.to));
   if (!from) throw new HttpError(400, admin ? 'اختر من أين يخرج النقد.' : 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
   if (!to) throw new HttpError(400, 'اختر لمن تسلّم النقد.');
-  if (!admin && !('code' in to && (to.id === own!.id || givesTo(rules, user, to)))) throw new HttpError(403, 'لا تسلّم إلى هذا الصندوق. أعد فتح الشاشة واختر من القائمة، أو اسأل المدير.');
+  if (!admin && !('code' in to && isWork(to))) throw new HttpError(403, 'لا تسلّم إلى هذا الصندوق. أعد فتح الشاشة واختر من القائمة، أو اسأل المدير.');
   // المغلق يُفرغ ولا يُملأ
-  if ('code' in to && !isOpenBox(rules, to.id)) throw new HttpError(409, 'هذا الصندوق مغلق. افتحه أولاً من «الإدارة»، ثم «الحسابات والصناديق».');
-  for (const x of [from, to]) if (!('code' in x) && !x.open) throw new HttpError(409, 'هذا الحساب مغلق. افتحه أولاً من «الإدارة»، ثم «الحسابات والصناديق».');
+  if ('code' in to && to.kind === 'closed') throw new HttpError(409, 'هذا الصندوق مغلق. افتحه أولاً من «الإدارة»، ثم «الصناديق».');
+  for (const x of [from, to]) if (!('code' in x) && !x.open) throw new HttpError(409, 'هذا الحساب مغلق. افتحه أولاً من «الإدارة»، ثم «الحسابات».');
   if (from.id === to.id) throw new HttpError(400, 'اختر طرفين مختلفين.');
   if (!('code' in from) || !('code' in to)) {
     if (!('code' in from) && !('code' in to)) throw new HttpError(400, 'اختر صندوقاً أو خزنة في أحد الطرفين. التحويل بين حسابين آخرين يُسجَّل في زوهو.');
@@ -108,9 +105,10 @@ async function readPlan(env: Env, user: User, b: Body) {
     return { amount, note, from, to, fromName: nameOf(from), toName: nameOf(to), direct: true, account: true, held, balance: 'code' in from ? from.balance : null,
       available: 'code' in from ? round2(from.balance - held) : null, toBalance: 'code' in to ? to.balance : null, confirmer: who.get(to.id) || null };
   }
-  // المدير دون انتظار تأكيد حين يكون أحد الطرفين خزنة. وبين صندوقي موظفين: من صندوقه هو فقط، وبالتأكيد
-  const direct = admin && (isSafe(from) || isSafe(to));
-  if (admin && !direct && !(from.id === linked && isStaffBox(to))) throw new HttpError(400, 'اختر خزنة في أحد الطرفين. التسليم بين موظفين يبدأ من هاتف من يسلّم، ويؤكده المستلم.');
+  // دون انتظار تأكيد: المدير حين يكون أحد الطرفين للتخزين، وكل واحد بين صندوقيه هو. وبين صندوقي عمل يسلّم كل واحد من صندوقه، وبالتأكيد
+  const store = admin && (isStore(from) || isStore(to));
+  if (!store && !(from.owner === user.id && isWork(from))) throw new HttpError(400, 'اختر صندوق تخزين في أحد الطرفين. التسليم بين موظفين يبدأ من هاتف من يسلّم، ويؤكده المستلم.');
+  const direct = store || to.owner === user.id;
   const held = await heldOf(env, from.id);
   return { amount, note, from, to, fromName: from.name, toName: to.name, direct, account: false, held, balance: from.balance, available: round2(from.balance - held), toBalance: to.balance, confirmer: who.get(to.id) || null };
 }
@@ -272,17 +270,17 @@ function deleteBlocker(user: User, r: Row): string | null {
 export async function handoverRows(env: Env, user: User, only?: string) {
   const admin = user.role === 'admin';
   // والمدير في قائمة كل الصناديق لا جهة له: يُذكر له الطرفان
-  const box = only || (admin ? '' : await linkedBox(env, user));
+  const ours = only ? [only] : admin ? [] : (await ownBoxes(env, user.id)).map((b) => b.id);
   // المعلّق دائماً مهما قدُم، والباقي 30 يوماً. الموظف يرى ما خرج من صندوقه أو دخله، وما سجّله هو
   const stmt = env.DB.prepare(
     `SELECT ${COLS} FROM cash_handovers WHERE (state IN ('waiting', 'pending', 'unknown') OR (state IN ('done', 'refused', 'failed') AND created_at >= datetime('now', '-30 days')))` +
-    `${only ? ' AND (from_box = ?1 OR to_box = ?1)' : admin ? '' : ' AND (from_box = ?1 OR to_box = ?1 OR user_id = ?2)'} ORDER BY created_at DESC LIMIT 200`);
-  const [{ results }, who, others] = await Promise.all([(only ? stmt.bind(only) : admin ? stmt : stmt.bind(box || '-', user.id)).all<Row>(), confirmers(env), otherAccounts(env)]);
+    `${only ? ' AND (from_box = ?1 OR to_box = ?1)' : admin ? '' : ' AND (from_box IN (SELECT value FROM json_each(?1)) OR to_box IN (SELECT value FROM json_each(?1)) OR user_id = ?2)'} ORDER BY created_at DESC LIMIT 200`);
+  const [{ results }, who, others] = await Promise.all([(only ? stmt.bind(only) : admin ? stmt : stmt.bind(JSON.stringify(ours), user.id)).all<Row>(), confirmers(env), otherAccounts(env)]);
   return results.map((r) => {
       const accept = r.state === 'waiting' && confirms(user, r.to_box, who);
       return {
         account: others.has(r.from_box) || others.has(r.to_box),
-        id: r.request_id, txn: r.txn_id, state: r.state, from: r.from_name, to: r.to_name, dir: r.from_box === box ? 'out' : r.to_box === box ? 'in' : '',
+        id: r.request_id, txn: r.txn_id, state: r.state, from: r.from_name, to: r.to_name, dir: ours.includes(r.from_box) ? 'out' : ours.includes(r.to_box) ? 'in' : '',
         amount: r.amount, note: r.note, by: r.display_name, confirmer: who.get(r.to_box)?.name || 'المدير', confirmed_by: r.confirmed_by, at: r.created_at, date: r.date,
         accept, cancel: r.state === 'waiting' && (admin || r.user_id === user.id), remove: admin && r.state === 'done' && !!r.txn_id,
         // نص رفض زوهو أو نقص الرصيد في آخر محاولة تأكيد

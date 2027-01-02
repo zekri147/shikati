@@ -1,4 +1,4 @@
-// «الأخرى» في «الحسابات والصناديق» (2/1/2027، بموافقة ZEKRI): ما يحوّل إليه المدير النقد ويأخذه منه (الشركاء والأجور والبنوك والديون).
+// «الأخرى» في «الحسابات» (2/1/2027، بموافقة ZEKRI): ما يحوّل إليه المدير النقد ويأخذه منه (الشركاء والأجور والبنوك والديون).
 // مفتاح لكل حساب، للمدير وحده: لا يراها أي موظف. الأسماء كما في زوهو، والجديد يظهر أعلى الشاشة مغلقاً. الخادم في src/modules/otheraccounts.ts.
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -94,7 +94,7 @@ export function OthersTab({ onChanged }: { onChanged: () => void }) {
           <ul className={LINES}>{items.map(row)}</ul>
         </section>
       ))}
-      {list.length ? null : <div className="mt-6"><Empty>{words.length ? 'لا حساب يطابق البحث.' : show === 'open' ? 'لا حساب مفتوح: تحوّل النقد بين الصناديق والخزائن وحدها.' : 'لا حساب مغلق.'}</Empty></div>}
+      {list.length ? null : <div className="mt-6"><Empty>{words.length ? 'لا حساب يطابق البحث.' : show === 'open' ? 'لا حساب مفتوح: تحوّل النقد بين الصناديق وحدها.' : 'لا حساب مغلق.'}</Empty></div>}
 
       {!words.length && show === 'closed' ? (
         <p className="mb-0 mt-6 text-sm text-muted">الحساب الذي له حسابات فرعية لا يظهر هنا: التسجيل في الفرع لا فيه.</p>
