@@ -1,4 +1,4 @@
-// «الحسابات والصناديق» (1/1/2027، بموافقة ZEKRI): تبويبان، المصاريف هنا والصناديق في admin-boxes.tsx. المدير يقرر من يسجّل مصروفاً في كل حساب من حسابات المصاريف في زوهو.
+// «الحسابات والصناديق» (1/1/2027، بموافقة ZEKRI): ثلاثة تبويبات، المصاريف هنا والصناديق في admin-boxes.tsx والحسابات الأخرى في admin-others.tsx. المدير يقرر من يسجّل مصروفاً في كل حساب من حسابات المصاريف في زوهو.
 // الأسماء والمجموعات كما في زوهو. الحساب الجديد يظهر أعلى الشاشة مغلقاً حتى يقرر. الخادم في src/modules/expenseaccounts.ts.
 import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -16,11 +16,13 @@ import { toast } from '@/components/toast';
 import { api, errText } from '@/lib/api';
 import { peopleWord } from '@/lib/access';
 import { BoxesTab } from './admin-boxes';
+import { OthersTab } from './admin-others';
 
 type Access = 'closed' | 'me' | 'some' | 'all';
 type Account = { id: string; name: string; code: string; group: string; access: Access; hint: string; lock: string | null; fresh: boolean; users: number[] };
 type Person = { id: number; name: string; box: boolean };
-type Data = { ok_at: number; problem: '' | 'denied' | 'failed'; hint_max: number; people: Person[]; accounts: Account[] };
+export type Problem = '' | 'denied' | 'failed';
+type Data = { ok_at: number; problem: Problem; hint_max: number; people: Person[]; accounts: Account[] };
 
 const WHO: Record<Access, string> = {
   closed: 'لا يراه أحد ولا يسجّل فيه. ما سُجّل من قبل يبقى كما هو.',
@@ -31,20 +33,26 @@ const WHO: Record<Access, string> = {
 
 // التبويب الذي فيه جديد ينتظر قراره يُفتح أولاً
 export function AccessTab() {
-  const [tab, setTab] = useState<'' | 'accounts' | 'boxes'>('');
-  const [n, setN] = useState({ accounts: 0, boxes: 0 });
-  const count = useCallback(() => api<{ n: number; boxes: number }>('/api/admin/accounts/count').then((r) => { setN({ accounts: r.n - r.boxes, boxes: r.boxes }); return r; }), []);
-  useEffect(() => { count().then((r) => setTab((t) => t || (r.boxes && r.n === r.boxes ? 'boxes' : 'accounts')), () => setTab((t) => t || 'accounts')); }, [count]);
-  const label = (text: string, fresh: number) => (fresh ? `${text} (${fresh} جديد)` : text);
+  const [tab, setTab] = useState<'' | 'accounts' | 'boxes' | 'others'>('');
+  const [n, setN] = useState({ accounts: 0, boxes: 0, others: 0 });
+  const count = useCallback(() => api<{ n: number; boxes: number; others: number }>('/api/admin/accounts/count').then((r) => { const x = { accounts: r.n - r.boxes - r.others, boxes: r.boxes, others: r.others }; setN(x); return x; }), []);
+  useEffect(() => { count().then((r) => setTab((t) => t || (r.accounts ? 'accounts' : r.boxes ? 'boxes' : r.others ? 'others' : 'accounts')), () => setTab((t) => t || 'accounts')); }, [count]);
+  const label = (text: string, fresh: number) => (fresh ? `${text} (${fresh})` : text);
   const changed = useCallback(() => { count().catch(() => { /* العدد وحده: يبقى القديم */ }); }, [count]);
   if (!tab) return <SkeletonList rows={8} />;
   return (
     <>
-      <Segmented label="حسابات أو صناديق" value={tab} onChange={setTab} options={[{ value: 'accounts', label: label('المصاريف', n.accounts) }, { value: 'boxes', label: label('الصناديق', n.boxes) }]} />
-      <div className="mt-3">{tab === 'boxes' ? <BoxesTab onChanged={changed} /> : <AccountsTab onChanged={changed} />}</div>
+      <Segmented label="حسابات أو صناديق" value={tab} onChange={setTab} options={[{ value: 'accounts', label: label('المصاريف', n.accounts) }, { value: 'boxes', label: label('الصناديق', n.boxes) }, { value: 'others', label: label('الأخرى', n.others) }]} />
+      <div className="mt-3">{tab === 'boxes' ? <BoxesTab onChanged={changed} /> : tab === 'others' ? <OthersTab onChanged={changed} /> : <AccountsTab onChanged={changed} />}</div>
     </>
   );
 }
+
+// قراءة واحدة من زوهو للمصاريف وللحسابات الأخرى، فالتنبيه واحد
+export const ChartNote = ({ problem }: { problem: Problem }) => (
+  problem === 'denied' ? <Note tone="warn" className="mt-2">رمز زوهو لا يسمح بعد بقراءة قائمة الحسابات، فلا ترى هنا ما أُضيف في زوهو. المفتوحة تعمل كما هي. جدّد الرمز بالصلاحية <Ltr>ZohoBooks.accountants.READ</Ltr> ثم حدّث القائمة.</Note>
+    : problem ? <Note tone="warn" className="mt-2">تعذّرت قراءة الحسابات من زوهو. هذه آخر قائمة وصلت.</Note> : null
+);
 
 function AccountsTab({ onChanged }: { onChanged: () => void }) {
   const [data, setData] = useState<Data | null>(null);
@@ -105,8 +113,7 @@ function AccountsTab({ onChanged }: { onChanged: () => void }) {
         <RefreshButton busy={busy} loadedAt={data.ok_at} onClick={() => load(true)} />
       </div>
       {error ? <ErrorBox>{error}</ErrorBox> : null}
-      {data.problem === 'denied' ? <Note tone="warn" className="mt-2">رمز زوهو لا يسمح بعد بقراءة قائمة الحسابات، فلا ترى هنا ما أُضيف في زوهو. المفتوحة تعمل كما هي. جدّد الرمز بالصلاحية <Ltr>ZohoBooks.accountants.READ</Ltr> ثم حدّث القائمة.</Note>
-        : data.problem ? <Note tone="warn" className="mt-2">تعذّرت قراءة الحسابات من زوهو. هذه آخر قائمة وصلت.</Note> : null}
+      <ChartNote problem={data.problem} />
 
       {fresh.length ? (
         <section className={`mt-4 ${ASK_BOX}`} data-new-accounts>

@@ -4,18 +4,24 @@ import { HttpError } from '../http';
 import { isReconciled, LOCKED } from './reconciled';
 import type { Removed } from './zohoexpense';
 
-// المصروف الشخصي لأمين وإسماعيل (بموافقة ZEKRI يوم 1/1/2027): سحب شريك، فلا يمسّ مصاريف الشركة.
+// المصروف الشخصي للشريك (أمين وإسماعيل بموافقة ZEKRI يوم 1/1/2027): سحب شريك، فلا يمسّ مصاريف الشركة.
 // تحويل (transfer_fund) من صندوقه إلى حسابه الجاري (455) إن كفاه رصيده كله، وإلا فالمبلغ كله إلى تسبيقه (456) بعد موافقة المدير.
 // التسجيل والموافقة والقفل في cashexpense.ts، وهنا ما يُقرأ ويُكتب في زوهو. لا إعادة تلقائية بعد الإنشاء أو الحذف.
 
 export const PERSONAL = 'شخصي';
 
-// بالصندوق لا باسم المستخدم: الربط يختاره المدير وحده
-const PARTNERS: Record<string, { current: string; advance: string }> = {
-  '7418406000000000361': { current: '7418406000001453651', advance: '7418406000001380096' },   // Amine: 455-01 و456-01
-  '7418406000000260478': { current: '7418406000001453904', advance: '7418406000001380080' },   // Smail: 455-07 و456-05
-};
-export const partnerOf = (box: string): { current: string; advance: string } | undefined => PARTNERS[box];
+// من له مصروف شخصي وحساباه، ومن يدفع الراتب (salary.ts): يختاره المدير من صفحة الموظف (2/1/2027، بموافقة ZEKRI)، لا من الشيفرة.
+// حساب صار أباً أو أُوقف في زوهو لا يُسجَّل فيه: لا مصروف شخصي حتى يختار المدير غيره
+export interface Pay { partner?: { current: string; advance: string }; salary: boolean }
+export async function payOf(env: Env, user: number | null): Promise<Pay> {
+  const u = await env.DB.prepare(
+    'SELECT partner_current AS current, partner_advance AS advance, pays_salary AS salary, (SELECT COUNT(*) FROM other_accounts a WHERE a.account_id IN (u.partner_current, u.partner_advance) AND a.active = 1 AND a.is_group = 0) AS live FROM users u WHERE u.id = ?',
+  ).bind(user).first<{ current: string | null; advance: string | null; salary: number; live: number }>();
+  return { salary: !!u?.salary, ...(u?.current && u.advance && u.live === 2 ? { partner: { current: u.current, advance: u.advance } } : {}) };
+}
+// الجاري من 455 والتسبيق من 456: بهما يُعرف السحب في حركات الصندوق أيضاً (sameToday)
+export const isCurrent = (code: string) => code.startsWith('455-');
+export const isAdvance = (code: string) => code.startsWith('456-');
 
 const ID_RE = /^\d{10,25}$/;
 const str = (v: unknown) => String(v ?? '').trim();

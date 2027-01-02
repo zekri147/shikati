@@ -23,6 +23,7 @@ type Option = { id: string; title: string; confirmer?: string | null; safe?: boo
 type Boxes = { from: { id: string; balance: number; held: number; available: number } | null; boxes: Option[]; accounts?: Option[] };
 type Preview = { from: string; to: string; direct: boolean; account: boolean; confirmer: string | null; held: number; balance: number | null; after: number | null; to_after: number | null };
 
+const FOOT = 'ما لا تجده هنا تفتحه من «الإدارة»، ثم «الحسابات والصناديق».';
 const boxMeta = (o: Option) => (o.account ? null : o.balance !== undefined ? <Amount value={o.balance} /> : o.confirmer ? null : 'يؤكده المدير');
 // للمدير: أحد الطرفين خزنة، أو يسلّم من صندوقه هو إلى موظف، أو صندوق وحساب آخر
 const canPair = (from: Option, to: Option) => from.id !== to.id && !to.closed && (from.account ? !to.account : !!(to.account || from.safe || to.safe || (from.mine && to.staff)));
@@ -79,8 +80,8 @@ function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Sav
           </>
         )}
       </div>}>
-      {any ? <PickField meta={boxMeta} empty={NO_BOX} label="من" placeholder="اختر الصندوق أو الحساب" value={from} options={all} onChange={(o) => { setFrom(o); if (to && !canPair(o, to)) setTo(null); }} /> : null}
-      <PickField meta={boxMeta} empty={NO_BOX} label={any ? 'إلى' : 'المستلم'} placeholder={any ? 'اختر الصندوق أو الحساب' : 'اختر لمن سلّمت النقد'} value={to} options={targets} onChange={setTo} />
+      {any ? <PickField meta={boxMeta} empty={NO_BOX} foot={FOOT} label="من" placeholder="اختر الصندوق أو الحساب" value={from} options={all} onChange={(o) => { setFrom(o); if (to && !canPair(o, to)) setTo(null); }} /> : null}
+      <PickField meta={boxMeta} empty={NO_BOX} foot={isAdmin ? FOOT : undefined} label={any ? 'إلى' : 'المستلم'} placeholder={any ? 'اختر الصندوق أو الحساب' : 'اختر لمن سلّمت النقد'} value={to} options={targets} onChange={setTo} />
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       <TextLine label="ملاحظة (اختيارية)" maxLength={100} value={note} onChange={setNote} />
       <RecordError rec={rec} />

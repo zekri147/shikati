@@ -24,7 +24,8 @@ const LIST = '#admin/users';
 
 type Account = { id: string; name: string; group: string; all: boolean; on: boolean };
 type BoxLine = { id: string; name: string; safe: boolean; all: boolean; give: boolean; view: boolean };
-type Access = { last_login: string; box: { id: string; name: string; balance: number | null; branch: string } | null; accounts: Account[]; boxes: BoxLine[] | null };
+type Access = { last_login: string; box: { id: string; name: string; balance: number | null; branch: string } | null; accounts: Account[]; boxes: BoxLine[] | null;
+  personal: { current: string; advance: string; name: string; stale: boolean } | null; salary: boolean; currents: { id: string; name: string }[]; advances: { id: string; name: string }[] };
 type Free = { id: string; name: string; open: boolean };
 
 const freeBoxes = async (uid = 0): Promise<Free[]> =>
@@ -179,6 +180,18 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
         run: async (account, branch) => { await post('box', { account, branch }); await then(account ? 'رُبط الصندوق' : 'أُلغي ربط الصندوق'); } });
     } catch (e) { toast(errText(e), 'err'); }
   };
+  // المصروف الشخصي ودفع الراتب (2/1/2027، بموافقة ZEKRI): كلاهما يكتب في زوهو من صندوقه، فيُفتح ببطاقة تذكر أثره
+  const askPersonal = () => {
+    const list = (l: { id: string; name: string }[]) => l.map((x) => ({ value: x.id, label: x.name }));
+    setAsk({ title: 'المصروف الشخصي لـ ' + u.display_name, okText: 'احفظ',
+      text: 'يسجّل ما يأخذه لنفسه من صندوقه: فوراً على حسابه الجاري إن كفاه رصيده، وإلا ينتظر موافقتك ويُحسب على تسبيقه. لا يمسّ مصاريف الشركة.',
+      choices: { label: 'حسابه الجاري في زوهو', value: a.personal && a.currents.some((x) => x.id === a.personal!.current) ? a.personal.current : '', options: [{ value: '', label: 'دون مصروف شخصي' }, ...list(a.currents)] },
+      also: { label: 'حساب تسبيقه', value: a.personal && a.advances.some((x) => x.id === a.personal!.advance) ? a.personal.advance : '', options: [{ value: '', label: 'اختر حساب تسبيقه' }, ...list(a.advances)] },
+      run: async (current, advance) => { await post('pay', { current, advance }); await then(current ? 'حُفظ حساباه' : 'لا مصروف شخصي له بعد الآن'); } });
+  };
+  const askSalary = (on: boolean) => setAsk({ title: `${on ? 'دفع' : 'إيقاف دفع'} راتب سمير`, danger: !on, okText: on ? 'اسمح له بالدفع' : 'أوقف الدفع',
+    text: on ? `يدفع ${u.display_name} راتب سمير من صندوقه: فوراً حتى ما بقي له، وفوقه بموافقتك. يُسجَّل مصروفاً في زوهو ويصلك إشعار.` : `لن يجد ${u.display_name} «راتب سمير» حين يصرف. ما دفعه من قبل يبقى كما هو.`,
+    run: async () => { await post('pay', { salary: on }); await then(on ? 'صار يدفع الراتب' : 'أُوقف دفع الراتب'); } });
   const left = a.box?.balance ? ` في صندوقه ${a.box.balance.toLocaleString('en-US').replace(/,/g, ' ')} DA: استلمها منه أولاً.` : '';
 
   return (
@@ -201,6 +214,11 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
             <Line title="يصرف في" sub={`${accountsWord(common)} للجميع${mine ? `، و${mine} له` : ''}`} onClick={() => setKind('account')} />
             <Line title="يسلّم إلى" disabled={!a.boxes} sub={!a.boxes ? unread : gives.length ? names(gives) : 'لا أحد'} onClick={() => setKind('give')} />
             <Line title="يرى رصيد" disabled={!a.boxes} sub={!a.boxes ? unread : views.length ? <>{a.box ? 'صندوقه، و' : ''}{names(views)}</> : a.box ? 'صندوقه وحده' : 'لا شيء'} onClick={() => setKind('view')} />
+            <Line title="مصروفه الشخصي" sub={!a.personal ? 'لا' : a.personal.stale ? <span className="text-warning">أحد حسابيه صار أباً أو أُوقف في زوهو. اختر غيره.</span> : <>على <bdi>{a.personal.name}</bdi></>} onClick={askPersonal} />
+            <li data-salary className="flex min-h-15 items-center justify-between gap-3 py-2">
+              <span className="min-w-0"><span className="block font-semibold">يدفع راتب سمير</span><span className="block text-sm text-muted">من صندوقه، حتى ما بقي له</span></span>
+              <Switch label="يدفع راتب سمير" on={a.salary} words={['يدفع', 'لا']} onChange={askSalary} />
+            </li>
           </>}
         </ul>
         {boss ? <p className="mb-0 mt-2 text-sm text-muted">المدير يصرف في كل حساب مفتوح، ويسلّم إلى كل الصناديق ويراها.</p> : null}
@@ -321,6 +339,7 @@ export function NewUser() {
               <p className="m-0 font-semibold">ما سيراه {name || 'الموظف الجديد'}</p>
               <p className="mb-0 mt-1 text-sm text-muted">{opens.length ? opens.map((s) => SECTION_TEXT[s].title).join('، و') : 'لا قسم مفتوحاً'}.
                 {box ? spends != null ? ` يصرف في ${accountsWord(spends)}، ويسلّم إلى ${gives ? boxesWord(gives) : 'لا أحد'}.` : like ? ' جارٍ قراءة حساباته…' : ' يصرف في الحسابات المفتوحة للجميع، ويسلّم إلى الصناديق المفتوحة للجميع.' : ' دون صندوق، فلا يسجّل نقداً.'}</p>
+              {peer && (peer.personal || peer.salary) ? <p className="mb-0 mt-2 text-sm text-muted">ولا يأخذ من {like?.display_name} {[peer.personal ? 'المصروف الشخصي' : '', peer.salary ? 'دفع راتب سمير' : ''].filter(Boolean).join(' ولا ')}: يُفتح ذلك من صفحته.</p> : null}
               {opens.includes('vendors') ? <p className="mb-0 mt-2 text-sm font-semibold text-warning">ومنها «للموردين»، مثل {like?.display_name}: يُنشئ دفعات مورد في زوهو. أغلقه من صفحته إن لم ترده له.</p> : null}
             </div>
           </>
