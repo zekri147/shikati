@@ -359,12 +359,15 @@ r = await boss('/api/m/box/close/zoho', { action: 'sync' });
 ok('ومطابقته من صندوقه دون أن يسمّيه، والتراجع بالاسم وحده', r.s === 200 && (await boss('/api/m/box/close/zoho', { action: 'undo' })).s === 404, r);
 const mineX = (await myBox()).expenses.find((x) => x.amount === 30000);
 ok('ويحذف ما سجّله', (await boss('/api/m/box/expenses/undo', { id: mineX.id })).s === 200 && (await myBox()).balance === 97100 && (await myBox()).close.state === 'changed');
-// مصروفه الشخصي (2/1/2027): في هذا الخادم له 30 000 في حسابه الجاري
+// مصروفه الشخصي (2/1/2027): في هذا الخادم له 130 000 في حسابه الجاري، وسلفة 100 000 في فرعه، فالباقي له 30 000
 const ZCUR = '7418406000001453876', ZADV = '7418406000001380088', mineZ = (amount) => mineP(amount, {}, boss);
 ok('المصروف الشخصي للمدير: مغلق دون حسابيه، ولا يأخذ حساب غيره، ولا الراتب', (await boss('/api/m/box/expense/options')).d.personal === false && (await mineZ(100)).s === 403 && (await setPay(bid, { current: CUR, advance: ZADV })).s === 409 && (await setPay(bid, { salary: true })).s === 400);
 ok('وبعد اختيارهما يجده في «صرفت»', (await setPay(bid, { current: ZCUR, advance: ZADV })).s === 200 && (await boss('/api/m/box/expense/options')).d.personal === true && (await access(bid)).personal.current === ZCUR);
+await credit('chart');
+ok('والسلفة مطروحة من أي طريق قُرئ الرصيد', /Current/.test((await boss('/api/m/box/expense/preview', { kind: 'personal', amount: 30000, note: 'مصروف البيت' })).d.onto) && /Advance/.test((await boss('/api/m/box/expense/preview', { kind: 'personal', amount: 30001, note: 'مصروف البيت' })).d.onto));
+await credit('direct');
 const z0 = (await funds()).length, rz = await pushedTo('boss'), seeZ = async (amount) => (await boss('/api/m/box/expense/preview', { kind: 'personal', amount, note: 'مصروف البيت' })).d;
-ok('والحساب مكتوب قبل التأكيد: الجاري إن كفاه، وإلا التسبيق، دون موافقة', /Current Account – Zakaria/.test((await seeZ(20000)).onto) && /Advance – Zakaria/.test((await seeZ(30001)).onto) && (await seeZ(30001)).approval === false);
+ok('والحساب مكتوب قبل التأكيد: الجاري إن كفاه ما بقي بعد السلفة، وإلا التسبيق، دون موافقة', /Current Account – Zakaria/.test((await seeZ(20000)).onto) && /Advance – Zakaria/.test((await seeZ(30001)).onto) && (await seeZ(30001)).approval === false);
 r = [await mineZ(20000), await mineZ(10001)];
 fs1 = (await funds()).slice(z0);
 ok('ويُسجَّل فوراً: تحويلان من صندوقه، الأول إلى الجاري وما لم يكفه إلى التسبيق، ولا إشعار له', r.every((x) => x.s === 200 && x.d.state === 'done') && fs1.map((f) => f.to_account_id).join() === [ZCUR, ZADV].join() && fs1.every((f) => f.from_account_id === OWN) && (await myBox()).balance === 67099 && (await pushedTo('boss')) === rz, [r, fs1]);

@@ -44,6 +44,14 @@ export async function creditOf(env: Env, account: string, what = 'الحساب �
     : `تعذّرت قراءة رصيد ${what} من زوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.`);
 }
 
+// ما بقي للشريك: رصيد حسابه الجاري ومعه فروعه، فسلفة أعطاها (455-08A تحت 455-08، رصيدها سالب) مطروحة منه (2/1/2027، بطلب ZEKRI).
+// رصيد الحساب في زوهو لا يشمل فروعه. وإن لم يُقرأ رصيد أحدها فلا يُسجَّل شيء
+export async function partnerCredit(env: Env, account: string): Promise<number> {
+  const { results } = await env.DB.prepare('SELECT account_id FROM other_accounts WHERE parent_id = ? AND active = 1').bind(account).all<{ account_id: string }>();
+  const all = await Promise.all([account, ...results.map((r) => r.account_id)].map((id) => creditOf(env, id)));
+  return Math.round(all.reduce((t, n) => t + n, 0) * 100) / 100;
+}
+
 export async function createDrawing(env: Env, x: { box: string; to: string; amount: number; date: string; description: string }): Promise<{ id: string } | { refused: string } | { unknown: true }> {
   let r;
   try {
