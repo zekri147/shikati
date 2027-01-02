@@ -31,7 +31,8 @@ interface Row {
   account_id: string; name: string; code: string; type: string; parent_id: string; parent_name: string; access: Access; hint: string; seen: number;
 }
 const COLS = 'a.account_id, a.name, a.code, a.type, a.parent_id, a.parent_name, a.access, a.hint, a.seen';
-// حساب الأب (له فروع في زوهو) مغلق دائماً ولا يُعرض: لا يُسجَّل إلا في الفرع (قاعدة ZEKRI يوم 1/1/2027)
+// حساب الأب مغلق دائماً ولا يُعرض: لا يُسجَّل إلا في فروعه (قاعدة ZEKRI يوم 1/1/2027).
+// والأب هو الحساب الأول وحده (2/1/2027): حساب فرعي تحته فرع آخر ليس أباً، فيُسجَّل فيه كغيره
 const LIVE = 'a.active = 1 AND a.is_group = 0';
 const ID_RE = /^\d{10,25}$/;
 const HINT_MAX = 80;
@@ -132,7 +133,7 @@ export async function syncAccounts(env: Env): Promise<Sync> {
   const parents = new Set(chart.map((a) => str(a.parent_account_id)));
   const row = (a: ZAccount) => ({
     id: str(a.account_id), name: str(a.account_name), code: str(a.account_code), type: str(a.account_type), pid: str(a.parent_account_id), pname: str(a.parent_account_name),
-    grp: a.is_child_present || parents.has(str(a.account_id)) ? 1 : 0, sys: a.is_system_account ? 1 : 0,
+    grp: !str(a.parent_account_id) && (a.is_child_present || parents.has(str(a.account_id))) ? 1 : 0, sys: a.is_system_account ? 1 : 0,
   });
   const data = JSON.stringify(typed((t) => TYPES.includes(t)).map(row).map((a) => ({ ...a, calm: a.grp || lockOf({ account_id: a.id, type: a.type }) ? 1 : 0 })));
   // أول قراءة: كل ما في زوهو قديم، فلا يُعلَن أنه جديد. وما لم يعد في القائمة أُوقف أو حُذف، ويبقى قرار المدير محفوظاً إن عاد
