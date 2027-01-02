@@ -9,7 +9,7 @@ import { heldOf, heldSql, writingOf } from './boxheld';
 import { admins, freshBoxes } from './cashhandover';
 import { parseImage } from './ocr';
 import { otherAccounts } from './cashaccounts';
-import { createDrawing, creditOf, payOf, PERSONAL, removeDrawing } from './personal';
+import { createDrawing, partnerCredit, payOf, PERSONAL, removeDrawing } from './personal';
 import { accountOf, kindsFor, stillOpen } from './expenseaccounts';
 import { owedToSamir, SALARY } from './salary';
 import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } from './zohoexpense';
@@ -122,7 +122,7 @@ async function drawable(env: Env, account: string, except = '') {
   const s = await env.DB.prepare(
     "SELECT COALESCE(SUM(CASE WHEN state != 'done' THEN amount END), 0) AS open, COALESCE(SUM(CASE WHEN state = 'done' THEN amount END), 0) AS done FROM cash_expenses WHERE COALESCE(to_account, account_id) = ? AND request_id != ? AND state IN ('pending', 'unknown', 'done')",
   ).bind(account, except).first<{ open: number; done: number }>();
-  return { credit: await (account === SALARY.account ? owedToSamir(env) : creditOf(env, account)), open: s?.open || 0, done: s?.done || 0 };
+  return { credit: await (account === SALARY.account ? owedToSamir(env) : partnerCredit(env, account)), open: s?.open || 0, done: s?.done || 0 };
 }
 const short = (held: number) => new HttpError(409, held > 0
   ? 'المبلغ أكبر من المتاح في صندوقك: جزء من رصيده في تسليم أو مصروف لم ينتهِ بعد.' : 'المبلغ أكبر من رصيد صندوقك. لا يُسجَّل مصروف بنقد ليس فيه.');
