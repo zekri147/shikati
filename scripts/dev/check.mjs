@@ -422,11 +422,12 @@ ok('وما أُوقف في زوهو يختفي', !(await kindIds(amine)).include
 // حساب الأب: مغلق دائماً، ولو كان مفتوحاً قبل أن يصير أباً
 const RENT = '7418406000013557088', CHILD = '7418406000019000003';
 ok('حساب الأب لا يُعرض ولا يُفتح ولا يُسجَّل فيه', !(await accounts()).accounts.some((a) => a.id === RENT) && (await boss(acc(RENT), { access: 'all' })).s === 404 && (await tryKind(boss, RENT)).s === 403 && (await tryKind(amine, RENT)).s === 403);
-await boss(acc(DIGITAL), { access: 'all' });
-await chartNow(`new/${CHILD}/${DIGITAL}/${encodeURIComponent('Hosting')}`); r = await accounts();
-ok('مفتوح صار أباً: يُغلق، وفرعه الجديد مغلق', !r.accounts.some((a) => a.id === DIGITAL) && r.accounts.find((a) => a.id === CHILD).access === 'closed' && (await tryKind(amine, DIGITAL)).s === 403);
+const TOP = '7418406000000000460';   // حساب أول بلا فروع
+await boss(acc(TOP), { access: 'all' });
+await chartNow(`new/${CHILD}/${TOP}/${encodeURIComponent('Hosting')}`); r = await accounts();
+ok('مفتوح صار أباً: يُغلق، وفرعه الجديد مغلق', !r.accounts.some((a) => a.id === TOP) && r.accounts.find((a) => a.id === CHILD).access === 'closed' && (await tryKind(amine, TOP)).s === 403);
 await chartNow('gone/' + CHILD); r = await accounts();
-ok('ولا يعود مفتوحاً وحده إن حُذف فرعه', r.accounts.find((a) => a.id === DIGITAL).access === 'closed' && (await tryKind(amine, DIGITAL)).s === 403);
+ok('ولا يعود مفتوحاً وحده إن حُذف فرعه', r.accounts.find((a) => a.id === TOP).access === 'closed' && (await tryKind(amine, TOP)).s === 403);
 // طلب ينتظر الموافقة وأُغلق حسابه بعده
 const waitId = randomUUID();
 await amine('/api/m/box/expense', { request_id: waitId, kind: OFFICE, amount: 20001, note: 'ورق', image });
@@ -514,16 +515,23 @@ ok('حساب جديد في زوهو: مغلق في مجموعته، ويُنبَ
 await oth(NEWPAY, true);
 ok('وبعد فتحه يُحوَّل إليه', (await picks()).includes(NEWPAY) && (await boss('/api/admin/accounts/count')).d.others === 0);
 await chartNow(`other/${KID}/${NEWPAY}/${encodeURIComponent('Karim – Bonus')}?code=421-05A`); await others();
-ok('مفتوح صار أباً: يُغلق', !(await picks()).includes(NEWPAY) && (await pay({ to: NEWPAY, amount: 12 })).s === 409);
-await boss('/api/admin/others/seen', { ids: [KID] });
+ok('فرعي مفتوح صار تحته فرع: ليس أباً، فيبقى مفتوحاً، وفرعه الجديد مغلق', (await picks()).includes(NEWPAY) && !(await picks()).includes(KID));
+const SADAKA = '7418406000001101145', SAD1 = '7418406000019600004';
+await chartNow(`other/${SAD1}/${SADAKA}/${encodeURIComponent('Sadaka – Ramadan')}?code=457-03A`);
+r = (await picks()).includes(SADAKA); await others();
+ok('وحساب أول مفتوح صار أباً: يُغلق', r && !(await picks()).includes(SADAKA) && (await pay({ to: SADAKA, amount: 12 })).s === 409);
+await boss('/api/admin/others/seen', { ids: [KID, SAD1] });
 ok('وما أبقاه مغلقاً لا يُنبَّه إليه ثانية', (await boss('/api/admin/accounts/count')).d.others === 0 && !(await picks()).includes(KID));
-// حساب الشريك صار أباً: يتوقف مصروفه الشخصي حتى يختار المدير غيره
-const SUB = '7418406000019600003';
+// سلفة تحت حساب الشريك الجاري (2/1/2027، بطلب ZEKRI): الحساب فرعي، فلا يتوقف مصروفه الشخصي
+const SUB = '7418406000019600003', AZ = '7418406000001453916';
 await chartNow(`other/${SUB}/${CUR}/${encodeURIComponent('Amin – Loan')}?code=455-01A`); await others();
 r = (await boss(`/api/admin/users/${uid}/access`)).d;
-ok('حساب شريك صار أباً: لا مصروف شخصي، ويُقال للمدير', r.personal.stale && !r.currents.some((a) => a.id === CUR) && (await amine('/api/m/box/expense/options')).d.personal === false && (await mineP(77)).s === 403, r.personal);
-await chartNow('gone/' + SUB); await others();
-ok('ويعود حين يزول فرعه', (await amine('/api/m/box/expense/options')).d.personal === true);
+ok('حساب شريك صار تحته فرع: مصروفه الشخصي يعمل', !r.personal.stale && r.currents.some((a) => a.id === CUR) && (await amine('/api/m/box/expense/options')).d.personal === true, r.personal);
+await chartNow('gone/' + SUB);
+await setPay(uy, { current: AZ, advance: '7418406000001380296' }); await chartNow('gone/' + AZ); await others();
+r = (await access(uy)).personal;
+ok('وحساب شريك أُوقف في زوهو: لا مصروف شخصي، ويُقال للمدير', r.stale && (await yacine('/api/m/box/expense/options')).d.personal === false && (await mineP(77, {}, yacine)).s === 403, r);
+await setPay(uy, { current: '' });
 
 // ——— صفحة الموظف، وموظف جديد «يعمل مثل» (1/1/2027) ———
 const allow = (id, kind, what, on, who = boss) => who(`/api/admin/users/${id}/access`, { kind, id: what, on });
