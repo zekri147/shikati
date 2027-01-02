@@ -27,7 +27,7 @@ const PHOTO_SIDE = 1400;
 type Pick = { id: string; title: string; hint?: string | null };
 type Kind = Pick & { cars: Pick[] | null };
 type Options = { available: number; held: number; limit: number | null; photo_from: number; note_min: number; personal: boolean; salary: boolean; kinds: Kind[] };
-type Preview = { label: string; approval: boolean; repeated: number; owed: number | null; after: number };
+type Preview = { label: string; approval: boolean; repeated: number; owed: number | null; onto: string | null; after: number };
 
 const PERSONAL: Kind = { id: 'personal', title: 'مصروفي الشخصي', hint: 'على حسابك، لا على الشركة', cars: null };
 const SALARY: Kind = { id: 'salary', title: 'راتب سمير', hint: null, cars: null };
@@ -95,7 +95,7 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
         : salary ? (
           <p className="-mt-2 mb-0 text-sm text-muted">{owed === undefined ? 'جارٍ قراءة ما بقي له…' : owed === null ? 'تعذّرت قراءة ما بقي له.' : owed > 0 ? <>بقي له <Amount value={owed} className="font-semibold text-foreground" /></> : 'لم يبقَ له شيء من راتبه.'}
             {typeof owed === 'number' && (!owed || (value && value > owed)) ? <span className="block">{owed ? 'المبلغ فوق ما بقي له' : 'أي مبلغ الآن'}، ينتظر موافقة المدير.</span> : null}</p>
-        ) : personal ? isAdmin ? null : <p className="-mt-2 mb-0 text-sm text-muted">إن كان أكبر من رصيد حسابك الجاري، ينتظر موافقة المدير.</p>
+        ) : personal ? <p className="-mt-2 mb-0 text-sm text-muted">إن كان أكبر من رصيد حسابك الجاري، {isAdmin ? 'يُحسب كله على تسبيقك' : 'ينتظر موافقة المدير'}.</p>
         : data?.limit && value && value > data.limit ? <p className="-mt-2 mb-0 text-sm text-muted">فوق <Amount value={data.limit} />: ينتظر موافقة المدير.</p> : null}
       {salary ? null : <TextLine label={personal ? 'الوصف: فيمَ صرفته' : 'الوصف: ماذا دفعت ولمن'} field="الوصف" maxLength={150} value={note} onChange={setNote} />}
       {personal || salary ? null : <ReceiptShot image={image} must={mustPhoto} from={data?.photo_from || 5000} onImage={setImage} onError={rec.setError} />}
@@ -111,6 +111,7 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="المبلغ"><Amount value={value} className="font-display text-lg" /></KV>
             <KV label="النوع"><bdi>{personal ? PERSONAL.title : confirm.label}</bdi></KV>
+            {confirm.onto ? <KV label="يُحسب على"><bdi>{confirm.onto}</bdi></KV> : null}
             {salary ? null : <KV label="الوصف"><bdi>{note.trim()}</bdi></KV>}
             {confirm.owed === null ? null : <KV label={confirm.approval ? 'ما بقي لسمير' : 'يبقى لسمير بعده'}><Amount value={confirm.approval ? confirm.owed : confirm.owed - value} /></KV>}
             {personal || salary ? null : <KV label="صورة الوصل">{image ? 'موجودة' : 'دون صورة'}</KV>}
@@ -118,7 +119,7 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
           </dl>
           <p className="text-sm text-muted">{confirm.approval
             ? (personal ? 'المبلغ فوق رصيد حسابك الجاري. ' : salary ? 'المبلغ فوق ما بقي لسمير من راتبه. ' : '') + 'يصل إشعار إلى المدير ليوافق أو يرفض. لا يُسجَّل شيء في زوهو قبل موافقته، ويبقى المبلغ محجوزاً من المتاح لك.'
-            : (personal ? `يُحسب على حسابك${isAdmin ? '' : ' الجاري، ويعلم به المدير'}. ` : salary ? 'يصل إشعار إلى المدير. ' : '') + `يخرج المبلغ من صندوقك الآن، وتستطيع حذفه ${isAdmin ? 'متى شئت' : 'اليوم فقط'}: المسه في قائمة الصندوق.`}</p>
+            : (personal ? isAdmin ? 'لا يُحسب على مصاريف الشركة. ' : 'يُحسب على حسابك الجاري، ويعلم به المدير. ' : salary ? 'يصل إشعار إلى المدير. ' : '') + `يخرج المبلغ من صندوقك الآن، وتستطيع حذفه ${isAdmin ? 'متى شئت' : 'اليوم فقط'}: المسه في قائمة الصندوق.`}</p>
         </RecordConfirm>
       ) : null}
     </RegisterShell>

@@ -130,7 +130,7 @@ export const OTHER_CHART = [
   ["7418406000001453896", "455-06", "Partner Current Account – Mustapha (Drawings – Mustapha)", "other_current_liability", "7418406000001453884"],
   ["7418406000001453904", "455-07", "Partner Current Account – Smail", "other_current_liability", "7418406000001453884"],
   ["7418406000001453876", "455-08", "Partner Current Account – Zakaria (Drawings – Zakaria)", "other_current_liability", "7418406000001453884"],
-  ["7418406000004453924", "455-08A", "Zakaria – Loan to Ismail (Self ILA ISMAIL)", "other_current_liability", "7418406000001453876"],
+  ["7418406000004453924", "455-08A", "Zakaria – Loan to Ismail (Self ILA ISMAIL)", "other_current_liability", "7418406000001453884"],
   ["7418406000001380072", "456", "Partner Advances (Masarif)", "other_asset", ""],
   ["7418406000001380096", "456-01", "Partner Advance – Amine (Masarif Amine)", "other_asset", "7418406000001380072"],
   ["7418406000001380296", "456-02", "Partner Advance – Azzedine (Masarif Azzedine)", "other_asset", "7418406000001380072"],
