@@ -8,7 +8,7 @@ import { countHandovers, handleHandover, handleHandoverAct, handleHandoverPrevie
 import { countExpenses, expenseOptions, expensePhoto, expenseRows, handleExpense, handleExpenseAct, handleExpensePreview, handleExpenseUndo, listExpenses, salaryOwed } from './cashexpense';
 import { heldOf } from './boxheld';
 import { boxRules, NEW_BOX, ownBoxes, type Rule } from './boxaccess';
-import { closeOf, closeStates, countCloses, gapRows, handleClose, handleCloseDecide, handleCloseZoho } from './boxclose';
+import { closeHistory, closeOf, closeStates, countCloses, gapDetail, gapRows, handleClose, handleCloseDecide, handleCloseOpen, handleCloseZoho, handleGrace } from './boxclose';
 import { handleReceipt, handleReceiptPreview, handleReceiptUndo, listReceipts, receiptRows, searchReceiptCustomers } from './cashreceipt';
 
 // قسم «الصندوق» (26/12/2026، بموافقة ZEKRI على الخطة): رصيد كل صندوق نقدي وحركاته، قراءة من زوهو.
@@ -232,7 +232,12 @@ export const boxModule: AppModule = {
     // إقفال اليوم: عدّ الموظف، وقرار المدير في الفرق (boxclose.ts)
     if (req.method === 'POST' && subpath === '/close') return handleClose(req, env, user);
     if (req.method === 'POST' && subpath === '/close/decide') return handleCloseDecide(req, env, user);
-    // مطابقته في زوهو، والتراجع عنها (boxreconcile.ts)
+    if (req.method === 'GET' && subpath === '/close/gap') return gapDetail(env, user, Number(new URL(req.url).searchParams.get('id')));
+    if (req.method === 'POST' && subpath === '/close/grace') return handleGrace(req, env, user);
+    // آخر مطابقة وما قبلها، وفتح آخرها للتصحيح
+    if (req.method === 'GET' && subpath === '/close/history') return closeHistory(env, user, new URL(req.url).searchParams.get('account') || '');
+    if (req.method === 'POST' && subpath === '/close/open') return handleCloseOpen(req, env, user);
+    // مطابقته في زوهو (boxreconcile.ts)
     if (req.method === 'POST' && subpath === '/close/zoho') return handleCloseZoho(req, env, user);
     if (req.method === 'GET' && subpath === '/close/count') return countCloses(env, user);
     throw new HttpError(404, 'غير موجود.');

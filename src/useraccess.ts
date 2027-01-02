@@ -12,8 +12,8 @@ import { openDefaults } from './sections';
 // صفحة الموظف (1/1/2027، بموافقة ZEKRI): كل ما يراه ويسجّل فيه في مكان واحد، ونموذج الموظف الجديد «يعمل مثل».
 // لا إذن خاص بها (2/1/2027): ما يتغيّر من صفحته هو نفسه ما يتغيّر من صفحة الحساب أو الصندوق. صناديقه تُحفظ بـ ‎/boxes/:id (boxaccess.ts). لا كتابة في زوهو هنا.
 
-type Who = Pick<User, 'id' | 'username' | 'display_name' | 'role'> & { active: number; branch: string | null; partner_current: string | null; partner_advance: string | null; pays_salary: number };
-const find = (env: Env, id: number) => env.DB.prepare('SELECT id, username, display_name, role, branch, active, partner_current, partner_advance, pays_salary FROM users WHERE id = ?').bind(id).first<Who>();
+type Who = Pick<User, 'id' | 'username' | 'display_name' | 'role'> & { active: number; branch: string | null; partner_current: string | null; partner_advance: string | null; salary_account: string | null; pays_salary: number };
+const find = (env: Env, id: number) => env.DB.prepare('SELECT id, username, display_name, role, branch, active, partner_current, partner_advance, salary_account, pays_salary FROM users WHERE id = ?').bind(id).first<Who>();
 
 // GET /api/admin/users/:id/access
 export async function userAccess(env: Env, id: number): Promise<Response> {
@@ -37,6 +37,9 @@ export async function userAccess(env: Env, id: number): Promise<Response> {
       current: u.partner_current, advance: u.partner_advance, name: others.get(u.partner_current)?.title || '',
       stale: [u.partner_current, u.partner_advance].some((x) => { const a = others.get(x); return !a || !usable(a.row); }),
     } : null,
+    // حساب راتبه هو: عليه يُسجَّل نقص صندوقه بعد موافقة المدير
+    wage: u.salary_account ? { id: u.salary_account, name: others.get(u.salary_account)?.title || '', stale: !wageAccounts(others).some((a) => a.id === u.salary_account) } : null,
+    wages: wageAccounts(others).map((a) => ({ id: a.id, name: a.title })),
     salary: !!u.pays_salary, currents: pick(isCurrent), advances: pick(isAdvance),
     accounts: accounts.map((a) => ({ id: a.account_id, name: a.name, group: a.parent_name, all: a.access === 'all', on: a.access === 'all' || (a.access === 'some' && own.has(a.account_id)) })),
     boxes: list && list.map((b) => ({ id: b.id, name: b.name, code: b.code, kind: b.kind, owner: b.owner })).sort((x, y) => x.code.localeCompare(y.code)),
@@ -69,9 +72,11 @@ export async function setUserAccess(req: Request, env: Env, admin: User, uid: nu
 
 const partnerAccounts = (others: Map<string, CashAccount>, ok: (code: string) => boolean) => [...others.values()].filter((a) => usable(a.row) && ok(a.row.code));
 
-// POST /api/admin/users/:id/pay: { current, advance } لحسابيه (فارغان: لا مصروف شخصي)، أو { salary } لدفع الراتب
+const wageAccounts = (others: Map<string, CashAccount>) => [...others.values()].filter((a) => usable(a.row) && a.row.code.startsWith('421-'));
+
+// POST /api/admin/users/:id/pay: { current, advance } لحسابيه (فارغان: لا مصروف شخصي)، أو { salary } لدفع الراتب، أو { wage } لحساب راتبه هو (فارغ: لا حساب)
 export async function setUserPay(req: Request, env: Env, admin: User, uid: number): Promise<Response> {
-  const b = await readJson<{ current?: unknown; advance?: unknown; salary?: unknown }>(req);
+  const b = await readJson<{ current?: unknown; advance?: unknown; salary?: unknown; wage?: unknown }>(req);
   const u = await find(env, uid);
   if (!u) throw new HttpError(404, 'المستخدم غير موجود.');
   if (!u.active) throw new HttpError(409, `حساب ${u.display_name} موقوف. فعّله أولاً.`);
@@ -79,6 +84,16 @@ export async function setUserPay(req: Request, env: Env, admin: User, uid: numbe
     if (u.role === 'admin') throw new HttpError(400, 'المدير يدفع الراتب من «سلّمت» في صندوقه.');
     await env.DB.prepare('UPDATE users SET pays_salary = ? WHERE id = ?').bind(b.salary ? 1 : 0, uid).run();
     await audit(env, admin, 'user.pay', 'ok', u.username, b.salary ? 'يدفع راتب سمير' : 'لا يدفع راتب سمير');
+    return json({ ok: true });
+  }
+  if (typeof b.wage === 'string') {
+    if (u.role === 'admin') throw new HttpError(400, 'لا راتب للمدير: نقص صندوقه على حسابه الجاري.');
+    const a = b.wage ? wageAccounts(await otherAccounts(env)).find((x) => x.id === b.wage) : null;
+    if (b.wage && !a) throw new HttpError(400, 'اختر حساب راتبه من القائمة.');
+    const who = a ? await env.DB.prepare('SELECT display_name FROM users WHERE id != ? AND salary_account = ?').bind(uid, a.id).first<string>('display_name') : null;
+    if (who) throw new HttpError(409, `هذا حساب راتب ${who}. اختر حساباً آخر.`);
+    await env.DB.prepare('UPDATE users SET salary_account = ? WHERE id = ?').bind(a?.id || null, uid).run();
+    await audit(env, admin, 'user.pay', 'ok', u.username, a ? `حساب راتبه: ${a.title}` : 'لا حساب راتب');
     return json({ ok: true });
   }
   if (typeof b.current !== 'string') throw new HttpError(400, 'طلب غير صالح.');

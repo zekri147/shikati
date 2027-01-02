@@ -158,7 +158,7 @@ function ReceiptShot({ image, must, from, onImage, onError }: { image: string; m
 }
 
 export type Expense = {
-  id: string; txn: string | null; personal: boolean; salary: boolean; account: string | null; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; kind: string; amount: number; note: string; by: string | null; box: string; date: string; at: string;
+  id: string; txn: string | null; personal: boolean; salary: boolean; gap?: boolean; account: string | null; state: 'waiting' | 'pending' | 'done' | 'refused' | 'failed' | 'unknown'; kind: string; amount: number; note: string; by: string | null; box: string; date: string; at: string;
   again: boolean; photo: 'none' | 'held' | 'sent'; decided_by: string | null; approve: boolean; cancel: boolean; remove: boolean; resend: boolean; message: string | null; blocker: string | null;
 };
 export const kindOf = (x: Expense) => (x.personal ? 'مصروف شخصي' : x.kind);

@@ -9,7 +9,7 @@ import { boxSnap, boxSnaps, dropBox, listBoxes, type Txn } from './box';
 // الخطوات على زوهو الحقيقي: مسودة (save)، ثم مراجعة مجموعها، ثم الإقفال (reconcile). والتراجع حذفها، ولا يُحذف إلا آخر مطابقة.
 // لا يغيّر ذلك مبلغاً ولا رصيداً. والتطبيق لا يمسّ مطابقة سجّلها المدير في زوهو مباشرة، ولا مسودة مفتوحة هناك.
 // لا إعادة بعد انقطاع: يصير السطر «unknown»، ثم يُقرأ زوهو (قراءة لا كتابة) ليُعرف ما حدث.
-// القواعد: فرق، ولو قبله المدير، لا يُطابَق؛ وتسليم لم يُؤكَّد يؤجّلها. المستدعي في boxclose.ts.
+// القواعد: فرق لم يُسجَّل لا يُطابَق؛ وتسليم لم يُؤكَّد يؤجّلها. المستدعي في boxclose.ts.
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const zero = (n: number) => Math.abs(n) < 0.005;
@@ -29,7 +29,7 @@ export interface Count { id: number; box: string; day: string; counted: number; 
 interface Rec { reconciliation_id: string; start_date: string; end_date: string; closing_balances: number | string; status: string; is_last_reconcile?: boolean }
 interface Row {
   key: string; box: string; count_id: number; state: 'pending' | 'done' | 'covered' | 'failed' | 'unknown' | 'undone'; op: 'create' | 'undo'; why: string | null; message: string | null;
-  reconciliation_id: string | null; start_date: string | null; end_date: string | null; closing: number | null; moves: number | null; display_name: string | null; started_at: string; age: number;
+  reconciliation_id: string | null; start_date: string | null; end_date: string | null; closing: number | null; moves: number | null; display_name: string | null; undone_by: string | null; started_at: string; age: number;
 }
 const COLS = "*, CAST((julianday('now') - julianday(started_at)) * 86400 AS INTEGER) AS age";
 
@@ -71,7 +71,7 @@ async function settle(env: Env, box: string, recs: Rec[]): Promise<void> {
     if (r.age < SETTLE_SEC) continue;
     if (r.op === 'undo') {
       if (known) await env.DB.prepare("UPDATE box_reconciliations SET state = 'done', op = 'create', message = NULL WHERE key = ?").bind(r.key).run();
-      else await undone(env, r, 'تراجع عنها المدير.');
+      else await undone(env, r, `فتحها ${r.undone_by || 'المدير'} للتصحيح.`);
       continue;
     }
     // الإنشاء: بمعرّفها إن وصل، وإلا بفترتها ورصيدها
@@ -236,13 +236,13 @@ export async function reconcile(env: Env, actor: User | null, c: Count): Promise
 
 // حذف آخر مطابقة أنشأها التطبيق. يعيد سبب المنع، أو null إن حُذفت
 export async function undoReconcile(env: Env, actor: User, box: string, only?: { count?: number; day?: string }): Promise<string | null> {
-  if (only) {
-    const l = await liveRow(env, box);
-    if (!l || !((only.count && l.count_id === only.count) || (only.day && l.end_date === only.day))) return null;
-  }
+  // only: مطابقة هذا العدّ وحده. وما انقطع رده يُحسم أولاً، فقد يكون هو نفسه
+  const other = async () => { const l = await liveRow(env, box); return !l || !((only!.count && l.count_id === only!.count) || (only!.day && l.end_date === only!.day)); };
+  if (only && !(await openRow(env, box)) && await other()) return null;
   const recs = await listRecs(env, box);
   await settle(env, box, recs);
   if (await openRow(env, box)) return 'مطابقة هذا الصندوق تنتظر التحقق. حاول بعد دقائق.';
+  if (only && await other()) return null;
   const live = await liveRow(env, box);
   if (!live) return only ? null : 'لا مطابقة من التطبيق لهذا الصندوق، أو حُذفت في زوهو.';
   if (!live.reconciliation_id) return 'حُسمت هذه المطابقة بعد انقطاع دون معرّفها، فتراجع عنها في زوهو مباشرة.';
@@ -262,7 +262,7 @@ export async function undoReconcile(env: Env, actor: User, box: string, only?: {
     await audit(env, actor, 'undo.box_reconcile', 'denied', box, r.message);
     return r.message;
   }
-  await undone(env, live, `تراجع عنها ${actor.display_name}.`);
+  await undone(env, live, `فتحها ${actor.display_name} للتصحيح.`);
   await audit(env, actor, 'undo.box_reconcile', 'ok', box, `${live.start_date} إلى ${live.end_date} / ${live.closing}`);
   return null;
 }
@@ -282,17 +282,16 @@ export const settleRec = (env: Env, key: string) =>
 // ——— العرض ———
 
 export type RecView = {
-  // todo: تُطابَق الآن    waits: تنتظر تأكيد تسليم    carry: فيه فرق مقبول لم يُسجَّل    وغيرها حالة السطر
-  state: 'todo' | 'waits' | 'carry' | Row['state'] | null; why: string | null; message: string | null;
+  // todo: تُطابَق الآن    waits: تنتظر تأكيد تسليم    وغيرها حالة السطر
+  state: 'todo' | 'waits' | Row['state'] | null; why: string | null; message: string | null;
   live: { start: string | null; end: string | null; closing: number | null; moves: number | null; by: string | null; at: string } | null;
 };
 // current: لم يتغيّر الصندوق بعد آخر إقفال
-export function recView(env: Env, { open, row, live }: RecRows, last: { state: string; carry: number; counted: number } | null, now: { given: number; balance: number; current: boolean }): RecView {
+export function recView(env: Env, { open, row, live }: RecRows, last: { state: string; counted: number } | null, now: { given: number; balance: number; current: boolean }): RecView {
   const state = (): RecView['state'] => {
     if (open) return open.state;
     if (!last || last.state !== 'match' || !now.current) return null;
     if (row) return row.state;
-    if (!zero(last.carry)) return 'carry';
     if (!zero(now.given)) return 'waits';
     return zero(now.balance - last.counted) && !isTrial(env) ? 'todo' : null;
   };
