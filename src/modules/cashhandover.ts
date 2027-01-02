@@ -7,7 +7,7 @@ import { notifyCash } from '../notify';
 import { can, sectionsSql } from '../sections';
 import { todayAlgiers } from './constants';
 import { heldOf, heldSql, writingOf } from './boxheld';
-import { CASH_ACCOUNTS, cashAccount } from './cashaccounts';
+import { otherAccounts } from './cashaccounts';
 import { boxOf, dropBox, isSafe, isStaffBox, linkedBox, listBoxes, type Box } from './box';
 import { boxRules, givesTo, isOpenBox, shown } from './boxaccess';
 
@@ -15,7 +15,7 @@ import { boxRules, givesTo, isOpenBox, shown } from './boxaccess';
 // لا شيء في زوهو قبل التأكيد، ثم تحويل واحد بين الصندوقين (transfer_fund) بتاريخ يوم الاستلام.
 // والمدير يختار من يسلّم إلى كل صندوق (1/1/2027، boxaccess.ts). الخزنتان للمدير وحده: يسلّم منهما وإليهما دون انتظار تأكيد. والصندوق الذي لا موظف له في التطبيق يؤكد المدير استلامه.
 // بعد التأكيد لا يحذف التحويل إلا المدير، ويُمنع إن كان يجعل صندوق المستلم بالسالب.
-// ومنذ 30/12/2026 (بموافقة ZEKRI): المدير وحده يحوّل أيضاً بين صندوق أو خزنة وحساب آخر في زوهو، من القائمة في cashaccounts.ts، فوراً دون تأكيد.
+// ومنذ 30/12/2026 (بموافقة ZEKRI): المدير وحده يحوّل أيضاً بين صندوق أو خزنة وحساب آخر في زوهو، مما فتحه من «الحسابات والصناديق» (cashaccounts.ts)، فوراً دون تأكيد.
 // القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
 
 const ID_RE = /^\d{10,25}$/;
@@ -56,7 +56,8 @@ export async function freshBoxes(env: Env, ...ids: string[]): Promise<Box[]> {
 export async function handoverBoxes(env: Env, user: User): Promise<Response> {
   const [who, linked, rules] = await Promise.all([confirmers(env), linkedBox(env, user), boxRules(env)]);
   if (user.role === 'admin') {
-    const boxes = (await listBoxes(env)).data.filter((b) => shown(rules, b));
+    const [list, others] = await Promise.all([listBoxes(env), otherAccounts(env)]);
+    const boxes = list.data.filter((b) => shown(rules, b));
     // صندوقه هو إن كان مربوطاً به: يسلّم منه من شاشته كما يسلّم الموظف
     const own = boxes.find((b) => b.id === linked && isStaffBox(b));
     const held = own ? await heldOf(env, own.id) : 0;
@@ -64,7 +65,7 @@ export async function handoverBoxes(env: Env, user: User): Promise<Response> {
       from: own ? { id: own.id, balance: own.balance, held, available: round2(own.balance - held) } : null,
       boxes: boxes.map((b) => ({ id: b.id, title: b.name, safe: isSafe(b), staff: isStaffBox(b), mine: b.id === own?.id, closed: !isOpenBox(rules, b.id), confirmer: who.get(b.id)?.name || null, balance: b.balance }))
         .sort((a, b) => Number(b.safe) - Number(a.safe)),
-      accounts: CASH_ACCOUNTS.map((a) => ({ id: a.id, title: a.title, group: a.group, account: true })),
+      accounts: [...others.values()].filter((a) => a.open).map((a) => ({ id: a.id, title: a.title, group: a.group, account: true })),
     });
   }
   const mine = await boxOf(env, user);
@@ -88,10 +89,10 @@ async function readPlan(env: Env, user: User, b: Body) {
   const admin = user.role === 'admin';
   // الموظف: من صندوقه المربوط به دائماً، لا من الطلب
   const own = admin ? null : await boxOf(env, user);
-  const [who, linked, rules] = await Promise.all([confirmers(env), linkedBox(env, user), boxRules(env)]);
+  const [who, linked, rules, others] = await Promise.all([confirmers(env), linkedBox(env, user), boxRules(env), admin ? otherAccounts(env) : null]);
   const boxes = await freshBoxes(env, own?.id || str(b.from));
   // الحسابات الأخرى للمدير وحده، ولا رصيد لها هنا
-  const find = (id: string) => boxes.find((x) => x.id === id) || (admin ? cashAccount(id) : undefined);
+  const find = (id: string) => boxes.find((x) => x.id === id) || others?.get(id);
   const from = find(own?.id || str(b.from));
   const to = find(str(b.to));
   if (!from) throw new HttpError(400, admin ? 'اختر من أين يخرج النقد.' : 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
@@ -99,6 +100,7 @@ async function readPlan(env: Env, user: User, b: Body) {
   if (!admin && !('code' in to && (to.id === own!.id || givesTo(rules, user, to)))) throw new HttpError(403, 'لا تسلّم إلى هذا الصندوق. أعد فتح الشاشة واختر من القائمة، أو اسأل المدير.');
   // المغلق يُفرغ ولا يُملأ
   if ('code' in to && !isOpenBox(rules, to.id)) throw new HttpError(409, 'هذا الصندوق مغلق. افتحه أولاً من «الإدارة»، ثم «الحسابات والصناديق».');
+  for (const x of [from, to]) if (!('code' in x) && !x.open) throw new HttpError(409, 'هذا الحساب مغلق. افتحه أولاً من «الإدارة»، ثم «الحسابات والصناديق».');
   if (from.id === to.id) throw new HttpError(400, 'اختر طرفين مختلفين.');
   if (!('code' in from) || !('code' in to)) {
     if (!('code' in from) && !('code' in to)) throw new HttpError(400, 'اختر صندوقاً أو خزنة في أحد الطرفين. التحويل بين حسابين آخرين يُسجَّل في زوهو.');
@@ -143,8 +145,9 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
   try { boxes = await freshBoxes(env, row.from_box, row.to_box); }
   catch { return fail(502, 'تعذّرت قراءة رصيد الصندوق من زوهو. لم يُسجَّل شيء، ويمكنك المحاولة مجدداً.'); }
   const from = boxes.find((b) => b.id === row.from_box);
-  const other = !!cashAccount(row.from_box) || !!cashAccount(row.to_box);
-  if (!(from || cashAccount(row.from_box)) || !(cashAccount(row.to_box) || boxes.some((b) => b.id === row.to_box))) return fail(409, 'أحد الصندوقين غير موجود في زوهو أو أُوقف. لم يُسجَّل شيء.');
+  const known = await otherAccounts(env);
+  const other = known.has(row.from_box) || known.has(row.to_box);
+  if (!(from || known.has(row.from_box)) || !(known.has(row.to_box) || boxes.some((b) => b.id === row.to_box))) return fail(409, 'أحد الصندوقين غير موجود في زوهو أو أُوقف. لم يُسجَّل شيء.');
   const others = from ? await writingOf(env, row.from_box, id) : 0;
   if (from && round2(from.balance - others) < row.amount) {
     return fail(409, others > 0 ? `في ${row.from_name} تسليم أو مصروف آخر لم تُعرف نتيجته بعد، والباقي لا يكفي. لم يُسجَّل شيء.` : `رصيد ${row.from_name} لم يعد يكفي لهذا المبلغ. لم يُسجَّل شيء.`);
@@ -274,11 +277,11 @@ export async function handoverRows(env: Env, user: User, only?: string) {
   const stmt = env.DB.prepare(
     `SELECT ${COLS} FROM cash_handovers WHERE (state IN ('waiting', 'pending', 'unknown') OR (state IN ('done', 'refused', 'failed') AND created_at >= datetime('now', '-30 days')))` +
     `${only ? ' AND (from_box = ?1 OR to_box = ?1)' : admin ? '' : ' AND (from_box = ?1 OR to_box = ?1 OR user_id = ?2)'} ORDER BY created_at DESC LIMIT 200`);
-  const [{ results }, who] = await Promise.all([(only ? stmt.bind(only) : admin ? stmt : stmt.bind(box || '-', user.id)).all<Row>(), confirmers(env)]);
+  const [{ results }, who, others] = await Promise.all([(only ? stmt.bind(only) : admin ? stmt : stmt.bind(box || '-', user.id)).all<Row>(), confirmers(env), otherAccounts(env)]);
   return results.map((r) => {
       const accept = r.state === 'waiting' && confirms(user, r.to_box, who);
       return {
-        account: !!cashAccount(r.from_box) || !!cashAccount(r.to_box),
+        account: others.has(r.from_box) || others.has(r.to_box),
         id: r.request_id, txn: r.txn_id, state: r.state, from: r.from_name, to: r.to_name, dir: r.from_box === box ? 'out' : r.to_box === box ? 'in' : '',
         amount: r.amount, note: r.note, by: r.display_name, confirmer: who.get(r.to_box)?.name || 'المدير', confirmed_by: r.confirmed_by, at: r.created_at, date: r.date,
         accept, cancel: r.state === 'waiting' && (admin || r.user_id === user.id), remove: admin && r.state === 'done' && !!r.txn_id,
@@ -325,8 +328,9 @@ export async function handleHandoverUndo(req: Request, env: Env, user: User): Pr
   }
   if ((t.imported_transactions || []).length || ['matched', 'reconciled'].includes(str(t.status))) return deny(409, 'التحويل مطابَق في زوهو، فلا يُحذف من التطبيق.');
 
+  const others = await otherAccounts(env);
   let locked;
-  try { locked = (await Promise.all([row.from_box, row.to_box].filter((x) => !cashAccount(x) || cashAccount(x)!.bank).map((x) => isReconciled(env, x, row.txn_id!, row.date!)))).some(Boolean); } catch { return deny(502, 'تعذّرت قراءة حركات الصندوق من زوهو. لم يُحذف شيء.'); }
+  try { locked = (await Promise.all([row.from_box, row.to_box].filter((x) => others.get(x)?.bank ?? true).map((x) => isReconciled(env, x, row.txn_id!, row.date!)))).some(Boolean); } catch { return deny(502, 'تعذّرت قراءة حركات الصندوق من زوهو. لم يُحذف شيء.'); }
   if (locked) return deny(409, LOCKED);
 
   // المطابقة للصناديق والبنوك وحدها. وما دخل حساباً آخر لا يُفحص رصيده
@@ -334,7 +338,7 @@ export async function handleHandoverUndo(req: Request, env: Env, user: User): Pr
   let boxes: Box[];
   try { boxes = await freshBoxes(env, row.from_box, row.to_box); } catch { return deny(502, 'تعذّرت قراءة رصيد الصندوق من زوهو. لم يُحذف شيء.'); }
   const to = boxes.find((b) => b.id === row.to_box);
-  if (!to && !cashAccount(row.to_box)) return deny(409, 'صندوق المستلم غير موجود في زوهو أو أُوقف.');
+  if (!to && !others.has(row.to_box)) return deny(409, 'صندوق المستلم غير موجود في زوهو أو أُوقف.');
   if (to && round2(to.balance - await heldOf(env, to.id)) < row.amount) return deny(409, `المبلغ لم يعد كله في ${row.to_name}، فحذف التسليم يجعله بالسالب. لم يُحذف شيء.`);
 
   // 3. الحذف. لا إعادة تلقائية
@@ -350,5 +354,5 @@ export async function handleHandoverUndo(req: Request, env: Env, user: User): Pr
   if (d.data.code !== 0) return deny(502, `زوهو رفض الحذف: ${str(d.data.message || d.data.code).slice(0, 200)}`);
   await markDeleted(`حذفه ${user.display_name}`);
   await audit(env, user, 'undo.cash_handover', 'ok', `${row.txn_id} / ${row.amount}`, `${row.from_name} ← ${row.to_name}`);
-  return json({ ok: true, message: cashAccount(row.from_box) ? 'حُذف التحويل، وخرج المبلغ من الصندوق.' : 'حُذف التسليم، وعاد المبلغ إلى الصندوق الأول.' });
+  return json({ ok: true, message: others.has(row.from_box) ? 'حُذف التحويل، وخرج المبلغ من الصندوق.' : 'حُذف التسليم، وعاد المبلغ إلى الصندوق الأول.' });
 }

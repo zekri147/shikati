@@ -8,10 +8,10 @@ import { boxOf, dropBox, type Txn } from './box';
 import { heldOf, heldSql, writingOf } from './boxheld';
 import { admins, freshBoxes } from './cashhandover';
 import { parseImage } from './ocr';
-import { cashAccount } from './cashaccounts';
-import { createDrawing, creditOf, partnerOf, PERSONAL, removeDrawing } from './personal';
+import { otherAccounts } from './cashaccounts';
+import { createDrawing, creditOf, payOf, PERSONAL, removeDrawing } from './personal';
 import { accountOf, kindsFor, stillOpen } from './expenseaccounts';
-import { owedToSamir, paysSalary, SALARY } from './salary';
+import { owedToSamir, SALARY } from './salary';
 import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } from './zohoexpense';
 
 // المصروف النقدي من صندوق الموظف (بموافقة ZEKRI يوم 26/12/2026): مصروف واحد في زوهو، ثم صورة وصله عليه.
@@ -19,8 +19,8 @@ import { createExpense, dropPhoto, photoResponse, removeExpense, sendPhoto } fro
 // حتى LIMIT يُسجَّل فوراً. وفوقه ينتظر موافقة المدير: لا شيء في زوهو، والمبلغ محجوز من المتاح في الصندوق.
 // الموظف يحذف مصروفه في يومه، والمدير متى شاء.
 // والمدير يصرف من صندوقه المربوط به (1/1/2027، بطلب ZEKRI): فوراً مهما بلغ، فلا أحد فوقه يوافق. وصورة الوصل لازمة له كغيره.
-// والمصروف الشخصي لأمين وإسماعيل (1/1/2027) يمر من هنا أيضاً، لكنه تحويل إلى حساب الشريك (personal.ts)، ورصيد حسابه الجاري مكان LIMIT.
-// وراتب سمير منهما (1/1/2027): مصروف على ما علينا له (salary.ts)، وما بقي له مكان LIMIT.
+// والمصروف الشخصي لمن اختاره المدير (1/1/2027) يمر من هنا أيضاً، لكنه تحويل إلى حساب الشريك (personal.ts)، ورصيد حسابه الجاري مكان LIMIT.
+// وراتب سمير كذلك (1/1/2027): مصروف على ما علينا له (salary.ts)، وما بقي له مكان LIMIT.
 // القواعد نفسها: قفل في القاعدة قبل أي طلب، ولا إعادة تلقائية بعد إرسال طلب الإنشاء أو الحذف.
 
 export const LIMIT = 20_000;       // حد ZEKRI
@@ -52,20 +52,21 @@ const getRow = (env: Env, id: string) => env.DB.prepare(`SELECT ${COLS} FROM cas
 
 export async function expenseOptions(env: Env, user: User): Promise<Response> {
   const box = await boxOf(env, user);
-  const [held, kinds] = await Promise.all([heldOf(env, box.id), kindsFor(env, user)]);
+  const [held, kinds, pay] = await Promise.all([heldOf(env, box.id), kindsFor(env, user), payOf(env, user.id)]);
   return json({
-    available: round2(box.balance - held), held, limit: user.role === 'admin' ? null : LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN, personal: !!partnerOf(box.id), salary: paysSalary(box.id),
+    available: round2(box.balance - held), held, limit: user.role === 'admin' ? null : LIMIT, photo_from: PHOTO_FROM, note_min: NOTE_MIN, personal: !!pay.partner, salary: pay.salary,
     kinds,
   });
 }
 
 // ما بقي لسمير الآن: يُقرأ حين يختار الموظف الراتب، فلا ينتظره من يسجّل مصروفاً آخر
 export async function salaryOwed(env: Env, user: User): Promise<Response> {
-  if (!paysSalary((await boxOf(env, user)).id)) throw notPayer();
+  await boxOf(env, user);
+  if (!(await payOf(env, user.id)).salary) throw notPayer();
   const { credit, open } = await drawable(env, SALARY.account);
   return json({ owed: Math.max(0, round2(credit - open)) });
 }
-const notPayer = () => new HttpError(403, 'الراتب لا يُسجَّل من صندوقك.');
+const notPayer = () => new HttpError(403, 'الراتب لا يُسجَّل من صندوقك. اسأل المدير.');
 
 // ——— الطلب ———
 
@@ -92,9 +93,10 @@ async function readPlan(env: Env, user: User, b: Body) {
   const note = salary ? '' : str(b.note).replace(/\s+/g, ' ').slice(0, NOTE_MAX);
   if (!salary && note.length < NOTE_MIN) throw new HttpError(400, 'اكتب وصف المصروف: ماذا دفعت ولمن.');
   const own = await boxOf(env, user);
-  const partner = personal ? partnerOf(own.id) : undefined;
-  if (personal && !partner) throw new HttpError(403, 'المصروف الشخصي لا يُسجَّل من صندوقك.');
-  if (salary && !paysSalary(own.id)) throw notPayer();
+  const pay = personal || salary ? await payOf(env, user.id) : null;
+  const partner = personal ? pay?.partner : undefined;
+  if (personal && !partner) throw new HttpError(403, 'المصروف الشخصي غير مفتوح لك. اسأل المدير.');
+  if (salary && !pay?.salary) throw notPayer();
   if (!personal && !(await branchOf(env, own.id))) throw new HttpError(409, NO_BRANCH);
   const box = (await freshBoxes(env, own.id)).find((x) => x.id === own.id);
   if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف. أخبر المدير.');
@@ -202,9 +204,9 @@ async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed
     if (balance === undefined) return fail(409, 'الصندوق غير موجود في زوهو أو أُوقف. لم يُسجَّل شيء.');
     if (round2(balance - await writingOf(env, row.box, id)) < row.amount) return fail(409, `رصيد ${row.box_name} لم يعد يكفي لهذا المصروف. لم يُسجَّل شيء.`);
     // ورصيد حسابه الجاري من جديد: منه يُعرف الحساب، وقد تغيّر منذ الطلب. يُحفظ قبل الكتابة، فيعرفه من يتحقق بعد انقطاع
-    const partner = personal ? partnerOf(row.box) : undefined;
+    const partner = personal ? (await payOf(env, row.user_id)).partner : undefined;
     if (!personal && row.account_id !== SALARY.account && !(await stillOpen(env, row.account_id))) return fail(409, `حساب ${row.kind} مغلق الآن. لم يُسجَّل شيء. افتحه من «الإدارة»، ثم «الحسابات والصناديق»، أو ارفض الطلب.`);
-    if (personal && !partner) return fail(409, 'لا حساب شريك لهذا الصندوق. لم يُسجَّل شيء.');
+    if (personal && !partner) return fail(409, `لا حساب شريك صالحاً لـ ${row.display_name}. لم يُسجَّل شيء. اختره من صفحته في «الموظفون»، أو ارفض الطلب.`);
     if (partner) {
       try {
         const { credit, open } = await drawable(env, partner.current, id);
@@ -307,9 +309,9 @@ export async function expenseRows(env: Env, user: User, box?: string) {
   const stmt = env.DB.prepare(
     `SELECT ${COLS} FROM cash_expenses WHERE (state IN ('waiting', 'pending', 'unknown') OR (created_at >= datetime('now', '-30 days') AND (state IN ('done', 'refused') OR (state = 'failed' AND message LIKE 'حسمه%'))))` +
     `${box ? ' AND box = ?1' : admin ? '' : ' AND user_id = ?1'} ORDER BY created_at DESC LIMIT 200`);
-  const { results } = await (box ? stmt.bind(box) : admin ? stmt : stmt.bind(user.id)).all<Row>();
+  const [{ results }, others] = await Promise.all([(box ? stmt.bind(box) : admin ? stmt : stmt.bind(user.id)).all<Row>(), admin ? otherAccounts(env) : null]);
   return results.map((r) => ({
-      id: r.request_id, txn: r.expense_id, personal: !!r.to_account, salary: r.account_id === SALARY.account, account: admin && r.to_account ? cashAccount(r.to_account)?.title || null : null, state: r.state, kind: r.kind, amount: r.amount, note: r.note, by: r.display_name, box: r.box_name, date: r.date, at: r.created_at, again: !!r.again, photo: r.photo,
+      id: r.request_id, txn: r.expense_id, personal: !!r.to_account, salary: r.account_id === SALARY.account, account: (r.to_account && others?.get(r.to_account)?.title) || null, state: r.state, kind: r.kind, amount: r.amount, note: r.note, by: r.display_name, box: r.box_name, date: r.date, at: r.created_at, again: !!r.again, photo: r.photo,
       decided_by: r.decided_by, approve: admin && r.state === 'waiting', cancel: !admin && r.state === 'waiting' && r.user_id === user.id, remove: r.state === 'done' && !undoBlocker(user, r),
       resend: r.state === 'done' && !!r.expense_id && r.photo === 'held' && (admin || r.user_id === user.id),
       message: r.state === 'waiting' || r.state === 'refused' ? r.message : null, blocker: undoBlocker(user, r),

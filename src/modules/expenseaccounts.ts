@@ -2,6 +2,7 @@ import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { cacheGet, cachePut, zohoRequest } from '../zoho';
 import { audit } from '../audit';
+import { isOther, othersSync } from './cashaccounts';
 
 // حسابات المصروف النقدي (1/1/2027، بموافقة ZEKRI): القائمة من زوهو، والمدير يقرر من يسجّل في كل حساب من «الإدارة»، ثم «الحسابات والصناديق».
 // الحساب الجديد في زوهو يدخل مغلقاً، ولا يظهر للموظف حتى يُفتح. والاسم المتغيّر يتغيّر هنا، والموقوف في زوهو يختفي.
@@ -82,7 +83,7 @@ export async function stillOpen(env: Env, id: string): Promise<boolean> {
 
 // ——— القراءة من زوهو ———
 
-interface ZAccount { account_id?: string; account_name?: string; account_code?: string; account_type?: string; parent_account_id?: string; parent_account_name?: string; is_active?: boolean; is_child_present?: boolean }
+interface ZAccount { account_id?: string; account_name?: string; account_code?: string; account_type?: string; parent_account_id?: string; parent_account_name?: string; is_active?: boolean; is_child_present?: boolean; is_system_account?: boolean }
 type Problem = '' | 'denied' | 'failed';
 interface Sync { at: number; ok_at: number; problem: Problem }
 
@@ -94,20 +95,20 @@ const TYPES = ['expense', ...Object.keys(BY_TYPE)];
 
 const lastSync = async (env: Env): Promise<Sync> => JSON.parse((await cacheGet(env, SYNC_KEY)) || 'null') || { at: 0, ok_at: 0, problem: '' };
 
-// القائمة كاملة أو لا شيء: قائمة ناقصة تُخفي حسابات مفتوحة عن الموظفين
+// القائمة كاملة أو لا شيء: قائمة ناقصة تُخفي حسابات مفتوحة عن الموظفين. قراءة واحدة للمصاريف وللحسابات الأخرى (2/1/2027)
 async function readChart(env: Env): Promise<ZAccount[] | Problem> {
   const all: ZAccount[] = [];
   for (let page = 1; page <= 5; page++) {
     const r = await zohoRequest<{ chartofaccounts?: ZAccount[]; page_context?: { has_more_page?: boolean } }>(env, 'GET', '/chartofaccounts',
-      { params: { filter_by: 'AccountType.Expense', per_page: 200, page }, timeoutMs: 15_000 }).catch(() => null);
+      { params: { filter_by: 'AccountType.Active', per_page: 200, page }, timeoutMs: 15_000 }).catch(() => null);
     if (r?.data?.code !== 0 || !Array.isArray(r.data.chartofaccounts)) {
       console.error('chart of accounts', r?.status, r?.data?.code, r?.data?.message);
       return r?.data?.code === 57 ? 'denied' : 'failed';
     }
     all.push(...r.data.chartofaccounts);
     if (!r.data.page_context?.has_more_page) {
-      const list = all.filter((a) => ID_RE.test(str(a.account_id)) && str(a.account_name) && TYPES.includes(str(a.account_type)) && a.is_active !== false);
-      return list.length ? list : 'failed';
+      const list = all.filter((a) => ID_RE.test(str(a.account_id)) && str(a.account_name) && a.is_active !== false);
+      return list.some((a) => TYPES.includes(str(a.account_type))) ? list : 'failed';
     }
   }
   return 'failed';
@@ -116,10 +117,12 @@ async function readChart(env: Env): Promise<ZAccount[] | Problem> {
 export async function syncAccounts(env: Env): Promise<Sync> {
   const was = await lastSync(env);
   let chart = await readChart(env);
+  const typed = (ok: (type: string) => boolean) => (typeof chart === 'string' ? [] : chart.filter((a) => ok(str(a.account_type))));
   // نصف القائمة اختفى دفعة واحدة: الأرجح رد ناقص من زوهو، لا حسابات أُوقفت
   if (typeof chart !== 'string') {
-    const had = (await env.DB.prepare('SELECT COUNT(*) AS n FROM expense_accounts WHERE active = 1').first<number>('n')) || 0;
-    if (chart.length * 2 < had) { console.error('chart of accounts: short list', chart.length, had); chart = 'failed'; }
+    const had = (await env.DB.prepare('SELECT (SELECT COUNT(*) FROM expense_accounts WHERE active = 1) AS spend, (SELECT COUNT(*) FROM other_accounts WHERE active = 1) AS other').first<{ spend: number; other: number }>())!;
+    const got = { spend: typed((t) => TYPES.includes(t)).length, other: typed(isOther).length };
+    if (got.spend * 2 < had.spend || got.other * 2 < had.other) { console.error('chart of accounts: short list', JSON.stringify({ got, had })); chart = 'failed'; }
   }
   if (typeof chart === 'string') {
     const s = { at: Date.now(), ok_at: was.ok_at, problem: chart };
@@ -127,11 +130,11 @@ export async function syncAccounts(env: Env): Promise<Sync> {
     return s;
   }
   const parents = new Set(chart.map((a) => str(a.parent_account_id)));
-  const isParent = (a: ZAccount) => !!a.is_child_present || parents.has(str(a.account_id));
-  const data = JSON.stringify(chart.map((a) => ({
+  const row = (a: ZAccount) => ({
     id: str(a.account_id), name: str(a.account_name), code: str(a.account_code), type: str(a.account_type), pid: str(a.parent_account_id), pname: str(a.parent_account_name),
-    grp: isParent(a) ? 1 : 0, calm: isParent(a) || lockOf({ account_id: str(a.account_id), type: str(a.account_type) }) ? 1 : 0,
-  })));
+    grp: a.is_child_present || parents.has(str(a.account_id)) ? 1 : 0, sys: a.is_system_account ? 1 : 0,
+  });
+  const data = JSON.stringify(typed((t) => TYPES.includes(t)).map(row).map((a) => ({ ...a, calm: a.grp || lockOf({ account_id: a.id, type: a.type }) ? 1 : 0 })));
   // أول قراءة: كل ما في زوهو قديم، فلا يُعلَن أنه جديد. وما لم يعد في القائمة أُوقف أو حُذف، ويبقى قرار المدير محفوظاً إن عاد
   await env.DB.batch([
     env.DB.prepare(
@@ -145,10 +148,17 @@ export async function syncAccounts(env: Env): Promise<Sync> {
     // مفتوح صار أباً: يُغلق، فلا يعود مفتوحاً وحده إن حُذفت فروعه
     env.DB.prepare('DELETE FROM expense_account_users WHERE account_id IN (SELECT account_id FROM expense_accounts WHERE is_group = 1)'),
     env.DB.prepare("UPDATE expense_accounts SET access = 'closed' WHERE is_group = 1 AND access != 'closed'"),
+    ...othersSync(env, typed(isOther).map(row)),
   ]);
   const s: Sync = { at: Date.now(), ok_at: Date.now(), problem: '' };
   await cachePut(env, SYNC_KEY, JSON.stringify(s), YEAR);
   return s;
+}
+
+// حين يفتح المدير الشاشة أو يحدّثها
+export async function freshChart(env: Env, force: boolean): Promise<Sync> {
+  const sync = await lastSync(env);
+  return force || Date.now() - sync.at > SYNC_EVERY[sync.problem] ? syncAccounts(env) : sync;
 }
 
 // ——— شاشة المدير: «الإدارة»، ثم «الحسابات والصناديق» ———
@@ -158,8 +168,7 @@ export const newAccounts = async (env: Env) =>
   (await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND a.seen = 0 ORDER BY a.account_id`).all<Row>()).results.filter((a) => !lockOf(a));
 
 async function listAccounts(env: Env, force: boolean): Promise<Response> {
-  let sync = await lastSync(env);
-  if (force || Date.now() - sync.at > SYNC_EVERY[sync.problem]) sync = await syncAccounts(env);
+  const sync = await freshChart(env, force);
   const [list, allowed, people] = await env.DB.batch([
     env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} ORDER BY a.code, a.name`),
     env.DB.prepare('SELECT account_id, user_id FROM expense_account_users'),

@@ -19,7 +19,8 @@ import { isStaffBox, listBoxes } from './modules/box';
 import { handleBoxes, linkRows, newBoxes, unlinkRows } from './modules/boxaccess';
 import { boxOpen } from './modules/boxheld';
 import { handleAccounts, newAccounts } from './modules/expenseaccounts';
-import { setUserAccess, startRows, userAccess, type Start } from './useraccess';
+import { handleOthers, newOthers } from './modules/otheraccounts';
+import { setUserAccess, setUserPay, startRows, userAccess, type Start } from './useraccess';
 import { isSection, SECTIONS, sectionsOf, sectionsSql } from './sections';
 
 const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
@@ -97,6 +98,10 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
   const acc = path.match(/^\/users\/(\d+)\/access$/);
   if (acc && req.method === 'GET') return userAccess(env, Number(acc[1]));
   if (acc && req.method === 'POST') return setUserAccess(req, env, admin, Number(acc[1]));
+
+  // مصروفه الشخصي، ودفع الراتب من صندوقه
+  const pay = path.match(/^\/users\/(\d+)\/pay$/);
+  if (pay && req.method === 'POST') return setUserPay(req, env, admin, Number(pay[1]));
 
   // POST /api/admin/users/:id/(disable|enable|password|rep|name|passkeys|push|section|box)
   const m = path.match(/^\/users\/(\d+)\/(disable|enable|password|rep|name|passkeys|push|section|box)$/);
@@ -231,10 +236,12 @@ export async function handleAdmin(req: Request, env: Env, admin: User, path: str
   if (path === '/boxes' || path.startsWith('/boxes/')) return handleBoxes(req, env, admin, path);
   // ما أُضيف في زوهو وينتظر قراره، حسابات وصناديق. ما تعذّرت قراءته لا يُخفي الآخر
   if (req.method === 'GET' && path === '/accounts/count') {
-    const [a, b] = await Promise.all([newAccounts(env), newBoxes(env).catch(() => [])]);
-    return json({ n: a.length + b.length, boxes: b.length });
+    const [a, b, c] = await Promise.all([newAccounts(env), newBoxes(env).catch(() => []), newOthers(env)]);
+    return json({ n: a.length + b.length + c.length, boxes: b.length, others: c.length });
   }
 
+  // الحسابات الأخرى: ما يحوّل إليه المدير النقد
+  if (path === '/others' || path.startsWith('/others/')) return handleOthers(req, env, admin, path);
   // حسابات المصروف النقدي: من يسجّل في كل حساب
   if (path === '/accounts' || path.startsWith('/accounts/')) return handleAccounts(req, env, admin, path);
 

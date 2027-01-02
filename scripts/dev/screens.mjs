@@ -19,6 +19,10 @@ for (const [name, account] of [['amine', '7418406000000000361'], ['yacine', '741
   for (const section of ['cheques', 'transfers', 'customers', 'vendors', 'box']) await boss(`/api/admin/users/${id}/section`, { section, on: true });
 }
 
+// ولأمين مصروف شخصي، ويدفع راتب سمير
+const pay = (body) => boss(`/api/admin/users/${users.find((u) => u.username === 'amine').id}/pay`, body);
+await pay({ current: '7418406000001453651', advance: '7418406000001380096' }); await pay({ salary: true });
+
 // وصندوق المدير نفسه، وفيه نقد
 const OWN = '7418406000004604696';
 await boss(`/api/admin/users/${users.find((u) => u.username === 'admin1').id}/box`, { account: OWN, branch: 'EL EULMA' });
@@ -462,6 +466,26 @@ async function boxes() {
   await y.c.close(); await c.close();
 }
 
+// ——— «الأخرى»: حساب جديد في زوهو يُفتح بمفتاحه، فيجده المدير حين يحوّل، ويختفي حين يُغلق ———
+async function others() {
+  const { c, p } = await open('admin1');
+  await jump(p, '#admin/accounts');
+  await p.getByRole('radio', { name: /^الأخرى/ }).click();
+  const list = p.locator('main [data-other]');
+  await list.first().waitFor();
+  ok('الأخرى: حساب الأب ليس فيها، ولا شيء يخرج عن العرض', !(await p.locator('main').innerText()).includes('Self Liabilities') && await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await fetch(`${Z}/__chart/other/7418406000019600009/7418406000005389164/${encodeURIComponent('Salary Payable – Karim')}?code=421-05`);
+  await p.getByRole('button', { name: /^تحديث/ }).click();
+  const box = p.locator('[data-new-others]');
+  await box.getByRole('switch', { name: 'Salary Payable – Karim' }).click();
+  ok('الجديد يُفتح بمفتاحه، ويخرج من الجديدة', await box.waitFor({ state: 'detached' }).then(() => true, () => false) && await p.locator('[data-other="7418406000019600009"] [aria-checked=true]').waitFor().then(() => true, () => false));
+  const found = async () => { await jump(p, '#box'); await jump(p, '#box/give'); await settle(p); await p.locator('[data-pick="من"]').click(); const n = await p.locator('[role=dialog]').getByText('Salary Payable – Karim').count(); await p.locator('[role=dialog]').getByRole('button', { name: 'إغلاق' }).click(); await p.locator('[role=dialog]').waitFor({ state: 'detached' }); return n; };
+  ok('ويجده حين يحوّل النقد', await found() === 1);
+  await boss('/api/admin/others/7418406000019600009', { open: false });
+  ok('والمغلق يختفي', await found() === 0);
+  await c.close();
+}
+
 // ——— صفحة الموظف: إذن يتغيّر منها، وموظف جديد «يعمل مثل» زميله ———
 async function staff() {
   const { c, p } = await open('admin1');
@@ -483,11 +507,28 @@ async function staff() {
   await p.getByLabel('اسم الدخول').fill('karim');
   await p.locator('main input[type=password]').fill('KarimPass123');
   await p.getByLabel(/^رمز المندوب/).fill('KARIM');
-  await p.getByLabel('يعمل مثل').selectOption({ label: 'ياسين' });
+  await p.getByLabel('يعمل مثل').selectOption({ label: 'أمين' });
   await p.waitForFunction(() => /للموردين/.test(document.querySelector('[data-summary]')?.textContent || '') && !document.querySelector('main button[type=submit]').disabled);
-  ok('موظف جديد: الملخّص يقول ما سيراه قبل الحفظ', (await p.locator('[data-summary]').innerText()).includes('دون صندوق'));
+  const said = await p.locator('[data-summary]').innerText();
+  ok('موظف جديد: الملخّص يقول ما سيراه قبل الحفظ، وما لا يأخذه من زميله', said.includes('دون صندوق') && said.includes('المصروف الشخصي') && said.includes('راتب سمير'));
   await p.getByRole('button', { name: 'أضف كريم' }).click();
   ok('وبعد إضافته تُفتح صفحته', await p.waitForFunction(() => /^#admin\/users\/\d+$/.test(location.hash) && /كريم/.test(document.querySelector('main h1')?.textContent || '')).then(() => true, () => false));
+  await settle(p);
+  // المصروف الشخصي والراتب: كلاهما ببطاقة
+  await p.getByRole('button', { name: /^مصروفه الشخصي/ }).click();
+  await sheet.locator('select').first().selectOption({ label: 'Partner Current Account – Smail' });
+  await sheet.getByRole('button', { name: 'احفظ' }).click();
+  ok('المصروف الشخصي دون حساب تسبيقه لا يُحفظ', (await sheet.locator('[role=alert]').innerText()).includes('تسبيقه'));
+  await sheet.locator('select').nth(1).selectOption({ label: 'Partner Advance – Smail (Masarif Smail)' });
+  await sheet.getByRole('button', { name: 'احفظ' }).click();
+  await sheet.waitFor({ state: 'detached' });
+  ok('ويظهر حسابه في سطره', (await p.getByRole('button', { name: /^مصروفه الشخصي/ }).innerText()).includes('Smail'));
+  // البطاقة السابقة تُزال بعد حركتها
+  await p.waitForTimeout(400);
+  const wage = (on) => p.locator(`[data-salary] [aria-checked=${on}]`);
+  await wage(false).click(); await sheet.getByRole('button', { name: 'اسمح له بالدفع' }).click();
+  ok('ودفع الراتب بعد تأكيد', await wage(true).waitFor().then(() => true, () => false));
+  await sheet.waitFor({ state: 'detached' });
   await c.close();
 }
 
@@ -502,10 +543,11 @@ await Promise.all([
   guarded('المحدد', picks()),
   guarded('النسخة', renew()),
   guarded('المصروف الشخصي', personal()),
+  guarded('الموظفون', staff()),
   guarded('صندوق المدير', own()),
   guarded('الحسابات', accounts()),
   guarded('الصناديق', boxes()),
-  guarded('الموظفون', staff()),
+  guarded('الأخرى', others()),
 ]);
 await browser.close();
 end('نجح فحص الشاشات');

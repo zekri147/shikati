@@ -58,7 +58,7 @@
 
 import http from 'node:http';
 import fs from 'node:fs';
-import { CHART } from './mock-chart.mjs';
+import { CHART, OTHER_CHART } from './mock-chart.mjs';
 
 const PORT = Number(process.env.MOCK_PORT || 8788);
 // GET /__rec/<refuse|refuse-put|cut-post|cut-put|cut-delete|scope|off>: ما يحدث في كتابة المطابقة القادمة (scope يبقى حتى off). وGET /__recs/<صندوق>: مطابقاته
@@ -233,7 +233,7 @@ const BOXES = [
   ['7418406000008443015', 'COFFER ALGER', '530-01', 'cash', 12855000], ['7418406000000811491', 'COFFER EL EULMA', '530-02', 'cash', 3000000],
 ];
 // حسابات أخرى يحوّل إليها المدير: أسماؤها في حركة الصندوق
-const OTHERS = { '7418406000001453651': ['455-01', 'Partner Current Account – Amin'], '7418406000001380096': ['456-01', 'Partner Advance – Amine (Masarif Amine)'], '7418406000001453876': ['455-08', 'Partner Current Account – Zakaria (Drawings – Zakaria)'], '7418406000007147056': ['421-01', 'Salary Payable – Brahim (SALAIRE BRAHIM)'], '7418406000000261410': ['512-02', 'Bank – CPA'] };
+const OTHERS = Object.fromEntries(OTHER_CHART.map((a) => [a[0], [a[1], a[2]]]));
 // حركات كل صندوق: نمط يتكرر، والرصيد بعد كل حركة محسوب من الرصيد الحالي إلى الوراء. صندوق أمين 260 حركة (صفحتان)
 const BOX_PATTERN = [
   ['expense', 'credit', 30000, '', '624-02', 'Transport of Goods'], ['customer_payment', 'debit', 51750, 'SARL COMINOX', '', ''],
@@ -257,7 +257,7 @@ const creditLeft = (id) => CREDIT[id] - Object.values(expenses).filter((x) => x.
 // GET /__credit/<how>: direct من عنوان الرصيد، أو chart من شجرة الحسابات وحدها، أو off لا يُقرأ (الرمز 57)
 let creditFrom = 'direct';
 // شجرة حسابات المصاريف. GET /__chart/<how>: on، أو off الرمز دون صلاحية، أو short رد ناقص.
-// و/__chart/new/<id>/<group>/<name> حساب جديد، و/__chart/name/<id>/<name> تغيير اسم، و/__chart/gone/<id> إيقاف
+// و/__chart/new/<id>/<group>/<name> حساب جديد، و/__chart/other/<id>/<group>/<name>?code=455-09 حساب آخر، و/__chart/name/<id>/<name> تغيير اسم، و/__chart/gone/<id> إيقاف
 let chartNow = 'on';
 const chartNew = [], chartNames = {}, chartGone = new Set();
 const typeName = (t) => t.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -412,8 +412,9 @@ http.createServer((req, res) => {
     if ((m = path.match(/^\/__recs\/(\d+)$/))) return send(recsOf(m[1]).map((x) => ({ ...x, ids: [...x.ids].length })));
     if ((m = path.match(/^\/__credit\/(direct|chart|off)$/))) { creditFrom = m[1]; return send({ creditFrom }); }
     if ((m = path.match(/^\/__chart\/(on|off|short)$/))) { chartNow = m[1]; return send({ chartNow }); }
-    if ((m = path.match(/^\/__chart\/(new|name|gone)\/(\d+)(?:\/(\d+))?(?:\/(.+))?$/))) {
+    if ((m = path.match(/^\/__chart\/(new|other|name|gone)\/(\d+)(?:\/(\d+))?(?:\/(.+))?$/))) {
       if (m[1] === 'new') chartNew.push([m[2], '', decodeURIComponent(m[4]), 'expense', m[3] || '']);
+      if (m[1] === 'other') chartNew.push([m[2], url.searchParams.get('code'), decodeURIComponent(m[4]), url.searchParams.get('type') || 'other_current_liability', m[3] || '']);
       if (m[1] === 'name') chartNames[m[2]] = decodeURIComponent(m[4]);
       if (m[1] === 'gone') chartGone.add(m[2]);
       return send({ ok: true });
@@ -485,14 +486,14 @@ http.createServer((req, res) => {
       if (creditFrom !== 'direct' || !(m[1] in CREDIT)) return send({ code: 5, message: 'Invalid URL Passed' }, 404);
       return send({ code: 0, bank_balance: { balance: creditLeft(m[1]), bcy_balance: creditLeft(m[1]), bank_balance: 0 } });
     }
-    if (path === '/books/v3/chartofaccounts' && req.method === 'GET' && url.searchParams.get('filter_by') === 'AccountType.Expense') {
+    if (path === '/books/v3/chartofaccounts' && req.method === 'GET' && url.searchParams.get('filter_by') === 'AccountType.Active') {
       log.push('CHART');
       if (chartNow === 'off') return send({ code: 57, message: 'You are not authorized to perform this operation' }, 401);
-      const rows = [...CHART, ...chartNew].filter((a) => !chartGone.has(a[0]));
+      const rows = [...CHART, ...OTHER_CHART, ...chartNew].filter((a) => !chartGone.has(a[0]));
       const list = chartNow === 'short' ? rows.slice(0, 5) : rows;
       const kids = new Set(list.map((a) => a[4]));
-      return send({ code: 0, page_context: { page: 1, has_more_page: false }, chartofaccounts: list.map(([id, account_code, name, account_type, parent_account_id]) => ({
-        account_id: id, account_name: chartNames[id] || name, account_code, account_type, parent_account_id, parent_account_name: CHART.find((x) => x[0] === parent_account_id)?.[2] || '', is_active: true, is_child_present: kids.has(id) })) });
+      return send({ code: 0, page_context: { page: 1, has_more_page: false }, chartofaccounts: list.map(([id, account_code, name, account_type, parent_account_id, system]) => ({
+        account_id: id, account_name: chartNames[id] || name, account_code, account_type, parent_account_id, is_system_account: !!system, parent_account_name: rows.find((x) => x[0] === parent_account_id)?.[2] || '', is_active: true, is_child_present: kids.has(id) })) });
     }
     if (path === '/books/v3/chartofaccounts' && req.method === 'GET') {
       if (creditFrom === 'off') return send({ code: 57, message: 'You are not authorized to perform this operation' }, 401);

@@ -11,6 +11,7 @@ import { processBankNotices } from './modules/bankmail';
 import { cleanPhotos } from './modules/cashexpense';
 import { newBoxes } from './modules/boxaccess';
 import { newAccounts, syncAccounts } from './modules/expenseaccounts';
+import { newOthers } from './modules/otheraccounts';
 import { SALARY } from './modules/salary';
 import { closeStates, syncCloses } from './modules/boxclose';
 import { admins as adminIds, confirmers } from './modules/cashhandover';
@@ -246,9 +247,10 @@ async function notifyExpensePending({ env, users, today, out }: Run): Promise<vo
   }
 }
 
-// حساب مصروف جديد في زوهو: مغلق حتى يقرر المدير من يسجّل فيه. مرة واحدة لكل حساب جديد
+// حساب جديد في زوهو، مصروفاً كان أو من الحسابات الأخرى: مغلق حتى يقرر المدير. مرة واحدة لكل حساب جديد
 async function notifyNewAccounts({ env, users, out }: Run): Promise<void> {
-  const [list, boxes] = await Promise.all([newAccounts(env), newBoxes(env).catch(() => [])]);
+  const [spend, boxes, others] = await Promise.all([newAccounts(env), newBoxes(env).catch(() => []), newOthers(env)]);
+  const list = [...spend.map((a) => ({ id: a.account_id, name: a.name })), ...others.map((a) => ({ id: a.id, name: a.title }))].sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
   const admins = users.filter((x) => x.role === 'admin');
   // والصندوق الجديد مثله: لا يراه موظف حتى يقرر المدير
   if (boxes.length) {
@@ -262,9 +264,9 @@ async function notifyNewAccounts({ env, users, out }: Run): Promise<void> {
   if (!list.length) return;
   const one = list.length === 1;
   for (const u of admins) {
-    out.push({ key: `accounts:${list[list.length - 1].account_id}:${u.id}`, to: [u.id], msg: {
+    out.push({ key: `accounts:${list[list.length - 1].id}:${u.id}`, to: [u.id], msg: {
       title: one ? 'حساب جديد في زوهو' : 'حسابات جديدة في زوهو',
-      body: `${list.map((a) => a.name).join('، ').slice(0, 120)}. ${one ? 'مغلق' : 'مغلقة'} حتى تقرر من يسجّل ${one ? 'فيه' : 'فيها'}.`,
+      body: `${list.map((a) => a.name).join('، ').slice(0, 120)}. ${one ? 'مغلق' : 'مغلقة'} حتى ${one ? 'تفتحه' : 'تفتحها'}.`,
       url: '/#admin/accounts', tag: 'accounts-new',
     } });
   }
