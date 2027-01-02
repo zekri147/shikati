@@ -17,8 +17,8 @@ import { ReceiptCard, type Receipt } from './receipt';
 export type Move = { id: string; date: string; in: boolean; amount: number; kind: string; type: string; what: string; note: string; balance: number; lock?: boolean };
 export type Ops = { receipts: Receipt[]; handovers: Handover[]; expenses: Expense[] };
 type Op = { kind: 'receipt'; x: Receipt } | { kind: 'handover'; x: Handover } | { kind: 'expense'; x: Expense };
-// in: دخل أو خرج، أو null لما لم يغيّر الرصيد. time: وقت التسجيل من التطبيق، وزوهو لا يعطي إلا اليوم
-export type Entry = { key: string; date: string; in: boolean | null; title: string; sub: string; time: string; amount: number; badge?: string; warn?: boolean; op?: Op; move?: Move };
+// in: دخل أو خرج، أو null لما لم يغيّر الرصيد. at وtime: وقت التسجيل من التطبيق، وزوهو لا يعطي إلا اليوم
+export type Entry = { key: string; date: string; at: string; in: boolean | null; title: string; sub: string; time: string; amount: number; badge?: string; warn?: boolean; op?: Op; move?: Move };
 
 // اليوم بتوقيت الجزائر، من وقت التسجيل بالتوقيت العالمي
 const dayOf = (at: string) => new Date(at.replace(' ', 'T') + 'Z').toLocaleDateString('en-CA', { timeZone: 'Africa/Algiers' });
@@ -26,8 +26,10 @@ const clock = (at: string) => fmtDateTime(at).split(' ')[1] || '';
 const near = (a: number, b: number) => Math.abs(a - b) < 0.005;
 // المصروف الشخصي تحويل في زوهو
 const moveKind = (op: Op) => (op.kind === 'receipt' ? 'customer_payment' : op.kind === 'handover' || op.x.personal ? 'transfer_fund' : 'expense');
-const whenOf = (op: Op) => (op.kind === 'receipt' ? op.x.started_at : op.x.at);
-const dateOf = (op: Op) => op.x.date || dayOf(whenOf(op));
+const startOf = (op: Op) => (op.kind === 'receipt' ? op.x.started_at : op.x.at);
+const dateOf = (op: Op) => op.x.date || dayOf(startOf(op));
+// التسليم يُسجَّل في زوهو حين يؤكَّد، وقد يكون ذلك في يوم بعده: وقته وقت التأكيد. وما حسمه المدير في يوم آخر يبقى بوقت تسليمه
+const whenOf = (op: Op) => (op.kind === 'handover' && op.x.state === 'done' && op.x.done_at && dayOf(op.x.done_at) === op.x.date ? op.x.done_at : startOf(op));
 const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
 
 // بكلام الموظف عن صندوقه، وباسم العملية للمدير
@@ -53,11 +55,27 @@ const opsOf = (o: Ops): Op[] => [
 ];
 const fromOp = (op: Op, admin: boolean, move?: Move): Entry => {
   const t = opText(op, admin);
-  return { key: op.x.id, date: move?.date || dateOf(op), in: t.in, title: t.title, sub: t.sub, time: clock(whenOf(op)), amount: op.x.amount, op, move,
+  return { key: op.x.id, date: move?.date || dateOf(op), at: whenOf(op), in: t.in, title: t.title, sub: t.sub, time: clock(whenOf(op)), amount: op.x.amount, op, move,
     ...(op.kind === 'expense' && op.x.resend ? { badge: 'الصورة لم تصل', warn: true } : {}) };
 };
 
-// حركات زوهو بترتيبها، ومعها ما سُجّل من التطبيق ورُفض أو لم يظهر في زوهو بعد
+// المسجّل أخيراً هو الأول (2/1/2027، بطلب ZEKRI). زوهو يرتّب بالتاريخ وحده، ويجمع داخل اليوم حسب نوع الحركة.
+// رقم الحركة يكبر مع كل تسجيل، والوقت الأكيد من التطبيق: ما لا وقت له يأخذ وقت آخر عملية معروفة سُجّلت قبله في يومه
+const byId = (a: Entry, b: Entry) => { const [x, y] = [a.move?.id || '', b.move?.id || '']; return x.length - y.length || (x < y ? -1 : x > y ? 1 : 0); };
+function newestFirst(list: Entry[]): Entry[] {
+  const days = new Map<string, Entry[]>();
+  for (const e of list) days.set(e.date, [...(days.get(e.date) || []), e]);
+  return [...days.keys()].sort().reverse().flatMap((d) => {
+    let last = '';
+    const keyed = days.get(d)!.sort(byId).map((e) => {
+      if (e.at && e.move && e.at > last) last = e.at;
+      return { e, at: e.at || last };
+    });
+    return keyed.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : byId(b.e, a.e))).map((k) => k.e);
+  });
+}
+
+// حركات زوهو، ومعها ما سُجّل من التطبيق ورُفض أو لم يظهر في زوهو بعد
 export function buildLedger(moves: Move[], ops: Ops, admin: boolean, more: boolean): Entry[] {
   const all = opsOf(ops).filter((o) => ['done', 'refused', 'failed'].includes(o.x.state));
   const done = all.filter((o) => o.x.state === 'done');
@@ -67,20 +85,19 @@ export function buildLedger(moves: Move[], ops: Ops, admin: boolean, more: boole
     // ما حسمه المدير بعد انقطاع لا رقم له: يُعرف بنوعه ومبلغه ويومه، فلا يظهر مرتين
     const op = byTxn.get(m.id) || done.find((o) => !txnOf(o) && !used.has(o) && moveKind(o) === m.kind && opText(o, admin).in === m.in && near(o.x.amount, m.amount) && dateOf(o) === m.date);
     if (op) { used.add(op); return fromOp(op, admin, m); }
-    return { key: m.id, date: m.date, in: m.in, title: moveText(m, admin), sub: m.note, time: '', amount: m.amount, move: m };
+    return { key: m.id, date: m.date, at: '', in: m.in, title: moveText(m, admin), sub: m.note, time: '', amount: m.amount, move: m };
   });
   const oldest = more ? moves[moves.length - 1]?.date || '' : '';
   for (const o of all) {
     if (used.has(o) || dateOf(o) < oldest || (o.x.state === 'done' && !txnOf(o))) continue;
     list.push(o.x.state === 'done' ? { ...fromOp(o, admin), badge: 'لا يظهر في زوهو', warn: true } : { ...fromOp(o, admin), in: null, badge: BADGES[o.x.state] });
   }
-  // الفرز ثابت: ترتيب زوهو داخل اليوم يبقى
-  return list.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return newestFirst(list);
 }
 
 // ما لم ينتهِ: ما ينتظر جواب المستخدم، ثم الباقي
 export function openEntries(o: Omit<Ops, 'receipts'> & { receipts?: Receipt[] }, admin: boolean): { asking: Entry[]; open: Entry[] } {
-  const list = opsOf({ receipts: [], ...o }).filter((x) => ['waiting', 'pending', 'unknown'].includes(x.x.state));
+  const list = opsOf({ receipts: [], ...o }).filter((x) => ['waiting', 'pending', 'unknown'].includes(x.x.state)).sort((a, b) => (startOf(a) < startOf(b) ? 1 : startOf(a) > startOf(b) ? -1 : 0));
   const asks = (x: Op) => (x.kind === 'handover' && x.x.accept) || (x.kind === 'expense' && x.x.approve);
   const badge = (x: Op) => (x.x.state !== 'waiting' ? BADGES[x.x.state] : x.kind === 'expense' ? 'ينتظر موافقة المدير' : `ينتظر تأكيد ${x.kind === 'handover' ? x.x.confirmer : 'المدير'}`);
   return {
