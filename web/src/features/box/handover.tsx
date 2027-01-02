@@ -14,24 +14,26 @@ import { api, errText, type Me } from '@/lib/api';
 import { fmtDate, iso, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
+import { boxForm } from '@/lib/mybox';
 import { boxHome } from '@/lib/places';
 import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell, TextLine } from '@/features/cheques/regkit';
 import { PickField } from './pick';
+import { WhichBox } from './which';
 
-type Option = { id: string; title: string; confirmer?: string | null; safe?: boolean; staff?: boolean; mine?: boolean; balance?: number; group?: string; account?: boolean; closed?: boolean; hint?: string };
+type Option = { id: string; title: string; confirmer?: string | null; store?: boolean; work?: boolean; mine?: boolean; balance?: number; group?: string; account?: boolean; closed?: boolean; hint?: string };
 type Boxes = { from: { id: string; balance: number; held: number; available: number } | null; boxes: Option[]; accounts?: Option[] };
 type Preview = { from: string; to: string; direct: boolean; account: boolean; confirmer: string | null; held: number; balance: number | null; after: number | null; to_after: number | null };
 
-const FOOT = 'ما لا تجده هنا تفتحه من «الإدارة»، ثم «الحسابات والصناديق».';
+const FOOT = 'ما لا تجده هنا تفتحه من «الإدارة»، ثم «الصناديق» أو «الحسابات».';
 const boxMeta = (o: Option) => (o.account ? null : o.balance !== undefined ? <Amount value={o.balance} /> : o.confirmer ? null : 'يؤكده المدير');
-// للمدير: أحد الطرفين خزنة، أو يسلّم من صندوقه هو إلى موظف، أو صندوق وحساب آخر
-const canPair = (from: Option, to: Option) => from.id !== to.id && !to.closed && (from.account ? !to.account : !!(to.account || from.safe || to.safe || (from.mine && to.staff)));
-const NO_BOX = 'لا صندوق آخر يُسلَّم إليه. يفتحه المدير من «الحسابات والصناديق».';
+// للمدير: أحد الطرفين للتخزين، أو يسلّم من صندوقه هو إلى موظف، أو صندوق وحساب آخر
+const canPair = (from: Option, to: Option) => from.id !== to.id && !to.closed && (from.account ? !to.account : !!(to.account || from.store || to.store || (from.mine && to.work)));
+const NO_BOX = 'لا صندوق آخر يُسلَّم إليه. يفتحه المدير من «الصناديق».';
 
 type Saved = { from: Option | null; to: Option | null; amount: string; note: string };
 
-export const HandoverForm = ({ me, own = false }: { me: Me; own?: boolean }) => <WithDraft<Saved> form={own ? 'handover-mine' : 'handover'}>{(draft) => <Fields me={me} own={own} draft={draft} />}</WithDraft>;
+export const HandoverForm = ({ me, own = false }: { me: Me; own?: boolean }) => <WithDraft<Saved> form={own ? boxForm('handover-mine') : boxForm('handover')}>{(draft) => <Fields me={me} own={own} draft={draft} />}</WithDraft>;
 
 function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Saved> }) {
   const isAdmin = me.user.role === 'admin';
@@ -51,7 +53,7 @@ function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Sav
     setFrom(has); setTo(has);
   }).catch((e) => rec.setError(errText(e))); }, []);
   useFixedBottom(112, true);
-  const from = own ? data?.boxes.find((b) => b.mine) || null : picked;
+  const from = own ? data?.boxes.find((b) => b.id === data.from?.id) || null : picked;
   useKeep(draft, { from: picked, to, amount, note }, !!(picked || to || amount || note));
 
   const value = parseAmount(amount);
@@ -61,11 +63,11 @@ function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Sav
   if (!value) missing.push('المبلغ');
   const body = { from: from?.id, to: to?.id, amount: value, note };
 
-  const all = [...(data?.boxes || []).map((b) => (isAdmin ? { ...b, group: b.safe ? 'الخزائن' : 'الصناديق', hint: b.closed ? 'مغلق: تُخرج ما فيه ولا تسلّم إليه' : undefined } : b)), ...(data?.accounts || [])];
+  const all = [...(data?.boxes || []).map((b) => (isAdmin ? { ...b, group: b.store ? 'للتخزين' : 'للعمل', hint: b.closed ? 'مغلق: تُخرج ما فيه ولا تسلّم إليه' : undefined } : b)), ...(data?.accounts || [])];
   const targets = all.filter((b) => !isAdmin || !from || canPair(from, b));
 
   const { confirm, ...rec } = useRecord<Preview>({
-    draft, missing, check: () => (own && !from ? (data ? 'صندوقك غير مربوط بحسابك، أو أُوقف في زوهو. راجع «الموظفون».' : 'جارٍ تحميل صندوقك. حاول بعد لحظة.') : null), lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة قبل أن تُحسم من «التحقق».',
+    draft, missing, check: () => (own && !from ? (data ? 'لم يُعرف صندوقك. ارجع إلى «الصندوق» واختره، أو راجع «الصناديق» في «الإدارة».' : 'جارٍ تحميل صندوقك. حاول بعد لحظة.') : null), lockedText: 'المحاولة السابقة لم تُعرف نتيجتها. لا تعد المحاولة قبل أن تُحسم من «التحقق».',
     preview: () => api<Preview>('/api/m/box/handover/preview', { method: 'POST', body }),
   });
 
@@ -73,9 +75,10 @@ function Fields({ me, own, draft }: { me: Me; own: boolean; draft: FormDraft<Sav
   return (
     <RegisterShell title={any ? 'تسليم أو تحويل نقد' : 'سلّمت نقداً'} onClose={() => goTo(home)} draft={draft}
       top={<div className="mb-0 mt-4 text-base text-muted">
-        {any ? <p className="m-0">بين خزنة وصندوق، أو بينهما وبين حساب آخر. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
+        {any ? null : <WhichBox />}
+        {any ? <p className="m-0">بين صندوق للتخزين وصندوق للعمل، أو بينهما وبين حساب آخر. يُسجَّل في زوهو فور تأكيدك، بتاريخ اليوم.</p> : (
           <>
-            <p className="m-0">{own ? 'إلى خزنة أو حساب آخر يُسجَّل فوراً. وإلى موظف يبقى في صندوقك حتى يؤكد أنه وصله.' : 'يبقى المبلغ في صندوقك حتى يؤكد المستلم أنه وصله.'}</p>
+            <p className="m-0">{own ? 'إلى صندوق للتخزين أو حساب آخر يُسجَّل فوراً. وإلى موظف يبقى في صندوقك حتى يؤكد أنه وصله.' : 'يبقى المبلغ في صندوقك حتى يؤكد المستلم أنه وصله.'}</p>
             {mine ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={mine.available} className="font-semibold text-foreground" />{mine.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={mine.held} /></span> : null}</p> : null}
           </>
         )}

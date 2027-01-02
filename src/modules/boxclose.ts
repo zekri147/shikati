@@ -3,10 +3,10 @@ import { HttpError, json, readJson } from '../http';
 import { audit } from '../audit';
 import { notifyBoxDecision, notifyBoxGap } from '../notify';
 import { isTrial } from '../trial';
-import { can, sectionsSql } from '../sections';
 import { todayAlgiers } from './constants';
 import { checkOpen, openBoxes, reconcile, recRows, recView, undoReconcile } from './boxreconcile';
-import { boxOf, boxSnap, boxSnaps, dropBox, isStaffBox, linkedBox, listBoxes, toMove, type Box, type Txn } from './box';
+import { boxOf, boxSnap, boxSnaps, dropBox, isWork, listBoxes, toMove, type Box, type Txn } from './box';
+import { keepers as closers } from './boxaccess';
 
 // إقفال الصندوق آخر اليوم (بموافقة ZEKRI على الخطة يوم 29/12/2026): الموظف يعدّ ما في يده، فيُقارن برصيده في زوهو.
 // العدّ يُحفظ في قاعدة التطبيق، والمطابق منه يُطابَق بعده في زوهو (boxreconcile.ts). الفرق الذي يقبله المدير يُحسب في كل إقفال بعده (carry)،
@@ -41,12 +41,7 @@ const rowView = (r: Row) => ({
   diff: r.diff, reason: r.reason, first: r.first_counted, decided_by: r.decided_by,
 });
 
-// من يُقفل: كل نشط مربوط بصندوق وقسمه مفتوح، ومنهم المدير في صندوقه (1/1/2027). والخزنتان خارج المرحلة الأولى
-async function closers(env: Env): Promise<{ id: number; name: string; box: string }[]> {
-  const { results } = await env.DB.prepare(`SELECT id, role, display_name, box_account, ${sectionsSql('users')} FROM users WHERE active = 1 AND box_account IS NOT NULL ORDER BY id`)
-    .all<{ id: number; role: User['role']; display_name: string; box_account: string; sections: string | null }>();
-  return results.filter((u) => can(u, 'box')).map((u) => ({ id: u.id, name: u.display_name, box: u.box_account }));
-}
+// من يُقفل: من معه صندوق عمل (keepers)، ومنهم المدير في صندوقه (1/1/2027). وصناديق التخزين لا تُقفل
 
 // idle: لم يتحرك قط    never: لم يُعدّ بعد    open: تحرّك بعد يوم آخر إقفال    changed: تغيّر ما قبله، أو سُجّل شيء بعد الإقفال في يومه
 // وغيرها حالة آخر إقفال كما هي
@@ -93,7 +88,7 @@ export async function closeStates(env: Env, refresh = false) {
   const { data } = await listBoxes(env, true);
   const today = todayAlgiers();
   const yesterday = new Date(Date.parse(today + 'T12:00:00Z') - 86_400_000).toISOString().slice(0, 10);
-  const boxes = data.filter((b) => isStaffBox(b) && who.some((u) => u.box === b.id));
+  const boxes = data.filter((b) => isWork(b) && who.some((u) => u.box === b.id));
   const snaps = new Map<string, Snap>();
   (await boxSnaps(env, boxes, refresh)).forEach((r, i) => {
     if (r.status === 'fulfilled') snaps.set(boxes[i].id, r.value.data);
@@ -106,7 +101,7 @@ export async function closeStates(env: Env, refresh = false) {
     const day = close.last?.day || '';
     const { txns } = snap;
     return [{
-      ...u, close, moved: txns.some((t) => t.date === today),
+      ...u, title: boxes.find((b) => b.id === u.box)!.name, close, moved: txns.some((t) => t.date === today),
       // بقي دون إقفال من يوم قبل اليوم. من لم يعدّ قط: ما تحرّك أمس وحده، فلا يُذكر كل صباح
       late: close.state === 'never' ? txns.some((t) => t.date === yesterday)
         : close.state === 'open' ? txns.some((t) => t.date > day && t.date < today) : ['changed', 'recount'].includes(close.state) && day < today,
@@ -123,13 +118,14 @@ export async function gapRows(env: Env) {
 // العدد في الرئيسية: للمدير الفروق، وللموظف إعادة عدّ طلبها المدير. وفرق صندوق المدير نفسه مقبول منه عند حفظه، فلا يُعدّ
 export async function countCloses(env: Env, user: User): Promise<Response> {
   if (user.role === 'admin') return json({ n: (await env.DB.prepare("SELECT COUNT(*) AS n FROM cash_counts WHERE state = 'diff'").first<number>('n')) || 0 });
-  const box = await linkedBox(env, user);
-  return json({ n: box && (await lastRow(env, box))?.state === 'recount' ? 1 : 0 });
+  return json({ n: await env.DB.prepare(
+    "SELECT COUNT(*) AS n FROM cash_counts c JOIN box_rules r ON r.account_id = c.box AND r.owner_id = ? AND r.open = 1 AND r.kind = 'work' WHERE c.state = 'recount' AND c.id = (SELECT MAX(id) FROM cash_counts x WHERE x.box = c.box AND x.state != 'try')")
+    .bind(user.id).first<number>('n') || 0 });
 }
 
 // ——— العدّ ———
 
-// الصندوق من ربط المدير دائماً، لا من الطلب: لا يُقفل أحد صندوق غيره، والمدير كذلك.
+// الصندوق من صناديقه هو وحدها، يفحصها الخادم: لا يُقفل أحد صندوق غيره، والمدير كذلك.
 // المجموع نفسه يُطلب مرتين فقط حين يظهر فرق: الأولى تعرضه، والثانية تحفظه مع السبب
 export async function handleClose(req: Request, env: Env, user: User): Promise<Response> {
   const b = await readJson<{ request_id?: string; counted?: number; reason?: string; seen?: number }>(req);
@@ -197,7 +193,7 @@ export async function handleClose(req: Request, env: Env, user: User): Promise<R
   }
   await audit(env, user, 'cash_count', 'ok', box.id, `عدّ ${counted} / فرق ${diff}${diff ? ' / ' + reason : ''}`);
   if (diff) {
-    if (!own) await notifyBoxGap(env, user, diff, reason);
+    if (!own) await notifyBoxGap(env, box, diff, reason);
     // مطابقة اليوم قالت غير هذا العدّ، فتُلغى. إن تعذّر ذلك يبقى العدّ محفوظاً، والمدير يرى المطابقة ويتراجع عنها
     await undoReconcile(env, user, box.id, { day: today }).catch((e) => console.error('reconcile undo', e instanceof Error ? e.message : e));
   }
@@ -253,7 +249,7 @@ export async function handleCloseZoho(req: Request, env: Env, user: User): Promi
   const action = str(b.action);
   if (!['sync', 'undo'].includes(action)) throw new HttpError(400, 'طلب غير صالح.');
   if (action === 'undo' && !admin) throw new HttpError(403, 'التراجع عن المطابقة للمدير وحده.');
-  const box = admin && (b.box || action === 'undo') ? (await listBoxes(env)).data.find((x) => x.id === str(b.box) && isStaffBox(x)) : await boxOf(env, user);
+  const box = admin && (b.box || action === 'undo') ? (await listBoxes(env)).data.find((x) => x.id === str(b.box)) : await boxOf(env, user);
   if (!box) throw new HttpError(404, 'الصندوق غير موجود في زوهو أو أُوقف.');
   if (action === 'undo') {
     const no = await undoReconcile(env, user, box.id);

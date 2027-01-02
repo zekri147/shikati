@@ -11,9 +11,10 @@ import { toast } from '@/components/toast';
 import { api, errText, type Me, } from '@/lib/api';
 import { fmtDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { AccessTab } from './admin-accounts';
+import { AccessTab, AccountPage } from './admin-accounts';
+import { BoxesTab, BoxPage } from './admin-boxes';
 import { AskDialog, type Ask } from './admin-ask';
-import { NewUser, ROLE, UserPage } from './admin-user';
+import { NewUser, ROLE, UserAccounts, UserPage } from './admin-user';
 import { NotifyTab } from './admin-notify';
 import { DayTab } from './admin-day';
 import { AuditTab } from './admin-log';
@@ -39,6 +40,11 @@ function Section({ title, meta, children, className }: { title: string; meta?: s
 export default function AdminModule({ me, hash }: { me: Me; hash: string }) {
   // صفحة الموظف ونموذج موظف جديد (1/1/2027): ‎#admin/users/<رقمه> و‎#admin/users/new
   const user = hash.match(/^#admin\/users\/(\d+|new)$/)?.[1];
+  // وصفحة الصندوق والحساب، وحسابات الموظف (2/1/2027)
+  const spends = hash.match(/^#admin\/users\/(\d+)\/accounts$/)?.[1];
+  const [, page, id] = hash.match(/^#admin\/(boxes|accounts)\/(\d{10,25})$/) || [];
+  if (spends) return <UserAccounts key={spends} id={Number(spends)} />;
+  if (page) return page === 'boxes' ? <BoxPage key={id} id={id} /> : <AccountPage key={id} id={id} />;
   if (user === 'new') return <NewUser />;
   return user ? <UserPage key={user} me={me} id={Number(user)} /> : <AdminOps hash={hash} />;
 }
@@ -137,6 +143,7 @@ function AdminOps({ hash }: { hash: string }) {
         {failed ? <ErrorBox onRetry={refresh}>{failed}</ErrorBox> : null}
 
         {tab === 'accounts' ? <AccessTab /> : null}
+        {tab === 'boxes' ? <BoxesTab /> : null}
 
         {tab === 'notify' ? <div className="mt-6"><NotifyTab /></div> : null}
 

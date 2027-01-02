@@ -43,4 +43,6 @@ export interface User {
   rep_code?: string | null;
   // الأقسام المفتوحة له مفصولة بفاصلة (src/sections.ts)، منذ 26/12/2026. المدير له كلها دائماً
   sections?: string | null;
+  // الصندوق الذي اختاره في الشاشة إن كان له أكثر من واحد (الترويسة X-Box). الخادم يفحص أنه له (box.ts)
+  box?: string;
 }

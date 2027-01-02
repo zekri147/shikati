@@ -4,7 +4,7 @@ import { cacheGet, cachePut, zohoRequest } from '../zoho';
 import { audit } from '../audit';
 import { isOther, othersSync } from './cashaccounts';
 
-// حسابات المصروف النقدي (1/1/2027، بموافقة ZEKRI): القائمة من زوهو، والمدير يقرر من يسجّل في كل حساب من «الإدارة»، ثم «الحسابات والصناديق».
+// حسابات المصروف النقدي (1/1/2027، بموافقة ZEKRI): القائمة من زوهو، والمدير يقرر من يسجّل في كل حساب من «الإدارة»، ثم «الحسابات». وهو نفسه يسجّل في كل الحسابات دائماً (2/1/2027).
 // الحساب الجديد في زوهو يدخل مغلقاً، ولا يظهر للموظف حتى يُفتح. والاسم المتغيّر يتغيّر هنا، والموقوف في زوهو يختفي.
 // النموذج يقرأ من القاعدة وحدها، فلا يتوقف إن تعذّرت قراءة شجرة الحسابات. قراءة فقط من زوهو.
 
@@ -42,10 +42,10 @@ const str = (v: unknown) => String(v ?? '').trim();
 
 const isCar = (a: Row) => a.parent_id === CARS || a.account_id === NO_CAR_FUEL;
 
-// المدير في كل حساب مفتوح، ولو كان مفتوحاً لموظفين محددين
+// المدير في كل حساب، ولو لم يُفتح لموظف
 export async function accountsFor(env: Env, user: User): Promise<Row[]> {
   const { results } = await env.DB.prepare(
-    `SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND (a.access = 'all' OR (a.access = 'some' AND (?1 OR EXISTS (SELECT 1 FROM expense_account_users u WHERE u.account_id = a.account_id AND u.user_id = ?2)))) ` +
+    `SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND (?1 OR a.access = 'all' OR (a.access = 'some' AND EXISTS (SELECT 1 FROM expense_account_users u WHERE u.account_id = a.account_id AND u.user_id = ?2))) ` +
     'ORDER BY a.pos IS NULL, a.pos, a.code, a.name',
   ).bind(user.role === 'admin' ? 1 : 0, user.id).all<Row>();
   return results.filter((a) => !lockOf(a));
@@ -72,13 +72,13 @@ export async function accountOf(env: Env, user: User, kind: string, car: string)
   return { id: a.account_id, name: a.name };
 }
 
-// كل ما فتحه المدير، للجميع أو لمحددين: لصفحة الموظف
+// كل ما يجوز فتحه: لصفحة الموظف
 export const openable = async (env: Env) =>
-  (await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND a.access != 'closed' ORDER BY a.code, a.name`).all<Row>()).results.filter((a) => !lockOf(a));
+  (await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} ORDER BY a.code, a.name`).all<Row>()).results.filter((a) => !lockOf(a));
 
-// طلب ينتظر الموافقة وأُغلق حسابه بعده، أو أُوقف في زوهو
+// طلب ينتظر الموافقة وأُوقف حسابه في زوهو بعده. والحساب الذي أطفأه المدير للموظف يوافق عليه إن أراد: هو يسجّل في كل الحسابات
 export async function stillOpen(env: Env, id: string): Promise<boolean> {
-  const a = await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND a.access != 'closed' AND a.account_id = ?`).bind(id).first<Row>();
+  const a = await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND a.account_id = ?`).bind(id).first<Row>();
   return !!a && !lockOf(a);
 }
 
@@ -162,7 +162,7 @@ export async function freshChart(env: Env, force: boolean): Promise<Sync> {
   return force || Date.now() - sync.at > SYNC_EVERY[sync.problem] ? syncAccounts(env) : sync;
 }
 
-// ——— شاشة المدير: «الإدارة»، ثم «الحسابات والصناديق» ———
+// ——— شاشة المدير: «الإدارة»، ثم «الحسابات» ———
 
 // حسابات جديدة في زوهو تنتظر قراره
 export const newAccounts = async (env: Env) =>
@@ -173,30 +173,29 @@ async function listAccounts(env: Env, force: boolean): Promise<Response> {
   const [list, allowed, people] = await env.DB.batch([
     env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} ORDER BY a.code, a.name`),
     env.DB.prepare('SELECT account_id, user_id FROM expense_account_users'),
-    env.DB.prepare("SELECT id, display_name, box_account FROM users WHERE active = 1 AND role != 'admin' ORDER BY id"),
-  ]) as [D1Result<Row>, D1Result<{ account_id: string; user_id: number }>, D1Result<{ id: number; display_name: string; box_account: string | null }>];
+    env.DB.prepare("SELECT id, display_name FROM users WHERE active = 1 AND role != 'admin' ORDER BY id"),
+  ]) as [D1Result<Row>, D1Result<{ account_id: string; user_id: number }>, D1Result<{ id: number; display_name: string }>];
   const here = new Set(people.results.map((p) => p.id));
   return json({
     ok_at: sync.ok_at, problem: sync.problem, hint_max: HINT_MAX,
-    people: people.results.map((p) => ({ id: p.id, name: p.display_name, box: !!p.box_account })),
+    people: people.results.map((p) => ({ id: p.id, name: p.display_name })),
     accounts: list.results.map((a) => {
       const lock = lockOf(a);
       const users = allowed.results.filter((x) => x.account_id === a.account_id && here.has(x.user_id)).map((x) => x.user_id);
       return {
-        id: a.account_id, name: a.name, code: a.code, group: a.parent_name, access: lock ? 'closed' : a.access === 'some' && !users.length ? 'me' : a.access, hint: a.hint, lock, fresh: !a.seen && !lock,
+        id: a.account_id, name: a.name, code: a.code, group: a.parent_name, access: lock ? 'closed' : a.access === 'some' && !users.length ? 'closed' : a.access, hint: a.hint, lock, fresh: !a.seen && !lock,
         users,
       };
     }),
   });
 }
 
-// المدير يسجّل في كل مفتوح، فـ«له وحده» حساب لمحددين لم يُختر فيه أحد (يُحفظ some بلا أسماء). ويُطلب باسمه me، فلا يُفتح له وحده سهواً
-const STATE: Record<Access | 'me', string> = { closed: 'مغلق', me: 'للمدير وحده', all: 'للجميع', some: 'لموظفين محددين' };
+const STATE: Record<Access, string> = { closed: 'مغلق للموظفين', all: 'للجميع', some: 'لموظفين محددين' };
 
 async function saveAccount(req: Request, env: Env, admin: User, id: string): Promise<Response> {
   const b = await readJson<{ access?: string; users?: unknown; hint?: string }>(req);
-  const access = str(b.access) as Access | 'me';
-  if (!(access in STATE)) throw new HttpError(400, 'طلب غير صالح.');
+  let access = str(b.access) as Access;
+  if (!Object.hasOwn(STATE, access)) throw new HttpError(400, 'طلب غير صالح.');
   const a = await env.DB.prepare(`SELECT ${COLS} FROM expense_accounts a WHERE ${LIVE} AND a.account_id = ?`).bind(id).first<Row>();
   if (!a) throw new HttpError(404, 'هذا الحساب غير موجود في زوهو أو أُوقف. حدّث القائمة.');
   const lock = lockOf(a);
@@ -209,10 +208,11 @@ async function saveAccount(req: Request, env: Env, admin: User, id: string): Pro
     ? await env.DB.prepare("SELECT id, display_name FROM users WHERE active = 1 AND role != 'admin' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(asked)).all<{ id: number; display_name: string }>()
     : { results: [] };
   if (who.length !== asked.length) throw new HttpError(400, 'أحد الموظفين لم يعد نشطاً. حدّث القائمة.');
-  if (access === 'some' && !who.length) throw new HttpError(400, 'اختر موظفاً واحداً على الأقل، أو اجعل الحساب مغلقاً.');
-  const hint = str(b.hint).replace(/\s+/g, ' ').slice(0, HINT_MAX);
+  // أُطفئ للكل: مغلق
+  if (!who.length && access === 'some') access = 'closed';
+  const hint = b.hint === undefined ? a.hint : str(b.hint).replace(/\s+/g, ' ').slice(0, HINT_MAX);
   await env.DB.batch([
-    env.DB.prepare('UPDATE expense_accounts SET access = ?, hint = ?, seen = 1 WHERE account_id = ?').bind(access === 'me' ? 'some' : access, hint, id),
+    env.DB.prepare('UPDATE expense_accounts SET access = ?, hint = ?, seen = 1 WHERE account_id = ?').bind(access, hint, id),
     env.DB.prepare('DELETE FROM expense_account_users WHERE account_id = ?').bind(id),
     env.DB.prepare('INSERT INTO expense_account_users (account_id, user_id) SELECT ?1, value FROM json_each(?2)').bind(id, JSON.stringify(who.map((w) => w.id))),
   ]);

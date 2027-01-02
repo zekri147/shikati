@@ -42,7 +42,7 @@ export async function boot(APP, MOCK) {
   const login = async (username) => {
     const r = await raw('/api/login', { method: 'POST', body: JSON.stringify({ username, password: PW }) });
     const cookie = r.headers.get('set-cookie').split(';')[0];
-    return async (p, body) => { const q = await raw(p, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { cookie } }); return { s: q.status, d: await q.json().catch(() => null) }; };
+    return async (p, body, more = {}) => { const q = await raw(p, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers: { cookie, ...more } }); return { s: q.status, d: await q.json().catch(() => null) }; };
   };
   const log = async (w) => (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith(w)).length;
   // أكثر ما استعمله كل عنوان، وكل دقيقة من المهمة المجدولة، من استعلامات القاعدة في طلب واحد

@@ -16,7 +16,9 @@ import { api, errText, type Me } from '@/lib/api';
 import { fmtDate, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
+import { boxForm, myBox } from '@/lib/mybox';
 import { boxHome } from '@/lib/places';
+import { WhichBox } from './which';
 import { shrink, Viewer } from '@/features/cheques/media';
 import { KV } from '@/features/cheques/pickers';
 import { BigInput, FormBar, RegisterShell, TextLine } from '@/features/cheques/regkit';
@@ -34,7 +36,7 @@ const SALARY: Kind = { id: 'salary', title: 'راتب سمير', hint: null, car
 
 type Saved = { kind: Kind | null; car: Pick | null; amount: string; note: string };
 
-export const ExpenseForm = ({ me }: { me: Me }) => <WithDraft<Saved> form="expense">{(draft) => <Fields me={me} draft={draft} />}</WithDraft>;
+export const ExpenseForm = ({ me }: { me: Me }) => <WithDraft<Saved> form={boxForm('expense')}>{(draft) => <Fields me={me} draft={draft} />}</WithDraft>;
 
 function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
   const isAdmin = me.user.role === 'admin';
@@ -84,11 +86,12 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
   return (
     <RegisterShell title="صرفت من الصندوق" onClose={() => goTo(boxHome(me))} draft={draft}
       top={<div className="mb-0 mt-4 text-base text-muted">
+        <WhichBox />
         <p className="m-0">ما دفعته نقداً من صندوقك. يُسجَّل بتاريخ اليوم.</p>
         {data ? <p className="m-0 mt-2">المتاح في صندوقك <Amount value={data.available} className="font-semibold text-foreground" />{data.held ? <span className="block text-sm">في تسليم أو مصروف لم ينتهِ بعد <Amount value={data.held} /></span> : null}</p> : null}
       </div>}>
       <PickField label="النوع" placeholder="ماذا دفعت؟" value={kind} options={kinds} empty={data ? 'لا نوع مفتوح لك بعد. اسأل المدير.' : rec.error ? 'تعذّر تحميل الأنواع.' : 'جارٍ التحميل…'}
-        foot={isAdmin ? 'ما لا تجده هنا تفتحه من «الإدارة»، ثم «الحسابات والصناديق».' : 'إن لم تجد النوع فلا تختر نوعاً قريباً منه: اسأل المدير.'} onChange={setKind} />
+        foot={isAdmin ? 'ما لا تجده هنا جديد في زوهو، أو لا يُسجَّل فيه. راجع «الإدارة»، ثم «الحسابات».' : 'إن لم تجد النوع فلا تختر نوعاً قريباً منه: اسأل المدير.'} onChange={setKind} />
       {kind?.cars ? <PickField label="السيارة" placeholder="لأي سيارة؟" value={car} options={kind.cars} onChange={setCar} /> : null}
       <BigInput label="المبلغ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
       {over ? <p className="-mt-2 mb-0 text-sm font-semibold text-danger">أكبر من المتاح في صندوقك.</p>
@@ -110,6 +113,7 @@ function Fields({ me, draft }: { me: Me; draft: FormDraft<Saved> }) {
           {confirm.repeated ? <Note tone="warn" className="mt-2">في صندوقك اليوم مصروف بالمبلغ نفسه. أكّد فقط إن دفعت المبلغ مرة ثانية.</Note> : null}
           <dl className="m-0 mt-2 flex flex-col">
             <KV label="المبلغ"><Amount value={value} className="font-display text-lg" /></KV>
+            {myBox() ? <KV label="الصندوق"><bdi>{myBox()!.title}</bdi></KV> : null}
             <KV label="النوع"><bdi>{personal ? PERSONAL.title : confirm.label}</bdi></KV>
             {confirm.onto ? <KV label="يُحسب على"><bdi>{confirm.onto}</bdi></KV> : null}
             {salary ? null : <KV label="الوصف"><bdi>{note.trim()}</bdi></KV>}

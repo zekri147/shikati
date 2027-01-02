@@ -1,5 +1,6 @@
 import { clearCaches } from './cache';
 import { clearDrafts } from './draft';
+import { myBox } from './mybox';
 
 // طلبات الخادم. لا إعادة تلقائية لأي طلب كتابة: الخطأ يصل كما هو إلى الشاشة.
 // lost: لم يصل جواب التطبيق نفسه (انقطاع، أو مهلة، أو صفحة خطأ من الشبكة أو من كلاود فلير). في الكتابة لا نعرف إن نُفّذت
@@ -27,6 +28,8 @@ export async function api<T = any>(path: string, opts: Opts = {}): Promise<T> {
     (init.headers as Record<string, string>)['Content-Type'] = 'application/json';
     init.body = JSON.stringify(opts.body);
   }
+  const box = path.startsWith('/api/m/box/') ? myBox() : null;
+  if (box) (init.headers as Record<string, string>)['X-Box'] = box.id;
   // المعاينة وقراءة الصورة والدخول ترسل بيانات ولا تسجّل شيئاً، وإقفال الصندوق ومطابقته لا يتكرران مهما أُعيد طلبهما (قفل في الخادم): انقطاعها يُعاد كالقراءة
   const writes = init.method !== 'GET' && !NO_WRITE.test(path);
   const timer = new AbortController();

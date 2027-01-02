@@ -1,49 +1,43 @@
-// «الحسابات والصناديق» (1/1/2027، بموافقة ZEKRI): ثلاثة تبويبات، المصاريف هنا والصناديق في admin-boxes.tsx والحسابات الأخرى في admin-others.tsx. المدير يقرر من يسجّل مصروفاً في كل حساب من حسابات المصاريف في زوهو.
-// الأسماء والمجموعات كما في زوهو. الحساب الجديد يظهر أعلى الشاشة مغلقاً حتى يقرر. الخادم في src/modules/expenseaccounts.ts.
+// «الحسابات» في «الإدارة» (2/1/2027، بموافقة ZEKRI على الصورة): من يسجّل مصروفاً في كل حساب من حسابات المصاريف في زوهو. ولكل حساب صفحة بمفتاح لكل موظف.
+// والحسابات الأخرى (للمدير وحده) في التبويب الثاني، admin-others.tsx. الأسماء والمجموعات كما في زوهو. والجديد يظهر أعلى الشاشة مغلقاً حتى يقرر.
+// الخادم في src/modules/expenseaccounts.ts.
 import { useCallback, useEffect, useState } from 'react';
-import { Badge } from '@/components/ui/badge';
+import { ChevronLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Fold } from '@/components/ui/collapsible';
-import { CLOSE_MS, Modal, ModalActions } from '@/components/ui/dialog';
-import { Field, Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { Ltr } from '@/components/ltr';
-import { ASK_BOX, LINES, PlainHead } from '@/components/plain';
+import { ASK_BOX, LINES, PlainHead, PlainTop } from '@/components/plain';
 import { SearchLine } from '@/components/search';
-import { Empty, ErrorBox, FormError, Note, RefreshButton, SkeletonList } from '@/components/shell';
+import { Empty, ErrorBox, HomeButton, Note, RefreshButton, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText } from '@/lib/api';
 import { peopleWord } from '@/lib/access';
-import { BoxesTab } from './admin-boxes';
+import { goTo } from '@/lib/hash';
+import { AskDialog } from './admin-ask';
 import { OthersTab } from './admin-others';
 
-type Access = 'closed' | 'me' | 'some' | 'all';
+type Access = 'closed' | 'some' | 'all';
 type Account = { id: string; name: string; code: string; group: string; access: Access; hint: string; lock: string | null; fresh: boolean; users: number[] };
-type Person = { id: number; name: string; box: boolean };
+type Person = { id: number; name: string };
 export type Problem = '' | 'denied' | 'failed';
 type Data = { ok_at: number; problem: Problem; hint_max: number; people: Person[]; accounts: Account[] };
-
-const WHO: Record<Access, string> = {
-  closed: 'لا يراه أحد ولا يسجّل فيه. ما سُجّل من قبل يبقى كما هو.',
-  me: 'أنت وحدك، من صندوقك. لا يراه أي موظف.',
-  all: 'كل موظف له قسم «الصندوق»، ومن يأتي بعدهم.',
-  some: 'أنت ومن تختارهم هنا وحدهم. الموظف الجديد لا يراه حتى تضيفه.',
-};
+const LIST = '#admin/accounts';
 
 // التبويب الذي فيه جديد ينتظر قراره يُفتح أولاً
 export function AccessTab() {
-  const [tab, setTab] = useState<'' | 'accounts' | 'boxes' | 'others'>('');
-  const [n, setN] = useState({ accounts: 0, boxes: 0, others: 0 });
-  const count = useCallback(() => api<{ n: number; boxes: number; others: number }>('/api/admin/accounts/count').then((r) => { const x = { accounts: r.n - r.boxes - r.others, boxes: r.boxes, others: r.others }; setN(x); return x; }), []);
-  useEffect(() => { count().then((r) => setTab((t) => t || (r.accounts ? 'accounts' : r.boxes ? 'boxes' : r.others ? 'others' : 'accounts')), () => setTab((t) => t || 'accounts')); }, [count]);
+  const [tab, setTab] = useState<'' | 'accounts' | 'others'>('');
+  const [n, setN] = useState({ accounts: 0, others: 0 });
+  const count = useCallback(() => api<{ n: number; boxes: number; others: number }>('/api/admin/accounts/count').then((r) => { const x = { accounts: r.n - r.boxes - r.others, others: r.others }; setN(x); return x; }), []);
+  useEffect(() => { count().then((r) => setTab((t) => t || (!r.accounts && r.others ? 'others' : 'accounts')), () => setTab((t) => t || 'accounts')); }, [count]);
   const label = (text: string, fresh: number) => (fresh ? `${text} (${fresh})` : text);
   const changed = useCallback(() => { count().catch(() => { /* العدد وحده: يبقى القديم */ }); }, [count]);
   if (!tab) return <SkeletonList rows={8} />;
   return (
     <>
-      <Segmented label="حسابات أو صناديق" value={tab} onChange={setTab} options={[{ value: 'accounts', label: label('المصاريف', n.accounts) }, { value: 'boxes', label: label('الصناديق', n.boxes) }, { value: 'others', label: label('الأخرى', n.others) }]} />
-      <div className="mt-3">{tab === 'boxes' ? <BoxesTab onChanged={changed} /> : tab === 'others' ? <OthersTab onChanged={changed} /> : <AccountsTab onChanged={changed} />}</div>
+      <Segmented label="نوع الحسابات" value={tab} onChange={setTab} options={[{ value: 'accounts', label: label('المصاريف', n.accounts) }, { value: 'others', label: label('الأخرى', n.others) }]} />
+      <div className="mt-3">{tab === 'others' ? <OthersTab onChanged={changed} /> : <AccountsTab onChanged={changed} />}</div>
     </>
   );
 }
@@ -60,7 +54,6 @@ function AccountsTab({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState<'open' | 'closed'>('open');
   const [q, setQ] = useState('');
-  const [edit, setEdit] = useState<Account | null>(null);
   const [lockedOpen, setLockedOpen] = useState(false);
   const load = useCallback(async (refresh = false) => {
     setBusy(true);
@@ -87,19 +80,19 @@ function AccountsTab({ onChanged }: { onChanged: () => void }) {
   };
 
   const row = (a: Account) => {
-    const text = (
+    const text = (sub: React.ReactNode) => (
       <span className="min-w-0 flex-1">
         <bdi className="block text-right font-semibold [overflow-wrap:anywhere]">{a.name}</bdi>
-        <span className="flex flex-wrap gap-x-2 text-sm text-muted">{a.code ? <Ltr>{a.code}</Ltr> : null}{a.lock || a.hint ? <span>{a.lock || a.hint}</span> : null}</span>
+        <span className="flex flex-wrap gap-x-2 text-sm text-muted">{a.code ? <Ltr>{a.code}</Ltr> : null}<span>{sub}</span></span>
       </span>
     );
     return (
       <li key={a.id} data-account={a.id}>
-        {a.lock ? <div className="flex min-h-15 items-center gap-3 py-3">{text}</div> : (
-          <button type="button" className="flex min-h-15 w-full items-center justify-between gap-3 py-3 text-start active:bg-surface-alt" onClick={() => setEdit(a)}>
-            {text}
-            <Badge tone="neutral">{a.access === 'all' ? 'للجميع' : a.access === 'me' ? 'لك وحدك' : a.access === 'some' ? peopleWord(a.users.length) : 'مغلق'}</Badge>
-          </button>
+        {a.lock ? <div className="flex min-h-15 items-center gap-3 py-3">{text(a.lock)}</div> : (
+          <a href={`${LIST}/${a.id}`} className="flex min-h-15 items-center justify-between gap-3 py-3 text-foreground no-underline active:bg-surface-alt">
+            {text(a.access === 'all' ? 'الجميع' : a.access === 'some' ? a.users.length > 2 ? peopleWord(a.users.length) : a.users.map((u) => data?.people.find((p) => p.id === u)?.name).join(' و') : 'أنت وحدك')}
+            <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
+          </a>
         )}
       </li>
     );
@@ -118,14 +111,14 @@ function AccountsTab({ onChanged }: { onChanged: () => void }) {
       {fresh.length ? (
         <section className={`mt-4 ${ASK_BOX}`} data-new-accounts>
           <PlainHead title={fresh.length === 1 ? 'حساب جديد في زوهو' : 'حسابات جديدة في زوهو'} />
-          <p className="m-0 text-sm text-muted">{fresh.length === 1 ? 'مغلق الآن. المسه لتفتحه لمن يسجّل فيه.' : 'مغلقة الآن. المس الحساب لتفتحه لمن يسجّل فيه.'}</p>
+          <p className="m-0 text-sm text-muted">{fresh.length === 1 ? 'لا يراه أي موظف الآن. المسه لتفتحه لمن يسجّل فيه.' : 'لا يراها أي موظف الآن. المس الحساب لتفتحه لمن يسجّل فيه.'}</p>
           <ul className={LINES}>{fresh.map(row)}</ul>
           <Button className="mt-2 w-full" disabled={busy} onClick={keepClosed}>{fresh.length === 1 ? 'أبقه مغلقاً' : 'أبقها كلها مغلقة'}</Button>
         </section>
       ) : null}
 
       <Segmented label="الحسابات" className="mt-4" value={show} onChange={(v) => { setShow(v); setQ(''); }}
-        options={[{ value: 'open', label: `مفتوحة (${opened.length})` }, { value: 'closed', label: `مغلقة (${closed.length})` }]} />
+        options={[{ value: 'open', label: `للموظفين (${opened.length})` }, { value: 'closed', label: `لك وحدك (${closed.length})` }]} />
       <SearchLine className="mt-3" label="ابحث عن حساب" placeholder="ابحث بالاسم أو الرمز" value={q} onChange={setQ} onClose={q ? () => setQ('') : undefined} />
 
       {groups.map(([g, items]) => (
@@ -134,7 +127,7 @@ function AccountsTab({ onChanged }: { onChanged: () => void }) {
           <ul className={LINES}>{items.map(row)}</ul>
         </section>
       ))}
-      {list.length ? null : <div className="mt-6"><Empty>{words.length ? 'لا حساب يطابق البحث.' : show === 'open' ? 'لا حساب مفتوح، فلا يستطيع أحد تسجيل مصروف.' : 'لا حساب مغلق.'}</Empty></div>}
+      {list.length ? null : <div className="mt-6"><Empty>{words.length ? 'لا حساب يطابق البحث.' : show === 'open' ? 'لا حساب مفتوح لأي موظف.' : 'كل الحسابات مفتوحة للموظفين.'}</Empty></div>}
 
       {!words.length && show === 'closed' && locked.length ? (
         <Fold className="mt-6" open={lockedOpen} onOpenChange={setLockedOpen} head={<span className="font-semibold">لا تُفتح من التطبيق ({locked.length})</span>}>
@@ -143,56 +136,63 @@ function AccountsTab({ onChanged }: { onChanged: () => void }) {
         </Fold>
       ) : null}
 
-      {edit ? <AccountCard a={edit} data={data} onClose={(saved) => { setEdit(null); if (saved) { load(); onChanged(); } }} /> : null}
     </>
   );
 }
 
-function AccountCard({ a, data, onClose }: { a: Account; data: Data; onClose: (saved: boolean) => void }) {
-  const [open, setOpen] = useState(true);
-  const [access, setAccess] = useState<Access>(a.access);
-  const [who, setWho] = useState(() => new Set(a.users));
-  const [hint, setHint] = useState(a.hint);
-  const [busy, setBusy] = useState(false);
+// صفحة الحساب: من يسجّل فيه؟ كل مفتاح يُحفظ فوراً، وهو نفسه المفتاح في صفحة الموظف
+export function AccountPage({ id }: { id: string }) {
+  const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
-  const finish = (saved: boolean) => { setOpen(false); setTimeout(() => onClose(saved), CLOSE_MS); };
-  const save = async () => {
-    if (access === 'some' && !who.size) { setError('اختر موظفاً واحداً على الأقل.'); return; }
-    setBusy(true); setError('');
-    try {
-      await api('/api/admin/accounts/' + a.id, { method: 'POST', body: { access, users: [...who], hint } });
-      toast(access === 'closed' ? 'الحساب مغلق' : access === 'all' ? 'الحساب مفتوح للجميع' : access === 'me' ? 'الحساب مفتوح لك وحدك' : `الحساب مفتوح: ${peopleWord(who.size)}`);
-      setBusy(false);
-      finish(true);
-    } catch (e) { setError(errText(e)); setBusy(false); }
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const load = useCallback(async () => {
+    try { setData(await api<Data>('/api/admin/accounts')); setError(''); } catch (e) { setError(errText(e)); }
+  }, []);
+  useEffect(() => { window.scrollTo(0, 0); load(); }, [load]);
+  const a = data?.accounts.find((x) => x.id === id);
+  useEffect(() => { document.title = a?.name || 'الحساب'; }, [a?.name]);
+  const top = <PlainTop title={<bdi>{a?.name || 'الحساب'}</bdi>} onBack={() => goTo(LIST)} end={<HomeButton />} />;
+  if (!data) return <>{top}<div className="mt-4">{error ? <ErrorBox onRetry={load}>{error}</ErrorBox> : <SkeletonList rows={7} />}</div></>;
+  if (!a || a.lock) return <>{top}<Note tone="warn" className="mt-4">{a?.lock || 'هذا الحساب غير موجود في زوهو، أو أُوقف.'}</Note></>;
+  const all = a.access === 'all';
+  const on = new Set(all ? data.people.map((p) => p.id) : a.access === 'some' ? a.users : []);
+  const save = async (access: Access, users: number[]) => {
+    setBusy(true);
+    try { await api('/api/admin/accounts/' + id, { method: 'POST', body: { access, users } }); await load(); } catch (e) { toast(errText(e), 'err'); }
+    setBusy(false);
   };
+  // إطفاء واحد من «الجميع» يبقيه للباقين بأسمائهم
+  const change = (uid: number, v: boolean) => save('some', data.people.map((p) => p.id).filter((x) => (x === uid ? v : on.has(x))));
+  const line = (label: string, sub: string, checked: boolean, set: (v: boolean) => void, key: string) => (
+    <li key={key} data-who={key} className="flex min-h-15 items-center justify-between gap-3 py-2">
+      <span className="min-w-0"><span className="block font-semibold">{label}</span>{sub ? <span className="block text-sm text-muted">{sub}</span> : null}</span>
+      <Switch label={label} on={checked} disabled={busy} words={['نعم', 'لا']} onChange={set} />
+    </li>
+  );
   return (
-    <Modal open={open} onClose={() => finish(false)} busy={busy} title={<bdi className="block text-right">{a.name}</bdi>}>
-      <p className="m-0 mb-2 text-base font-semibold">من يسجّل فيه؟</p>
-      <Segmented label="من يسجّل فيه" value={access} onChange={(v) => { setAccess(v); setError(''); }}
-        options={[{ value: 'closed', label: 'مغلق' }, { value: 'me', label: 'لي وحدي' }, { value: 'some', label: 'محددون' }, { value: 'all', label: 'للجميع' }]} />
-      <p className="mb-0 mt-2 text-sm text-muted">{WHO[access]}</p>
-      {access === 'some' ? (
-        <ul className={`${LINES} mt-2`}>
-          {data.people.map((p) => (
-            <li key={p.id} className="flex min-h-13 items-center justify-between gap-3 py-1">
-              <span className="min-w-0"><span className="block font-semibold">{p.name}</span>{p.box ? null : <span className="block text-sm text-muted">لم يُربط بصندوق بعد</span>}</span>
-              <Switch label={p.name} on={who.has(p.id)} words={['يسجّل', 'لا']} onChange={(on) => { setError(''); setWho((old) => { const n = new Set(old); if (on) n.add(p.id); else n.delete(p.id); return n; }); }} />
-            </li>
-          ))}
+    <>
+      {top}
+      <p className="mb-0 mt-2 text-center text-base text-muted"><Ltr>{[a.code, a.group].filter(Boolean).join(' · ')}</Ltr></p>
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
+      <section className="mt-7">
+        <PlainHead title="من يسجّل فيه؟" />
+        <ul className={LINES}>
+          {line('الجميع', 'ومن يأتي بعدهم', all, (v) => save(v ? 'all' : 'closed', []), 'all')}
+          {data.people.map((p) => line(p.name, '', on.has(p.id), (v) => change(p.id, v), String(p.id)))}
         </ul>
-      ) : null}
-      {access === 'closed' ? null : (
-        <Field label="متى يُستعمل؟ (اختياري)" hint="يظهر تحت اسم الحساب عند اختيار النوع." className="mt-2">
-          <Input dir="auto" autoComplete="off" maxLength={data.hint_max} placeholder="مثال: نقل السلعة بشاحنة نستأجرها" value={hint} onChange={(e) => setHint(e.target.value)} />
-        </Field>
-      )}
-      {access === 'some' && !who.size ? <p className="mb-0 mt-2 text-sm text-muted">إن أردته لك دون موظف فاختر «لي وحدي».</p> : null}
-      {error ? <FormError>{error}</FormError> : null}
-      <ModalActions>
-        <Button variant="primary" disabled={busy} onClick={save}>{busy ? 'جارٍ الحفظ…' : 'احفظ'}</Button>
-        <Button disabled={busy} onClick={() => finish(false)}>إلغاء</Button>
-      </ModalActions>
-    </Modal>
+        <p className="mb-0 mt-3 text-sm text-muted">أنت تسجّل في كل الحسابات دائماً. والحساب الذي أطفأته للكل يختفي من عند الموظفين.</p>
+      </section>
+      <section className="mt-7">
+        <PlainHead title="متى يُستعمل؟" />
+        <button type="button" data-hint onClick={() => setAsking(true)} className="flex min-h-15 w-full items-center justify-between gap-3 py-2 text-start active:bg-surface-alt">
+          <span className="min-w-0"><span className="block font-semibold">{a.hint || 'دون شرح'}</span><span className="block text-sm text-muted">يظهر تحت اسمه حين يختار الموظف النوع</span></span>
+          <ChevronLeft aria-hidden className="size-5 flex-none text-soft" />
+        </button>
+      </section>
+      {asking ? <AskDialog onClose={() => setAsking(false)} a={{ title: 'متى يُستعمل هذا الحساب؟', okText: 'احفظ', text: `جملة قصيرة، حتى ${data.hint_max} حرفاً. اتركها فارغة إن كان اسمه يكفي.`,
+        field: { label: 'الشرح', value: a.hint, placeholder: 'نقل السلعة بشاحنة نستأجرها', text: true },
+        run: async (hint) => { await api('/api/admin/accounts/' + id, { method: 'POST', body: { access: a.access, users: a.users, hint: hint || '' } }); await load(); } }} /> : null}
+    </>
   );
 }

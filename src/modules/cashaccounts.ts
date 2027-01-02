@@ -2,7 +2,7 @@ import type { Env } from '../env';
 
 // الحسابات الأخرى: ما ليس صندوقاً ولا مصروفاً (الشركاء والأجور والبنوك والديون والزكاة والمدفوع مسبقاً).
 // المدير وحده يحوّل إليها النقد من صندوق أو خزنة، أو يأخذه منها (بموافقة ZEKRI يوم 30/12/2026).
-// ومنذ 2/1/2027 تُقرأ من زوهو إلى other_accounts، ويفتحها ويغلقها من «الإدارة»، ثم «الحسابات والصناديق» (otheraccounts.ts).
+// ومنذ 2/1/2027 تُقرأ من زوهو إلى other_accounts، ويفتحها ويغلقها من «الإدارة»، ثم «الحسابات» (otheraccounts.ts).
 // الاسم كما في زوهو دون ترجمة. ولا يُحذف سطر: تحويل قديم إلى حساب أُغلق بعده يبقى معروفاً.
 
 export interface OtherRow { account_id: string; name: string; code: string; type: string; parent_id: string; parent_name: string; is_group: number; system: number; open: number; seen: number; active: number }

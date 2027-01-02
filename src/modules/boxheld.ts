@@ -20,11 +20,12 @@ export const heldOf = (env: Env, box: string) => read(env, OPEN, box, '');
 // عند الكتابة نفسها: ما هو قيد الكتابة في عملية أخرى. المنتظر حُسب حين سُجّل كل منها
 export const writingOf = (env: Env, box: string, except: string) => read(env, WRITING, box, except);
 
-// العمليات المعلّقة في صندوق الموظف: تمنع إغلاق القسم وتغيير الربط (admin.ts)
-export async function boxOpen(env: Env, box: string | null): Promise<{ handovers: number; expenses: number }> {
-  if (!box) return { handovers: 0, expenses: 0 };
+// العمليات المعلّقة في صندوق الموظف: تمنع إغلاق القسم (admin.ts) وتغيير صاحب الصندوق أو نوعه (boxaccess.ts)
+export async function boxOpen(env: Env, boxes: string[]): Promise<{ handovers: number; expenses: number }> {
+  if (!boxes.length) return { handovers: 0, expenses: 0 };
+  const ours = '(SELECT value FROM json_each(?1))';
   const r = await env.DB.prepare(
-    `SELECT (SELECT COUNT(*) FROM cash_handovers WHERE (from_box = ?1 OR to_box = ?1) AND state IN ${OPEN}) AS handovers, ` +
-    `(SELECT COUNT(*) FROM cash_expenses WHERE box = ?1 AND state IN ${OPEN}) AS expenses`).bind(box).first<{ handovers: number; expenses: number }>();
+    `SELECT (SELECT COUNT(*) FROM cash_handovers WHERE (from_box IN ${ours} OR to_box IN ${ours}) AND state IN ${OPEN}) AS handovers, ` +
+    `(SELECT COUNT(*) FROM cash_expenses WHERE box IN ${ours} AND state IN ${OPEN}) AS expenses`).bind(JSON.stringify(boxes)).first<{ handovers: number; expenses: number }>();
   return r || { handovers: 0, expenses: 0 };
 }

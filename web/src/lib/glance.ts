@@ -15,7 +15,7 @@ export type Glance = { text: string; amount?: number; why: string[] };
 // أكثر من سببين يطيل البطاقة: الباقي في القسم نفسه
 const MAX_WHY = 2;
 const COLL_FRESH_MS = 10 * 60_000; // الديون وما دُفع للموردين: لا يتغيران كل دقيقة
-type BoxStatus = { linked: boolean; balance?: number };
+type BoxStatus = { linked: boolean; n?: number; balance?: number };
 type DayStatus = { today: string; total: number };
 type OutStatus = { count: number; total: number };
 type CollStatus = { count: number; total: number; old: number };
@@ -86,14 +86,14 @@ export function useGlance(me: Me, n: Counts, data: ChequesData | null): Partial<
       n.expense ? (n.expense === 1 ? 'مصروف ينتظر موافقتك' : `${n.expense === 2 ? 'مصروفان' : countNoun(n.expense, 'مصاريف', 'مصروفاً')} ${one(n.expense, '', 'ينتظران', 'تنتظر', 'ينتظر')} موافقتك`) : '',
       n.gap ? (!admin ? 'طُلبت منك إعادة العدّ' : n.gap === 1 ? 'فرق ينتظر قرارك' : `${n.gap === 2 ? 'فرقان' : countNoun(n.gap, 'فروق', 'فرقاً')} ${one(n.gap, '', 'ينتظران', 'تنتظر', 'ينتظر')} قرارك`) : '',
     ].filter(Boolean);
-    out.box = box.linked ? { text: admin ? 'في كل الصناديق' : 'في صندوقك', amount: box.balance || 0, why } : { text: 'لم يُربط صندوقك بعد', why };
+    out.box = box.linked ? { text: admin ? 'في كل الصناديق' : (box.n || 1) > 1 ? 'في صناديقك' : 'في صندوقك', amount: box.balance || 0, why } : { text: 'لا صندوق معك بعد', why };
   }
   if (hasColl && coll) out.customers = coll.count
     ? { text: 'مجموعها', amount: coll.total, why: coll.old ? [`${customersWord(coll.old)} فوق 90 يوماً`] : [] } : { text: 'لا ديون مفتوحة', why: [] };
   // رقم الأمس المحفوظ لا يُعرض على أنه اليوم
   if (admin && day) {
     const today = day.today === todayIso() ? day.total : 0;
-    const why = [n.verify ? (n.verify === 1 ? 'عملية تنتظر التحقق' : `${n.verify === 2 ? 'عمليتان' : countNoun(n.verify, 'عمليات', 'عملية')} ${n.verify === 2 ? 'تنتظران' : 'تنتظر'} التحقق`) : '', n.accounts ? `جديد في زوهو ينتظر قرارك: ${n.accounts}` : ''].filter(Boolean);
+    const why = [n.verify ? (n.verify === 1 ? 'عملية تنتظر التحقق' : `${n.verify === 2 ? 'عمليتان' : countNoun(n.verify, 'عمليات', 'عملية')} ${n.verify === 2 ? 'تنتظران' : 'تنتظر'} التحقق`) : '', n.accounts + n.boxes ? `جديد في زوهو ينتظر قرارك: ${n.accounts + n.boxes}` : ''].filter(Boolean);
     out.admin = today ? { text: 'وصل اليوم من الزبائن', amount: today, why } : { text: 'لم يصل شيء اليوم بعد', why };
   }
   return out;

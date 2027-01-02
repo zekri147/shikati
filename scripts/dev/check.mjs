@@ -84,7 +84,10 @@ ok('الربط سليم والمهمة عملت', r.zoho.ok && !!r.cron.at, r);
 const BOX = '7418406000000000361', ZAK = '7418406000000260460';
 const users = (await boss('/api/admin/users')).d.users;
 const uy = users.find((u) => u.username === 'yacine').id;
-for (const [id, account, branch] of [[uid, BOX, 'ALGER'], [uy, ZAK, 'EL EULMA']]) { await boss(`/api/admin/users/${id}/box`, { account, branch }); await boss(`/api/admin/users/${id}/section`, { section: 'box', on: true }); }
+const setBox = (id, o, who = boss) => who('/api/admin/boxes/' + id, { kind: 'work', owner: null, branch: '', ...o });
+// الموظف بصندوق واحد: يُؤخذ منه ما معه، ثم يُعطى هذا
+const link = async (owner, account, branch) => { for (const b of (await boss('/api/admin/boxes')).d.boxes) if (b.owner === owner && b.id !== account) await setBox(b.id, {}); return setBox(account, { owner, branch }); };
+for (const [id, account, branch] of [[uid, BOX, 'ALGER'], [uy, ZAK, 'EL EULMA']]) { await link(id, account, branch); await boss(`/api/admin/users/${id}/section`, { section: 'box', on: true }); }
 await amine('/api/push/subscribe', { endpoint: Z + '/push/amine', keys: { p256dh: ecdh.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') }, label: 'فحص' });
 const pushedTo = async (who) => (await (await fetch(Z + '/__push')).json()).filter((x) => JSON.stringify(x).includes(who)).length;
 const shut = (counted, o = {}) => amine('/api/m/box/close', { request_id: randomUUID(), counted, ...o });
@@ -210,7 +213,7 @@ await yacine('/api/m/box/handovers/act', { id: (await yacine('/api/m/box/handove
 await tick('13');
 r = await recs();
 ok('وبعد التأكيد تكملها المهمة وحدها', r.length === 2 && r[0].closing === 187000 && (await zs()) === 'done', r);
-await boss(`/api/admin/users/${uy}/box`, { account: '7418406000006154296', branch: 'EL EULMA' });
+await link(uy, '7418406000006154296', 'EL EULMA');
 await yacine('/api/m/box/close', { request_id: randomUUID(), counted: 10000 });
 r = (await sync(yacine)).d;
 ok('صندوق بلا نقطة بداية: لا يُطابَق', r.zoho.state === 'failed' && /يبدأ/.test(r.zoho.message) && (await recs('7418406000006154296')).length === 0, r);
@@ -283,15 +286,15 @@ ok('فوق رصيد الصندوق: مرفوض', (await mineP(9e6)).s === 409);
 
 // ——— راتب سمير: بقي له 20 000، ويدفعه أمين أو إسماعيل (ياسين هنا بصندوق إسماعيل) ———
 const SAL = '7418406000005389022', SMAIL = '7418406000000260478';
-const hadBox = (await boss('/api/admin/users')).d.users.find((u) => u.id === uy).box_account;
+const hadBox = (await boss('/api/admin/users')).d.users.find((u) => u.id === uy).boxes[0];
 const wage = (amount, o = {}, who = amine) => who('/api/m/box/expense', { request_id: randomUUID(), kind: 'salary', amount, ...o });
 const wageSee = async (amount, who = amine) => (await who('/api/m/box/expense/preview', { kind: 'salary', amount })).d;
 const wages = async () => (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).map((l) => JSON.parse(l.slice(8))).filter((x) => x.account_id === SAL);
 const wageRow = async (amount, who = boss) => (await who('/api/m/box/expenses')).d.expenses.find((x) => x.amount === amount && x.salary);
 await setPay(uid, { salary: true });
 ok('راتب سمير: لا يُسجَّل من صندوق آخر', (await yacine('/api/m/box/expense/options')).d.salary === false && (await wage(100, {}, yacine)).s === 403 && (await yacine('/api/m/box/expense/salary')).s === 403 && (await boss('/api/m/box/expense/salary')).s >= 400);
-await boss(`/api/admin/users/${uy}/box`, { account: SMAIL, branch: 'ALGER' });
-ok('وربط الصندوق وحده لا يفتحه', (await yacine('/api/m/box/expense/options')).d.salary === false && (await wage(100, {}, yacine)).s === 403);
+await link(uy, SMAIL, 'ALGER');
+ok('وأخذ الصندوق وحده لا يفتحه', (await yacine('/api/m/box/expense/options')).d.salary === false && (await wage(100, {}, yacine)).s === 403);
 r = await setPay(uy, { salary: true });
 ok('ولأمين وإسماعيل معاً، ويريان ما بقي له', r.s === 200 && (await yacine('/api/m/box/expense/options')).d.salary === true && (await amine('/api/m/box/expense/options')).d.salary === true && (await yacine('/api/m/box/expense/salary')).d.owed === 20000, r);
 await pay({ from: SAFE, to: SMAIL, amount: 60000 });
@@ -318,7 +321,7 @@ for (const x of [first, late]) r = await boss('/api/m/box/expenses/undo', { id: 
 ok('وبعد الحذف يعود ما بقي له', r.s === 200 && (await amine('/api/m/box/expense/salary')).d.owed === 20000, r);
 ok('المنقطع لا يُعاد، ويُحسب مما بقي له', (await wage(4444)).s === 504 && (await wages()).length === 3 && (await wage(4444)).s === 409 && (await wageSee(20000, yacine)).approval === true && (await boss('/api/admin/stuck')).d.items.some((x) => x.label === 'راتب' && /مصروف راتب/.test(x.check)));
 ok('فوق رصيد الصندوق: مرفوض', (await wage(9e6)).s === 409);
-await boss(`/api/admin/users/${uy}/box`, { account: hadBox, branch: 'EL EULMA' });
+await link(uy, hadBox, 'EL EULMA');
 await setPay(uy, { salary: false });
 ok('وإيقافه يسري من الطلب التالي', (await wage(100, {}, yacine)).s === 403 && (await yacine('/api/m/box/expense/salary')).s === 403);
 
@@ -328,8 +331,8 @@ const myBox = async () => (await boss('/api/m/box/moves?account=mine&refresh=1')
 const bid = users.find((u) => u.username === 'admin1').id;
 const spend = (amount, o = {}) => boss('/api/m/box/expense', { request_id: randomUUID(), kind: '7418406000001347255', amount, note: 'نقل سلعة', ...o });
 ok('دون ربط: لا صندوق له، ولا يُسجَّل شيء', (await myBox()).linked === false && (await spend(100)).s === 409 && (await boss('/api/m/box/expense/options')).s === 409 && (await boss('/api/m/box/handover/boxes')).d.from === null);
-await boss(`/api/admin/users/${bid}/box`, { account: OWN, branch: 'EL EULMA' });
-ok('بعد الربط: صندوقه وحده منفصل عن صناديق الموظفين', (await boss('/api/m/box/list')).d.boxes.filter((b) => b.group === 'mine').map((b) => b.id).join() === OWN && (await myBox()).title === 'صندوقي' && (await myBox()).id === OWN);
+await link(bid, OWN, 'EL EULMA');
+ok('بعد الربط: صندوقه وحده منفصل عن صناديق الموظفين', (await boss('/api/m/box/list')).d.boxes.filter((b) => b.group === 'mine').map((b) => b.id).join() === OWN && (await myBox()).id === OWN);
 ok('والموظف لا يفتح صندوق المدير', (await amine('/api/m/box/moves?account=' + OWN)).s === 403 && (await amine('/api/m/box/moves?account=mine')).d.id === BOX);
 await pay({ to: OWN, amount: 100000 });
 ok('من الخزنة إليه: فوراً', (await myBox()).balance === 100000);
@@ -393,9 +396,8 @@ ok('حساب مغلق: لا يظهر للموظف، والخادم يرفضه و
 ok('ولا يُسجَّل فيه بطلب مباشر', (await amine('/api/m/box/expense', { request_id: randomUUID(), kind: DIGITAL, amount: 100, note: 'تجربة' })).s === 403);
 ok('ما يُمنع دائماً لا يفتحه حتى المدير', (await boss(acc(COGS), { access: 'all' })).s === 403 && (await boss(acc(DEPREC), { access: 'all' })).s === 403 && (await tryKind(boss, COGS)).s !== 200);
 ok('والشاشة مغلقة للموظف', (await amine('/api/admin/accounts')).s === 403 && (await amine(acc(DIGITAL), { access: 'all' })).s === 403);
-ok('لموظف محدد: يُختار واحد على الأقل', (await boss(acc(DIGITAL), { access: 'some', users: [] })).s === 400);
-r = await boss(acc(DIGITAL), { access: 'me' });
-ok('للمدير وحده: يجده في نموذجه، ولا يراه موظف ولا يسجّل فيه', r.s === 200 && (await boss('/api/admin/accounts')).d.accounts.find((a) => a.id === DIGITAL).access === 'me' && (await kindIds(boss)).includes(DIGITAL) && (await tryKind(boss, DIGITAL)).s === 200 && !(await kindIds(amine)).includes(DIGITAL) && !(await kindIds(yacine)).includes(DIGITAL)
+r = await boss(acc(DIGITAL), { access: 'some', users: [] });
+ok('أُطفئ للكل: المدير يجده في نموذجه دائماً، ولا يراه موظف ولا يسجّل فيه', r.s === 200 && (await boss('/api/admin/accounts')).d.accounts.find((a) => a.id === DIGITAL).access === 'closed' && (await kindIds(boss)).includes(DIGITAL) && (await tryKind(boss, DIGITAL)).s === 200 && !(await kindIds(amine)).includes(DIGITAL) && !(await kindIds(yacine)).includes(DIGITAL)
   && (await tryKind(yacine, DIGITAL)).s === 403, r);
 await boss(acc(DIGITAL), { access: 'some', users: [uy], hint: 'اشتراكات' });
 ok('ويراه وحده', (await kindIds(yacine)).includes(DIGITAL) && (await tryKind(yacine, DIGITAL)).s === 200 && !(await kindIds(amine)).includes(DIGITAL) && (await tryKind(amine, DIGITAL)).s === 403);
@@ -436,65 +438,83 @@ const waitId = randomUUID();
 await amine('/api/m/box/expense', { request_id: waitId, kind: OFFICE, amount: 20001, note: 'ورق', image });
 await boss(acc(OFFICE), { access: 'closed' });
 const spent0 = await log('EXPENSE');
-ok('والموافقة بعد إغلاقه: لا شيء في زوهو، ويبقى منتظراً', (await boss('/api/m/box/expenses/act', { id: waitId, action: 'approve' })).s === 409 && (await log('EXPENSE')) === spent0 && (await boss('/api/m/box/expenses')).d.expenses.find((x) => x.id === waitId).state === 'waiting');
-await boss(acc(OFFICE), { access: 'all' });
-ok('وبعد فتحه تُسجَّل في فرع صاحب الصندوق', (await boss('/api/m/box/expenses/act', { id: waitId, action: 'approve' })).s === 200 && (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).pop().includes('7418406000000093289'));
+await chartNow('gone/' + OFFICE); await accounts();
+ok('والموافقة بعد إيقاف الحساب في زوهو: لا شيء يُسجَّل، ويبقى منتظراً', (await boss('/api/m/box/expenses/act', { id: waitId, action: 'approve' })).s === 409 && (await log('EXPENSE')) === spent0 && (await boss('/api/m/box/expenses')).d.expenses.find((x) => x.id === waitId).state === 'waiting');
+await chartNow('back/' + OFFICE); await accounts();
+ok('وأُطفئ للموظف وحده: المدير يوافق إن أراد، ويُسجَّل في فرع صاحب الصندوق', !(await kindIds(amine)).includes(OFFICE) && (await boss('/api/m/box/expenses/act', { id: waitId, action: 'approve' })).s === 200 && (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).pop().includes('7418406000000093289'));
 await boss('/api/m/box/expenses/undo', { id: waitId });
-ok('ربط الصندوق يحتاج الفرع', (await boss(`/api/admin/users/${uid}/box`, { account: BOX })).s === 400);
+await boss(acc(OFFICE), { access: 'all' });
 await yacine('/api/m/box/expense', { request_id: waitId.replace(/^.{4}/, 'abcd'), kind: OFFICE, amount: 100, note: 'ورق' });
 ok('وموظف العلمة في العلمة', (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).pop().includes('7418406000000093098'));
 await yacine('/api/m/box/expenses/undo', { id: waitId.replace(/^.{4}/, 'abcd') });
 
-// ——— الصناديق: من يسلّم إلى كل صندوق، ومن يرى رصيده (1/1/2027) ———
+// ——— الصناديق: نوع كل صندوق، ومع من هو (2/1/2027) ———
 const NEWB = '7418406000019500001', WORK = '7418406000012813002', BRA = '7418406000006154296';
 const reread = () => d1('execute', 'shikati', '--command', "DELETE FROM cache WHERE key = 'box_accounts'");
 const boxes = async () => (await boss('/api/admin/boxes')).d.boxes;
 const boxAt = async (id) => (await boxes()).find((b) => b.id === id);
-const setBox = (id, o, who = boss) => who('/api/admin/boxes/' + id, { open: true, owner: null, branch: '', give: 'me', givers: [], viewers: [], ...o });
 const givable = async (who) => (await who('/api/m/box/handover/boxes')).d.boxes.map((b) => b.id);
 const tryGive = (who, to, o = {}) => who('/api/m/box/handover/preview', { to, amount: 100, ...o });
 const secs = async (id) => (await boss('/api/admin/users')).d.users.find((u) => u.id === id).sections;
 r = await boxes();
-ok('يوم النشر: كل صندوق كما كان، ولا جديد', r.length === 9 && !r.some((b) => b.fresh) && r.filter((b) => b.give === 'all').length === 6 && r.filter((b) => b.open && b.give === 'me').length === 3, r);
+ok('يوم النشر: الخزنتان والورشة للتخزين، والباقي للعمل، ولا جديد', r.length === 9 && !r.some((b) => b.fresh || b.kind === 'closed') && r.filter((b) => b.kind === 'store').length === 3 && [SAFE, WORK].every((id) => r.find((b) => b.id === id).kind === 'store'), r);
 r = await givable(amine);
-ok('والموظف يسلّم إلى من كان يسلّم إليهم', r.length === 5 && !r.some((x) => [BOX, WORK, SAFE].includes(x)) && (await tryGive(amine, WORK)).s === 403 && (await tryGive(amine, SAFE)).s === 403, r);
-ok('وشاشة الصناديق للمدير وحده', (await amine('/api/admin/boxes')).s === 403 && (await setBox(WORK, { give: 'all' }, amine)).s === 403);
+ok('الموظف يسلّم إلى كل صندوق عمل، لا إلى التخزين', r.length === 5 && !r.some((x) => [BOX, WORK, SAFE].includes(x)) && (await tryGive(amine, WORK)).s === 403 && (await tryGive(amine, SAFE)).s === 403, r);
+ok('وشاشة الصناديق للمدير وحده', (await amine('/api/admin/boxes')).s === 403 && (await setBox(WORK, {}, amine)).s === 403);
+ok('نوع أو موظف غير معروف: لا يُحفظ', (await setBox(WORK, { kind: 'safe' })).s === 400 && (await setBox(WORK, { owner: 9999 })).s === 404 && (await boxAt(WORK)).kind === 'store');
 await fetch(`${Z}/__box/${NEWB}/531-09/${encodeURIComponent('Cash Box – Karim')}`); reread();
 r = await boxAt(NEWB);
-ok('صندوق جديد في زوهو: مغلق، ويُنبَّه إليه المدير', r.fresh && !r.open && (await boss('/api/admin/accounts/count')).d.boxes === 1);
+ok('صندوق جديد في زوهو: مغلق، ويُنبَّه إليه المدير', r.fresh && r.kind === 'closed' && (await boss('/api/admin/accounts/count')).d.boxes === 1);
 ok('ولا يراه موظف ولا يسلّم إليه أحد', !(await givable(amine)).includes(NEWB) && (await tryGive(amine, NEWB)).s === 403 && (await tryGive(boss, NEWB, { from: SAFE })).s === 409 && !(await boss('/api/m/box/list')).d.boxes.some((b) => b.id === NEWB));
 const boxBell = await pushedTo('boss');
 await tick('12'); await tick('13');
 ok('وإشعار واحد للمدير عنه', (await pushedTo('boss')) === boxBell + 1, [boxBell, await pushedTo('boss')]);
 await boss('/api/admin/boxes/seen', { ids: [NEWB, '7418406000019599999'] });
 ok('وما أبقاه مغلقاً لا يُنبَّه إليه ثانية', !(await boxAt(NEWB)).fresh && (await boss('/api/admin/accounts/count')).d.boxes === 0);
-ok('لمحددين دون أحد: لا يُحفظ', (await setBox(NEWB, { give: 'some' })).s === 400 && !(await boxAt(NEWB)).open);
-await setBox(NEWB, { give: 'some', givers: [uy] });
-ok('لمحددين: من اختاره وحده يسلّم إليه', (await givable(yacine)).includes(NEWB) && (await tryGive(yacine, NEWB)).s === 200 && !(await givable(amine)).includes(NEWB) && (await tryGive(amine, NEWB)).s === 403);
-ok('الخزنة لا صاحب لها ولا يسلّم إليها موظف', (await setBox(SAFE, { give: 'all' })).s === 403 && (await setBox(SAFE, { owner: uy, branch: 'ALGER' })).s === 403);
-ok('ومن له صندوق لا يُربط بثانٍ', (await setBox(NEWB, { owner: uy, branch: 'ALGER' })).s === 409 && (await boxAt(BRA)).owner === uy);
-await setBox(SAFE, { viewers: [uid] });
-r = (await amine('/api/m/box/moves?account=' + SAFE)).d;
-ok('من أُذن له يرى الرصيد والحركات، ولا عمليات التطبيق ولا الإقفال', r.guest && r.balance > 0 && r.title === 'COFFER EL EULMA' && !r.handovers.length && !r.expenses.length && !r.close, r);
-ok('ويجده تحت صندوقه، وغيره لا يفتحه', (await amine('/api/m/box/moves')).d.others.map((b) => b.id).join() === SAFE && !(await yacine('/api/m/box/moves')).d.others.length && (await yacine('/api/m/box/moves?account=' + SAFE)).s === 403);
-ok('والرؤية لا تأذن بالتسليم منه ولا إليه', (await tryGive(amine, SAFE)).s === 403 && (await tryGive(amine, BRA, { from: SAFE })).d.from === 'Cash Box – Amine');
-await setBox(SAFE, {});
-ok('ويُسحب الإذن فوراً', (await amine('/api/m/box/moves?account=' + SAFE)).s === 403);
-await yacine('/api/m/box/handover', { request_id: randomUUID(), to: NEWB, amount: 300 });
-ok('صندوق فيه تسليم لم ينتهِ: لا يُغلق', (await setBox(NEWB, { open: false })).s === 409 && (await boxAt(NEWB)).open);
-await boss('/api/m/box/handovers/act', { id: (await boss('/api/m/box/handovers')).d.handovers.find((h) => h.accept && h.amount === 300).id, action: 'accept' });
-await setBox(NEWB, { open: false }); reread();
+
+// صندوقان لموظف واحد: كل طلب يقول أي صندوق، والخادم يفحص أنه له
+await setBox(NEWB, { owner: uy });
+const pushY = await yacine('/api/push/subscribe', { endpoint: Z + '/push/yacine', keys: { p256dh: ecdh.getPublicKey('base64url'), auth: randomBytes(16).toString('base64url') }, label: 'فحص' });
+const at = (id) => (path, body) => yacine(path, body, { 'X-Box': id });
+const buy = { kind: OFFICE, amount: 100, note: 'ورق' };
+r = (await yacine('/api/m/box/moves')).d;
+ok('صندوق ثانٍ للموظف: يراهما ويختار', r.mine.map((b) => b.id).sort().join() === [BRA, NEWB].sort().join() && (await at(NEWB)('/api/m/box/moves')).d.id === NEWB && (await at(BRA)('/api/m/box/moves')).d.id === BRA && (await amine('/api/m/box/moves')).d.mine.length === 1, r.mine);
+ok('وفي الرئيسية مجموعهما', (await yacine('/api/m/box/status')).d.n === 2);
+ok('بلا اختيار لا يُكتب شيء: لا قبض ولا مصروف ولا تسليم ولا إقفال', (await yacine('/api/m/box/expense', { request_id: randomUUID(), ...buy })).s === 409 && (await yacine('/api/m/box/handover', { request_id: randomUUID(), to: BOX, amount: 10 })).s === 409 && (await yacine('/api/m/box/close', { request_id: randomUUID(), counted: 0 })).s === 409 && (await yacine('/api/m/box/receipt/preview', { customer_id: buyer.id, amount: 10 })).s === 409);
+ok('وصندوق غيره يُرفض ولو أُرسل', (await at(BOX)('/api/m/box/expense', { request_id: randomUUID(), ...buy })).s === 403 && (await at(SAFE)('/api/m/box/handover', { request_id: randomUUID(), to: BOX, amount: 10 })).s === 403 && (await at(BOX)('/api/m/box/moves')).d.id !== BOX && (await yacine('/api/m/box/moves?account=' + BOX)).s === 403);
+await pay({ from: SAFE, to: NEWB, amount: 700 });
+const twoId = randomUUID();
+r = await at(NEWB)('/api/m/box/expense', { request_id: twoId, ...buy });
+ok('والمصروف من الصندوق المختار وحده', r.s === 200 && (await (await fetch(Z + '/__log')).json()).filter((l) => l.startsWith('EXPENSE')).pop().includes(NEWB) && (await at(NEWB)('/api/m/box/moves?refresh=1')).d.balance === 600, r);
+const f3 = await log('FUND');
+r = await at(NEWB)('/api/m/box/handover', { request_id: randomUUID(), to: BRA, amount: 50 });
+ok('وبين صندوقيه فوراً: هو من يسلّم ومن يستلم', r.s === 200 && r.d.state !== 'waiting' && (await log('FUND')) === f3 + 1, r);
+ok('ومن يسلّم إلى أحدهما ينتظر تأكيده', (await amine('/api/m/box/handover', { request_id: randomUUID(), to: NEWB, amount: 30 })).d.state === 'waiting' && (await at(BRA)('/api/m/box/handovers')).d.handovers.some((h) => h.accept && h.amount === 30));
+const both = await pushedTo('yacine');
+await tick('17');
+ok('وتذكير الإقفال لكل صندوق باسمه', pushY.s === 200 && (await pushedTo('yacine')) > both, [both, await pushedTo('yacine')]);
+
+// ما لم ينتهِ يمنع تغيير صاحبه أو نوعه
+ok('صندوق فيه تسليم لم ينتهِ: لا يتغيّر', (await setBox(NEWB, { kind: 'closed' })).s === 409 && (await setBox(NEWB, { owner: uid })).s === 409 && (await setBox(NEWB, { kind: 'store', owner: uy })).s === 409 && (await boxAt(NEWB)).owner === uy);
+await at(NEWB)('/api/m/box/handovers/act', { id: (await at(NEWB)('/api/m/box/handovers')).d.handovers.find((h) => h.accept && h.amount === 30).id, action: 'accept' });
+await setBox(NEWB, { kind: 'store', owner: uy });
+ok('للتخزين: يرى رصيده، ولا قبض فيه ولا مصروف ولا تسليم ولا إقفال', (await at(NEWB)('/api/m/box/moves')).d.store === true && (await at(NEWB)('/api/m/box/expense', { request_id: randomUUID(), ...buy })).s === 409 && (await at(NEWB)('/api/m/box/handover', { request_id: randomUUID(), to: BOX, amount: 10 })).s === 409 && (await at(NEWB)('/api/m/box/close', { request_id: randomUUID(), counted: 0 })).s === 409 && !(await givable(amine)).includes(NEWB));
+ok('وصندوق العمل الوحيد يعمل دون اختيار', (await tryGive(yacine, BOX)).s === 200);
+await setBox(NEWB, { kind: 'work', owner: uid });
+ok('أُعطي لغيره: يخرج من عنده فوراً، ويبقى له الآخر', (await yacine('/api/m/box/moves')).d.mine.length === 1 && (await at(NEWB)('/api/m/box/expense', { request_id: randomUUID(), ...buy })).s === 403 && (await secs(uy)).includes('box') && (await amine('/api/m/box/moves')).d.mine.length === 2);
+await setBox(NEWB, { kind: 'closed' }); reread();
 r = (await boss('/api/m/box/list')).d.boxes.find((b) => b.id === NEWB);
-ok('مغلق وفيه مال: يبقى أمام المدير، يُفرغ ولا يُملأ', r?.closed && r.balance === 300 && (await tryGive(boss, NEWB, { from: SAFE })).s === 409 && !(await givable(yacine)).includes(NEWB));
-await boss('/api/m/box/handover', { request_id: randomUUID(), from: NEWB, to: SAFE, amount: 300 }); reread();
-ok('وبعد إفراغه يختفي', !(await boss('/api/m/box/list')).d.boxes.some((b) => b.id === NEWB) && !(await boss('/api/m/box/handover/boxes')).d.boxes.some((b) => b.id === NEWB));
-await setBox(BRA, { give: 'all' });
-ok('نزع صاحبه من البطاقة: يُغلق له القسم', (await yacine('/api/m/box/moves')).s === 403 && !(await secs(uy)).includes('box'));
-await setBox(BRA, { give: 'all', owner: uy, branch: 'EL EULMA' });
-ok('وربطه منها يفتحه', (await yacine('/api/m/box/moves')).d.id === BRA && (await boxAt(BRA)).branch === 'EL EULMA');
+ok('مغلق وفيه مال: يبقى أمام المدير، يُفرغ ولا يُملأ', r?.closed && r.balance === 580 && (await tryGive(boss, NEWB, { from: SAFE })).s === 409 && !(await givable(yacine)).includes(NEWB), r);
+await boss('/api/m/box/handover', { request_id: randomUUID(), from: NEWB, to: SAFE, amount: 580 }); reread();
+ok('وبعد إفراغه يختفي', (await pay({ from: NEWB, to: SAFE, amount: 1 })).s === 409 && !(await boss('/api/m/box/list')).d.boxes.some((b) => b.id === NEWB));
+await setBox(BRA, {});
+ok('أُخذ منه آخر صندوق: يُغلق له القسم', (await yacine('/api/m/box/moves')).s === 403 && !(await secs(uy)).includes('box'));
+await setBox(BRA, { owner: uy });
+ok('وصندوق جديد له يفتحه', (await yacine('/api/m/box/moves')).d.id === BRA);
 await boss(`/api/admin/users/${uy}/section`, { section: 'box', on: false });
-await setBox(BRA, { give: 'all', owner: uy, branch: 'ALGER' });
-ok('وتغيير الفرع وحده لا يفتح قسماً أغلقه المدير', !(await secs(uy)).includes('box') && (await boxAt(BRA)).branch === 'ALGER');
+await setBox(BRA, { owner: uy, branch: 'ALGER' });
+ok('وحفظ الصندوق دون تغيير صاحبه لا يفتح قسماً أغلقه المدير', !(await secs(uy)).includes('box') && (await access(uy)).branch === 'ALGER');
+ok('والفرع من صفحته', (await boss(`/api/admin/users/${uy}/branch`, { branch: 'EL EULMA' })).s === 200 && (await boss(`/api/admin/users/${uy}/branch`, { branch: 'X' })).s === 400 && (await access(uy)).branch === 'EL EULMA');
 await boss(`/api/admin/users/${uy}/section`, { section: 'box', on: true });
 
 // ——— الحسابات الأخرى من زوهو (2/1/2027) ———
@@ -537,30 +557,29 @@ ok('وحساب شريك أُوقف في زوهو: لا مصروف شخصي، و�
 await setPay(uy, { current: '' });
 
 // ——— صفحة الموظف، وموظف جديد «يعمل مثل» (1/1/2027) ———
-const allow = (id, kind, what, on, who = boss) => who(`/api/admin/users/${id}/access`, { kind, id: what, on });
+const allow = (id, what, on, who = boss) => who(`/api/admin/users/${id}/access`, { id: what, on });
 r = await access(uy);
-ok('صفحة الموظف: صندوقه وحساباته ومن يسلّم إليهم', r.box.id === BRA && r.accounts.length > 20 && r.accounts.every((a) => a.on === a.all || a.on) && !r.boxes.some((b) => b.id === BRA) && r.boxes.filter((b) => b.safe).length === 2 && r.boxes.filter((b) => b.safe).every((b) => !b.give), r);
-ok('وهي للمدير وحده', (await amine(`/api/admin/users/${uid}/access`)).s === 403 && (await allow(uid, 'view', SAFE, true, amine)).s === 403);
-ok('المغلق وما هو للجميع لا يتغيّران منها', (await allow(uy, 'give', NEWB, true)).s === 409 && (await allow(uy, 'give', BOX, false)).s === 409 && (await allow(uy, 'account', OFFICE, false)).s === 409 && (await allow(uy, 'give', SAFE, true)).s === 403 && (await allow(uy, 'view', BRA, true)).s === 400);
-await allow(uy, 'give', WORK, true); await allow(uy, 'view', WORK, true);
-r = await boxAt(WORK);
-ok('والإذن منها هو إذن بطاقة الصندوق', r.give === 'some' && r.givers.join() === String(uy) && r.viewers.join() === String(uy) && (await givable(yacine)).includes(WORK) && (await yacine('/api/m/box/moves?account=' + WORK)).d.guest);
-await boss(acc(OFFICE), { access: 'me' });
-await allow(uy, 'account', OFFICE, true);
-ok('وإذن الحساب كذلك', (await accounts()).accounts.find((a) => a.id === OFFICE).users.join() === String(uy) && (await tryKind(yacine, OFFICE)).s === 200 && (await tryKind(amine, OFFICE)).s === 403);
+ok('صفحة الموظف: صناديقه وحساباته', r.boxes.filter((b) => b.owner === uy).map((b) => b.id).join() === BRA && r.accounts.filter((a) => a.on).length > 20, r);
+ok('وهي للمدير وحده، ولا تُفتح منها حسابات المحاسبة', (await amine(`/api/admin/users/${uid}/access`)).s === 403 && (await allow(uid, DIGITAL, true, amine)).s === 403 && (await allow(uy, COGS, true)).s === 409 && (await allow(bid, OFFICE, false)).s === 400);
+await allow(uy, OFFICE, false);
+r = (await accounts()).accounts.find((a) => a.id === OFFICE);
+ok('أُطفئ لواحد مما هو للجميع: يبقى لزملائه، والصفحتان تقولان الشيء نفسه', r.access === 'some' && !r.users.includes(uy) && r.users.includes(uid) && (await tryKind(yacine, OFFICE)).s === 403 && (await tryKind(amine, OFFICE)).s === 200, r);
+await boss(acc(OFFICE), { access: 'closed' });
+await allow(uy, OFFICE, true);
+ok('ومغلق أُشعل لواحد: له وحده', (await accounts()).accounts.find((a) => a.id === OFFICE).users.join() === String(uy) && (await tryKind(yacine, OFFICE)).s === 200 && (await tryKind(amine, OFFICE)).s === 403);
 await boss(`/api/admin/users/${uy}/section`, { section: 'vendors', on: true });
 await boss(`/api/admin/users/${uy}/section`, { section: 'transfers', on: false });
 const add = (o) => boss('/api/admin/users', { username: 'karim', display_name: 'كريم', role: 'rep', rep_code: 'KARIM', password: PW, ...o });
-ok('موظف جديد: صندوق مربوط أو دون فرع أو زميل غير موجود: لا يُنشأ', (await add({ like: uy, account: BOX, branch: 'ALGER' })).s === 409 && (await add({ account: NEWB })).s === 400 && (await add({ like: 9999 })).s === 400 && (await add({ account: SAFE, branch: 'ALGER' })).s === 400 && !(await boss('/api/admin/users')).d.users.some((u) => u.username === 'karim'));
+ok('موظف جديد: صندوق مع غيره أو دون فرع أو زميل غير موجود: لا يُنشأ', (await add({ like: uy, account: BOX, branch: 'ALGER' })).s === 409 && (await add({ account: NEWB })).s === 400 && (await add({ like: 9999 })).s === 400 && (await add({ account: SAFE, branch: 'ALGER' })).s === 400 && !(await boss('/api/admin/users')).d.users.some((u) => u.username === 'karim'));
 await setPay(uy, { salary: true }); await setPay(uy, { current: '7418406000001453904', advance: '7418406000001380080' });
 r = await add({ like: uy, account: NEWB, branch: 'EL EULMA' });
 const uk = r.d.id, karim = await login('karim');
 ok('يعمل مثل ياسين: أقسامه نفسها، ومعها الصندوق', r.s === 201 && (await secs(uk)).sort().join() === (await secs(uy)).sort().join() && (await secs(uk)).includes('vendors') && !(await secs(uk)).includes('transfers'), [r, await secs(uk)]);
-ok('وحساباته ومن يسلّم إليهم، لا ما يراه من أرصدة', (await kindIds(karim)).includes(OFFICE) && (await givable(karim)).includes(WORK) && (await karim('/api/m/box/moves?account=' + WORK)).s === 403);
+ok('وحساباته', (await kindIds(karim)).includes(OFFICE));
 r = await access(uk);
 ok('والمصروف الشخصي ودفع الراتب لا يُنسخان', (await access(uy)).personal && (await access(uy)).salary && r.personal === null && r.salary === false && (await karim('/api/m/box/expense/options')).d.personal === false && (await karim('/api/m/box/expense/options')).d.salary === false);
 r = await boxAt(NEWB);
-ok('وصندوقه المغلق فُتح له كما صندوق زميله', r.open && r.owner === uk && r.branch === 'EL EULMA' && r.give === 'all' && (await givable(amine)).includes(NEWB) && (await karim('/api/m/box/moves')).d.id === NEWB);
+ok('وصندوقه المغلق صار للعمل معه', r.kind === 'work' && r.owner === uk && (await access(uk)).branch === 'EL EULMA' && (await givable(amine)).includes(NEWB) && (await karim('/api/m/box/moves')).d.id === NEWB);
 r = await add({ username: 'samir', display_name: 'سمير', rep_code: 'SAMIR' });
 ok('ودون زميل: الأقسام المعتادة وحدها، واسم الدخول لا يتكرر', (await secs(r.d.id)).join() === 'cheques,transfers,customers' && (await add({ username: 'samir', rep_code: 'SAMIR2' })).s === 409);
 

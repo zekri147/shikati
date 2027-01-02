@@ -14,6 +14,7 @@ import { fmtDate, fmtDateTime, newRequestId, parseAmount } from '@/lib/format';
 import { goTo } from '@/lib/hash';
 import { useFixedBottom } from '@/lib/layout';
 import { boxHome } from '@/lib/places';
+import { WhichBox } from './which';
 import { cn } from '@/lib/utils';
 import { haptic } from '@/lib/motion';
 import { KV } from '@/features/cheques/pickers';
@@ -372,7 +373,7 @@ export function CloseForm({ me }: { me: Me }) {
   if (!gap) {
     return (
       <RegisterShell title="أقفلت اليوم" onClose={() => goTo(home)}
-        top={<p className="mb-0 mt-4 text-base text-muted">عُدّ كل النقد الذي في يدك، ثم اكتب مجموعه. لا تعدّ ما سلّمته لغيرك، ولو لم يؤكده بعد.</p>}>
+        top={<><WhichBox /><p className="mb-0 mt-4 text-base text-muted">عُدّ كل النقد الذي في يدك، ثم اكتب مجموعه. لا تعدّ ما سلّمته لغيرك، ولو لم يؤكده بعد.</p></>}>
         <BigInput ref={amountRef} label="كم معك في يدك الآن؟ (دج)" inputMode="decimal" placeholder="0.00" value={amount} onChange={(e) => setAmount(e.target.value)} className="text-2xl" />
         <p className="m-0 text-sm text-muted">إن لم يكن معك شيء فاكتب 0.</p>
         {error ? <FormError>{error}</FormError> : null}

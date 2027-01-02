@@ -1,38 +1,35 @@
-// صفحة الموظف ونموذج موظف جديد (1/1/2027، بموافقة ZEKRI): كل ما يراه وما يسجّل فيه في شاشة واحدة.
-// ما يتغيّر هنا هو نفسه ما يتغيّر من بطاقة الحساب أو بطاقة الصندوق. الخادم في src/useraccess.ts.
+// صفحة الموظف ونموذج موظف جديد (2/1/2027، بموافقة ZEKRI على الصورة): صناديقه، ثم حساباته، ثم مصروفه الشخصي، ثم أقسامه.
+// ما يتغيّر هنا هو نفسه ما يتغيّر من صفحة الصندوق أو الحساب. الخادم في src/useraccess.ts.
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Sheet } from '@/components/ui/dialog';
+import { Sheet, SheetOption } from '@/components/ui/dialog';
 import { Field, Input, PasswordInput } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Ltr } from '@/components/ltr';
 import { LINES, PlainHead, PlainTop } from '@/components/plain';
-import { ErrorBox, FormError, HomeButton, Note, SkeletonList } from '@/components/shell';
+import { SearchLine } from '@/components/search';
+import { Empty, ErrorBox, FormError, HomeButton, Note, SkeletonList } from '@/components/shell';
 import { toast } from '@/components/toast';
 import { api, errText, type Me, type SectionId } from '@/lib/api';
 import { BRANCH, BRANCHES } from '@/lib/access';
-import { countNoun, fmtDateTime } from '@/lib/format';
+import { countNoun, fmtDateTime, iso } from '@/lib/format';
 import { goTo, replaceHash } from '@/lib/hash';
 import { AskDialog, type Ask } from './admin-ask';
+import type { Kind } from './admin-boxes';
 
 // دوران فقط منذ 7/11/2026: كل مستخدم غير المدير مندوب، يرى كل الشيكات ويسجّل ويودع
 export const ROLE: Record<string, string> = { admin: 'مدير', rep: 'مندوب' };
 const LIST = '#admin/users';
 
 type Account = { id: string; name: string; group: string; all: boolean; on: boolean };
-type BoxLine = { id: string; name: string; safe: boolean; all: boolean; give: boolean; view: boolean };
-type Access = { last_login: string; box: { id: string; name: string; balance: number | null; branch: string } | null; accounts: Account[]; boxes: BoxLine[] | null;
+type BoxLine = { id: string; name: string; code: string; kind: Kind; owner: number | null };
+type Access = { last_login: string; branch: string; accounts: Account[]; boxes: BoxLine[] | null;
   personal: { current: string; advance: string; name: string; stale: boolean } | null; salary: boolean; currents: { id: string; name: string }[]; advances: { id: string; name: string }[] };
-type Free = { id: string; name: string; open: boolean };
 
-const freeBoxes = async (uid = 0): Promise<Free[]> =>
-  (await api<{ boxes: (Free & { safe: boolean; owner: number | null })[] }>('/api/admin/boxes')).boxes.filter((b) => !b.safe && (!b.owner || b.owner === uid));
 const accountsWord = (n: number) => (n === 1 ? 'حساب واحد' : n === 2 ? 'حسابان' : countNoun(n, 'حسابات', 'حساباً'));
-const boxesWord = (n: number) => (n === 1 ? 'صندوق واحد' : n === 2 ? 'صندوقان' : countNoun(n, 'صناديق', 'صندوقاً'));
-
 const Head = ({ title }: { title: React.ReactNode }) => <PlainTop title={title} onBack={() => goTo(LIST)} end={<HomeButton />} />;
 
 // سطر يفتح ما يغيّره: الاسم، وتحته حاله الآن
@@ -54,7 +51,7 @@ const SECTION_TEXT: Record<SectionId, { title: string; desc: string; off: string
   transfers: { title: 'تحويلات الزبائن', desc: 'تسجيلها ورؤيتها', off: 'لن يرى تحويلات الزبائن ولن يسجّل تحويلاً. ما سجّله من قبل يبقى كما هو.' },
   customers: { title: 'ديون الزبائن', desc: 'ديون زبائنه وفواتيرهم', off: 'لن يرى ديون زبائنه. تبقى ظاهرة لك.' },
   vendors: { title: 'للموردين', desc: 'دفعات المورد والتظهير', off: 'لن يستطيع بعدها التظهير لمورد ولا تسجيل دفعة لمورد بشيك أو تحويل. ما سجّله من قبل يبقى كما هو.' },
-  box: { title: 'الصندوق', desc: 'رصيد صندوقه وحركاته، وقبض النقد من الزبائن', off: 'لن يرى رصيد صندوقه ولا حركاته، ولن يسجّل قبضاً نقدياً. ويبقى ربطه بصندوقه محفوظاً.' },
+  box: { title: 'الصندوق', desc: 'رصيد صندوقه وحركاته، وقبض النقد من الزبائن', off: 'لن يرى رصيد صندوقه ولا حركاته، ولن يسجّل قبضاً نقدياً. ويبقى صندوقه معه.' },
 };
 function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void; refresh: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
@@ -84,7 +81,7 @@ function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void
         return (
           <li key={s} data-section={s} className="flex min-h-15 items-center justify-between gap-3 py-2">
             <span className="min-w-0"><span className="block font-semibold">{SECTION_TEXT[s].title}</span><span className="block text-sm text-muted">{SECTION_TEXT[s].desc}</span></span>
-            <Switch label={'قسم ' + SECTION_TEXT[s].title} on={on} disabled={busy} onChange={(v) => change(s, v)} words={['مفتوح', 'مغلق']} />
+            <Switch label={'قسم ' + SECTION_TEXT[s].title} on={on} disabled={busy} onChange={(v) => change(s, v)} words={['نعم', 'لا']} />
           </li>
         );
       })}
@@ -92,48 +89,57 @@ function UserSections({ u, setAsk, refresh }: { u: any; setAsk: (a: Ask) => void
   );
 }
 
-// «يصرف في» و«يسلّم إلى» و«يرى رصيد»: مفتاح لكل ما هو لمحددين، وتحته ما هو للجميع لأنه لا يُغلق لواحد
-type Kind = 'account' | 'give' | 'view';
-const KIND: Record<Kind, { title: string; words: [string, string]; none: string }> = {
-  account: { title: 'يصرف في', words: ['يصرف', 'لا'], none: 'لا حساب لموظفين محددين الآن. تفتح حساباً له وحده من «الحسابات والصناديق».' },
-  give: { title: 'يسلّم إلى', words: ['يسلّم', 'لا'], none: 'لا صندوق لمحددين الآن. تغيّر من يسلّم إلى كل صندوق من «الحسابات والصناديق».' },
-  view: { title: 'يرى رصيد', words: ['يرى', 'لا'], none: 'لا صندوق مفتوحاً غير صندوقه.' },
-};
-function AccessSheet({ u, kind, a, onClose, onChanged }: { u: any; kind: Kind; a: Access; onClose: () => void; onChanged: () => Promise<void> }) {
-  const [busy, setBusy] = useState('');
-  const k = KIND[kind];
-  const items = kind === 'account' ? a.accounts.map((x) => ({ id: x.id, name: x.name, sub: x.group, all: x.all, on: x.on }))
-    : (a.boxes || []).filter((x) => kind === 'view' || !x.safe).map((x) => ({ id: x.id, name: x.name, sub: '', all: kind === 'give' && x.all, on: x[kind] }));
-  const some = items.filter((x) => !x.all);
-  const all = items.filter((x) => x.all);
-  const set = async (id: string, on: boolean) => {
-    setBusy(id);
-    try { await api(`/api/admin/users/${u.id}/access`, { method: 'POST', body: { kind, id, on } }); await onChanged(); }
-    catch (e) { toast(errText(e), 'err'); }
-    setBusy('');
-  };
+// سطر بمفتاح: نعم أو لا
+function Flip({ title, sub, on, onChange, disabled, words = ['نعم', 'لا'], id, label }: { title: React.ReactNode; sub?: React.ReactNode; on: boolean; onChange: (v: boolean) => void; disabled?: boolean; words?: [string, string]; id?: string; label: string }) {
   return (
-    <Sheet open onClose={onClose} title={`${u.display_name} ${k.title}`} action={<Button onClick={onClose}>إغلاق</Button>}>
-      <div className="px-4 pb-4">
-        {kind === 'view' ? <p className="mb-0 mt-0 text-sm text-muted">يرى صندوقه دائماً. وما تفتحه هنا يقرأ رصيده وحركاته ولا يسجّل فيه.</p> : null}
-        {some.length ? (
-          <ul className={LINES}>
-            {some.map((x) => (
-              <li key={x.id} className="flex min-h-15 items-center justify-between gap-3 py-2">
-                <span className="min-w-0"><bdi className="block text-right font-semibold [overflow-wrap:anywhere]">{x.name}</bdi>{x.sub ? <bdi className="block text-right text-sm text-muted">{x.sub}</bdi> : null}</span>
-                <Switch label={`${k.title} ${x.name}`} on={x.on} disabled={!!busy} words={k.words} onChange={(v) => set(x.id, v)} />
-              </li>
-            ))}
-          </ul>
-        ) : <p className="mb-0 mt-2 text-muted">{k.none}</p>}
-        {all.length ? (
-          <>
-            <h3 className="mb-0 mt-6 text-sm font-semibold text-muted">للجميع ({all.length})، ويتغيّر من «الحسابات والصناديق»</h3>
-            <ul className={LINES}>{all.map((x) => <li key={x.id} className="py-3"><bdi className="block text-right [overflow-wrap:anywhere]">{x.name}</bdi></li>)}</ul>
-          </>
-        ) : null}
-      </div>
-    </Sheet>
+    <li data-flip={id} className="flex min-h-15 items-center justify-between gap-3 py-2">
+      <span className="min-w-0"><span className="block font-semibold [overflow-wrap:anywhere]">{title}</span>{sub ? <span className="block text-sm text-muted [overflow-wrap:anywhere]">{sub}</span> : null}</span>
+      <Switch label={label} on={on} disabled={disabled} words={words} onChange={onChange} />
+    </li>
+  );
+}
+
+// حسابات المصاريف لموظف واحد (‎#admin/users/<رقمه>/accounts): مفتاح لكل حساب، يُحفظ فوراً
+export function UserAccounts({ id }: { id: number }) {
+  const [name, setName] = useState('');
+  const [a, setA] = useState<Account[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState('');
+  const load = useCallback(async () => {
+    try {
+      const [list, access] = await Promise.all([api<{ users: any[] }>('/api/admin/users'), api<Access>(`/api/admin/users/${id}/access`)]);
+      const one = list.users.find((x) => x.id === id);
+      if (!one || one.role === 'admin') { replaceHash(one ? `${LIST}/${id}` : LIST); return; }
+      setName(one.display_name); setA(access.accounts); setError('');
+      document.title = 'حسابات ' + one.display_name;
+    } catch (e) { setError(errText(e)); }
+  }, [id]);
+  useEffect(() => { window.scrollTo(0, 0); load(); }, [load]);
+  const top = <PlainTop title={name ? `حسابات ${name}` : 'الحسابات'} onBack={() => goTo(`${LIST}/${id}`)} end={<HomeButton />} />;
+  if (!a) return <>{top}<div className="mt-4">{error ? <ErrorBox onRetry={load}>{error}</ErrorBox> : <SkeletonList rows={8} />}</div></>;
+  const set = async (x: Account, on: boolean) => {
+    setBusy(true);
+    try { await api(`/api/admin/users/${id}/access`, { method: 'POST', body: { id: x.id, on } }); await load(); } catch (e) { toast(errText(e), 'err'); }
+    setBusy(false);
+  };
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = a.filter((x) => words.every((w) => `${x.name} ${x.group}`.toLowerCase().includes(w)));
+  const groups = [...list.reduce((m, x) => m.set(x.group, [...(m.get(x.group) || []), x]), new Map<string, Account[]>())];
+  return (
+    <>
+      {top}
+      {error ? <ErrorBox>{error}</ErrorBox> : null}
+      <p className="mb-0 mt-3 text-base text-muted">يسجّل في {accountsWord(a.filter((x) => x.on).length)}. ما تطفئه هنا يختفي من عنده وحده.</p>
+      <SearchLine className="mt-3" label="ابحث عن حساب" placeholder="ابحث بالاسم" value={q} onChange={setQ} onClose={q ? () => setQ('') : undefined} />
+      {groups.map(([g, items]) => (
+        <section key={g} className="mt-6">
+          <h2 className="m-0 text-sm font-semibold text-muted">{g ? <bdi className="block text-right">{g}</bdi> : 'دون مجموعة في زوهو'}</h2>
+          <ul className={LINES}>{items.map((x) => <Flip key={x.id} id={x.id} label={x.name} title={<bdi className="block text-right">{x.name}</bdi>} on={x.on} disabled={busy} onChange={(v) => set(x, v)} />)}</ul>
+        </section>
+      ))}
+      {list.length ? null : <div className="mt-6"><Empty>{words.length ? 'لا حساب يطابق البحث.' : 'لا حسابات مصاريف في زوهو.'}</Empty></div>}
+    </>
   );
 }
 
@@ -142,13 +148,15 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
   const [a, setA] = useState<Access | null>(null);
   const [error, setError] = useState('');
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [kind, setKind] = useState<Kind | null>(null);
+  const [names, setNames] = useState(new Map<number, string>());
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
   const load = useCallback(async () => {
     try {
       const [list, access] = await Promise.all([api<{ users: any[] }>('/api/admin/users'), api<Access>(`/api/admin/users/${id}/access`)]);
       const one = list.users.find((x) => x.id === id);
       if (!one) { replaceHash(LIST); return; }
-      setU(one); setA(access); setError('');
+      setU(one); setA(access); setError(''); setNames(new Map(list.users.map((x) => [x.id, x.display_name])));
       document.title = one.display_name;
     } catch (e) { setError(errText(e)); }
   }, [id]);
@@ -159,40 +167,51 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
   const post = (path: string, body?: object) => api(`/api/admin/users/${u.id}/${path}`, { method: 'POST', body: body || {} });
   const then = async (text: string) => { toast(text); await load(); };
 
-  const mine = a.accounts.filter((x) => x.on && !x.all).length;
-  const common = a.accounts.filter((x) => x.all).length;
-  const gives = (a.boxes || []).filter((b) => b.give);
-  const views = (a.boxes || []).filter((b) => b.view);
-  // الأسماء حين تكفي السطر، وإلا العدد
-  const names = (l: BoxLine[]) => (l.length > 2 ? boxesWord(l.length) : l.map((b, i) => <span key={b.id}>{i ? '، و' : ''}<bdi>{b.name}</bdi></span>));
-  const unread = 'تعذّرت قراءة الصناديق من زوهو';
-  const boxOpen = u.sections.includes('box');
   const phone = [u.passkeys ? 'البصمة' : '', u.push ? 'الإشعارات' : ''].filter(Boolean);
+  const his = (a.boxes || []).filter((b) => b.owner === u.id);
+  // ما لا أحد معه من صناديق العمل يظهر بمفتاحه، والباقي من «أعطه صندوقاً آخر»
+  const free = (a.boxes || []).filter((b) => b.kind === 'work' && !b.owner);
+  const rest = (a.boxes || []).filter((b) => b.owner !== u.id && !free.includes(b));
+  const boxOpen = u.sections.includes('box');
 
-  const askBox = async () => {
-    try {
-      const boxes = await freeBoxes(u.id);
-      setAsk({ title: 'صندوق ' + u.display_name, okText: 'حفظ الربط',
-        text: boss ? 'اختر صندوق المدير في زوهو. يظهر باسم «صندوقي» في قسم «الصندوق»، ويُسجَّل فيه القبض والمصروف والتسليم والإقفال. و«دون صندوق» يلغي الربط.'
-          : 'اختر صندوقه في زوهو، فيُفتح له قسم «الصندوق». والفرع هو موقع مصاريفه في زوهو. والصندوق المغلق يُفتح بالربط، ويسلّم إليه الجميع. و«دون صندوق» يلغي الربط ويغلق القسم.',
-        choices: { label: 'الصندوق في زوهو', value: u.box_account || '', options: [{ value: '', label: 'دون صندوق' }, ...boxes.map((b) => ({ value: b.id, label: b.name + (b.open ? '' : ' (مغلق)') }))] },
-        also: { label: 'الفرع', value: u.branch || '', options: [{ value: '', label: 'اختر الفرع' }, ...BRANCHES] },
-        run: async (account, branch) => { await post('box', { account, branch }); await then(account ? 'رُبط الصندوق' : 'أُلغي ربط الصندوق'); } });
-    } catch (e) { toast(errText(e), 'err'); }
+  const saveBox = async (b: BoxLine, kind: Kind, owner: number | null, branch = '') => {
+    await api('/api/admin/boxes/' + b.id, { method: 'POST', body: { kind, owner, branch } });
+    await then(owner ? 'صار الصندوق معه' : 'لم يعد الصندوق معه');
   };
+  const giveBox = async (b: BoxLine) => {
+    setAdding(false);
+    const kind: Kind = b.kind === 'closed' ? 'work' : b.kind;
+    const from = b.owner ? names.get(b.owner) || 'موظف آخر' : '';
+    const ask = kind === 'work' && !a.branch;
+    // بلا سؤال حين لا يُؤخذ من أحد وفرعه معروف
+    if (!from && !ask && b.kind !== 'closed') {
+      setSaving(true);
+      try { await saveBox(b, kind, u.id); } catch (e) { toast(errText(e), 'err'); }
+      setSaving(false);
+      return;
+    }
+    setAsk({ title: `صندوق لـ ${u.display_name}`, okText: 'أعطه الصندوق',
+      text: [`${iso(b.name)}.`, from ? `هو الآن مع ${from}، فيخرج من عنده.` : '', b.kind === 'closed' ? 'كان مغلقاً، فيُفتح للعمل.' : '', ask ? 'اختر فرعه: منه يُعرف موقع مصاريفه في زوهو.' : ''].filter(Boolean).join(' '),
+      ...(ask ? { choices: { label: 'الفرع', value: '', options: [{ value: '', label: 'اختر الفرع' }, ...BRANCHES] } } : {}),
+      run: async (branch) => saveBox(b, kind, u.id, ask ? branch : '') });
+  };
+  const takeBox = (b: BoxLine) => setAsk({ title: 'أخذ الصندوق', danger: true, okText: 'خذ الصندوق منه',
+    text: `${iso(b.name)} لا يبقى مع ${u.display_name}.${his.length === 1 && !boss ? ' وهو صندوقه الوحيد، فيُغلق له قسم «الصندوق».' : ''} ما سُجّل من قبل يبقى كما هو.`, run: () => saveBox(b, b.kind, null) });
   // المصروف الشخصي ودفع الراتب (2/1/2027، بموافقة ZEKRI): كلاهما يكتب في زوهو من صندوقه، فيُفتح ببطاقة تذكر أثره
   const askPersonal = () => {
     const list = (l: { id: string; name: string }[]) => l.map((x) => ({ value: x.id, label: x.name }));
     setAsk({ title: 'المصروف الشخصي لـ ' + u.display_name, okText: 'احفظ',
       text: `يسجّل ما يأخذه لنفسه من صندوقه: فوراً على حسابه الجاري إن كفاه رصيده، وإلا ${boss ? 'فعلى' : 'ينتظر موافقتك ويُحسب على'} تسبيقه. لا يمسّ مصاريف الشركة.`,
-      choices: { label: 'حسابه الجاري في زوهو', value: a.personal && a.currents.some((x) => x.id === a.personal!.current) ? a.personal.current : '', options: [{ value: '', label: 'دون مصروف شخصي' }, ...list(a.currents)] },
+      choices: { label: 'حسابه الجاري في زوهو', value: a.personal && a.currents.some((x) => x.id === a.personal!.current) ? a.personal.current : '', options: [{ value: '', label: 'اختر حسابه الجاري' }, ...list(a.currents)] },
       also: { label: 'حساب تسبيقه', value: a.personal && a.advances.some((x) => x.id === a.personal!.advance) ? a.personal.advance : '', options: [{ value: '', label: 'اختر حساب تسبيقه' }, ...list(a.advances)] },
-      run: async (current, advance) => { await post('pay', { current, advance }); await then(current ? 'حُفظ حساباه' : 'لا مصروف شخصي له بعد الآن'); } });
+      run: async (current, advance) => { if (!current) throw new Error('اختر حسابه الجاري.'); await post('pay', { current, advance }); await then('فُتح المصروف الشخصي'); } });
   };
+  const stopPersonal = () => setAsk({ title: 'إغلاق المصروف الشخصي', danger: true, okText: 'أغلقه', text: `لن يجد ${u.display_name} «مصروفي الشخصي» حين يصرف. ما سُجّل من قبل يبقى كما هو.`,
+    run: async () => { await post('pay', { current: '', advance: '' }); await then('أُغلق المصروف الشخصي'); } });
   const askSalary = (on: boolean) => setAsk({ title: `${on ? 'دفع' : 'إيقاف دفع'} راتب سمير`, danger: !on, okText: on ? 'اسمح له بالدفع' : 'أوقف الدفع',
     text: on ? `يدفع ${u.display_name} راتب سمير من صندوقه: فوراً حتى ما بقي له، وفوقه بموافقتك. يُسجَّل مصروفاً في زوهو ويصلك إشعار.` : `لن يجد ${u.display_name} «راتب سمير» حين يصرف. ما دفعه من قبل يبقى كما هو.`,
     run: async () => { await post('pay', { salary: on }); await then(on ? 'صار يدفع الراتب' : 'أُوقف دفع الراتب'); } });
-  const left = a.box?.balance ? ` في صندوقه ${a.box.balance.toLocaleString('en-US').replace(/,/g, ' ')} DA: استلمها منه أولاً.` : '';
+  const left = his.length ? ' راجع صندوقه أولاً: استلم ما فيه، ثم أعطه لغيره أو أغلقه.' : '';
 
   return (
     <>
@@ -200,34 +219,43 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
       {error ? <div className="mt-4"><ErrorBox>{error}</ErrorBox></div> : null}
       <p className="mb-0 mt-3 text-base text-muted">{ROLE[u.role] || u.role}، {u.active ? 'نشط' : <span className="font-semibold text-warning">موقوف</span>}. {a.last_login ? <>آخر دخول <Ltr>{fmtDateTime(a.last_login)}</Ltr></> : 'لم يدخل بعد'}</p>
 
-      <section className="mt-6" aria-label="الأقسام">
-        <PlainHead title="ما يفتحه" />
+      <section className="mt-7" data-part="boxes">
+        <PlainHead title={boss ? 'صناديقي' : 'صناديقه'} />
+        {!boss && his.length && !boxOpen ? <p className="mb-0 mt-1 text-sm text-warning">قسم «الصندوق» مغلق له، فلا يظهر له صندوقه.</p> : null}
+        {!a.boxes ? <p className="m-0 mt-1 text-sm text-warning">تعذّرت قراءة الصناديق من زوهو. حدّث الشاشة بعد قليل.</p> : <>
+          <ul className={LINES}>{[...his, ...free].map((b) => (
+            <Flip key={b.id} id={b.id} label={b.name} title={<bdi className="block text-right">{b.name}</bdi>} sub={b.kind === 'store' ? 'للتخزين' : undefined} on={b.owner === u.id} disabled={saving}
+              onChange={(v) => (v ? giveBox(b) : takeBox(b))} />))}</ul>
+          {rest.length ? <button type="button" data-add-box onClick={() => setAdding(true)} className="flex min-h-13 w-full items-center text-start font-semibold active:bg-surface-alt">+ {boss ? 'خذ' : 'أعطه'} صندوقاً {his.length ? 'آخر' : ''}</button> : null}
+        </>}
+      </section>
+
+      <section className="mt-7" data-part="accounts">
+        <PlainHead title={boss ? 'حساباتي' : 'حساباته'} />
+        {boss ? <p className="m-0 mt-1 text-muted">تسجّل في كل حسابات المصاريف، وتحوّل إلى كل حساب آخر فتحته.</p> : (
+          <ul className={LINES}>
+            <Line title="المصاريف" sub={a.accounts.some((x) => x.on) ? `يسجّل في ${accountsWord(a.accounts.filter((x) => x.on).length)}` : 'لا شيء'} onClick={() => { location.hash = `${LIST}/${u.id}/accounts`; }} />
+            <li className="flex min-h-15 flex-col justify-center py-3"><span className="font-semibold">الحسابات الأخرى</span><span className="text-sm text-muted">لا شيء. التحويل إليها لك وحدك.</span></li>
+            <Flip id="salary" label="يدفع راتب سمير" title="راتب سمير" sub="يدفعه من صندوقه، حتى ما بقي له" on={a.salary} onChange={askSalary} />
+          </ul>
+        )}
+      </section>
+
+      <section className="mt-7" data-part="personal">
+        <PlainHead title={boss ? 'مصروفي الشخصي' : 'مصروفه الشخصي'} />
+        <ul className={LINES}>
+          <Flip id="personal" label="المصروف الشخصي" title={boss ? 'حسابي الجاري وتسبيقي' : 'حسابه الجاري وتسبيقه'} on={!!a.personal} onChange={(v) => (v ? askPersonal() : stopPersonal())}
+            sub={!a.personal ? 'مغلق' : a.personal.stale ? <span className="text-warning">أحد الحسابين صار أباً أو أُوقف في زوهو. أطفئه ثم اختر من جديد.</span> : <bdi>{a.personal.name}</bdi>} />
+        </ul>
+      </section>
+
+      <section className="mt-7" aria-label="الأقسام">
+        <PlainHead title="الأقسام" />
         {boss ? <p className="m-0 mt-1 text-muted">المدير له كل الأقسام دائماً.</p> : <UserSections u={u} setAsk={setAsk} refresh={load} />}
       </section>
 
       <section className="mt-7">
-        <PlainHead title="في الصندوق" />
-        {!boss && a.box && !boxOpen ? <p className="mb-0 mt-1 text-sm text-warning">قسم «الصندوق» مغلق له، فلا يظهر له شيء مما هنا.</p> : null}
-        <ul className={LINES}>
-          <Line title="صندوقه" sub={a.box ? <><bdi>{a.box.name || unread}</bdi>{a.box.branch ? `، ${BRANCH[a.box.branch]}` : '، دون فرع'}</> : 'غير مربوط بصندوق'} onClick={askBox} />
-          {boss ? null : <>
-            <Line title="يصرف في" sub={`${accountsWord(common)} للجميع${mine ? `، و${mine} له` : ''}`} onClick={() => setKind('account')} />
-            <Line title="يسلّم إلى" disabled={!a.boxes} sub={!a.boxes ? unread : gives.length ? names(gives) : 'لا أحد'} onClick={() => setKind('give')} />
-            <Line title="يرى رصيد" disabled={!a.boxes} sub={!a.boxes ? unread : views.length ? <>{a.box ? 'صندوقه، و' : ''}{names(views)}</> : a.box ? 'صندوقه وحده' : 'لا شيء'} onClick={() => setKind('view')} />
-          </>}
-          <Line title="مصروفه الشخصي" sub={!a.personal ? 'لا' : a.personal.stale ? <span className="text-warning">أحد حسابيه صار أباً أو أُوقف في زوهو. اختر غيره.</span> : <>على <bdi>{a.personal.name}</bdi></>} onClick={askPersonal} />
-          {boss ? null : (
-            <li data-salary className="flex min-h-15 items-center justify-between gap-3 py-2">
-              <span className="min-w-0"><span className="block font-semibold">يدفع راتب سمير</span><span className="block text-sm text-muted">من صندوقه، حتى ما بقي له</span></span>
-              <Switch label="يدفع راتب سمير" on={a.salary} words={['يدفع', 'لا']} onChange={askSalary} />
-            </li>
-          )}
-        </ul>
-        {boss ? <p className="mb-0 mt-2 text-sm text-muted">المدير يصرف في كل حساب مفتوح، ويسلّم إلى كل الصناديق ويراها.</p> : null}
-      </section>
-
-      <section className="mt-7">
-        <PlainHead title="حسابه" />
+        <PlainHead title={boss ? 'حسابي' : 'حسابه'} />
         <ul className={LINES}>
           {/* الاسم الظاهر: في قائمة الموظفين والعهدة والسجل وصفحة الشيك. اسم الدخول لا يتغير */}
           <Line title="الاسم الظاهر" sub={u.display_name} onClick={() => setAsk({ title: 'الاسم الظاهر لـ ' + u.display_name,
@@ -241,6 +269,10 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
             text: boss ? 'اكتبه كما في حقل «Owner» في زوهو ليرى ديون زبائنه. اتركه فارغاً لإزالته.' : 'اكتبه كما في حقل «Owner» على الزبون في زوهو. يرى المندوب في «ديون الزبائن» زبائن هذا الرمز فقط.',
             okText: 'حفظ الرمز', field: { label: 'رمز المندوب', value: u.rep_code || '', placeholder: 'AMINE' },
             run: async (code) => { await post('rep', { rep_code: code }); await then('حُفظ رمز المندوب'); } })} />
+          {/* منه موقع مصاريفه في زوهو */}
+          <Line title="الفرع" sub={a.branch ? BRANCH[a.branch] : his.length ? <span className="text-warning">دون فرع، فلا يُسجَّل مصروف</span> : 'دون فرع'} onClick={() => setAsk({ title: 'فرع ' + u.display_name, okText: 'احفظ الفرع',
+            text: 'هو موقع مصاريفه في زوهو. ما سُجّل من قبل لا يتغيّر.', choices: { label: 'الفرع', value: a.branch, options: [{ value: '', label: 'اختر الفرع' }, ...BRANCHES] },
+            run: async (branch) => { await post('branch', { branch }); await then('حُفظ الفرع'); } })} />
           {/* هاتف ضاع أو تغيّر: يبقى الدخول بالرمز السري، ويفعّلهما من جديد من «حسابي» */}
           {u.passkeys ? <Line title="احذف البصمة" sub={u.passkeys === 1 ? 'مفعّلة على جهاز واحد' : `مفعّلة على ${u.passkeys} أجهزة`} onClick={() => setAsk({ title: 'حذف البصمة لـ ' + u.display_name, okText: 'احذف البصمة', danger: true,
             text: `سيُحذف الدخول بالبصمة من ${u.passkeys === 1 ? 'جهازه' : 'أجهزته (' + u.passkeys + ')'}. يبقى دخوله بالاسم والرمز السري، ويمكنه تفعيل البصمة من جديد.`,
@@ -260,7 +292,9 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
         )}
       </section>
       {ask ? <AskDialog a={ask} onClose={() => setAsk(null)} /> : null}
-      {kind ? <AccessSheet u={u} kind={kind} a={a} onClose={() => setKind(null)} onChanged={load} /> : null}
+      <Sheet open={adding} onClose={() => setAdding(false)} title="أي صندوق؟" action={<Button onClick={() => setAdding(false)}>إغلاق</Button>}>
+        {rest.map((b) => <SheetOption key={b.id} selected={false} label={<bdi className="text-right">{b.name}</bdi>} meta={b.owner ? `مع ${names.get(b.owner) || 'موظف آخر'}` : b.kind === 'store' ? 'للتخزين' : 'مغلق'} onClick={() => giveBox(b)} />)}
+      </Sheet>
     </>
   );
 }
@@ -272,7 +306,7 @@ const DEFAULTS: SectionId[] = ['cheques', 'transfers', 'customers'];
 export function NewUser() {
   const [f, setF] = useState({ display_name: '', username: '', password: '', role: 'rep', rep_code: '', like: '', account: '', branch: '' });
   const [users, setUsers] = useState<any[] | null>(null);
-  const [boxes, setBoxes] = useState<Free[] | null>(null);
+  const [boxes, setBoxes] = useState<BoxLine[] | null>(null);
   const [peer, setPeer] = useState<Access | null>(null);
   const [error, setError] = useState('');
   const [failed, setFailed] = useState('');
@@ -280,8 +314,8 @@ export function NewUser() {
   const load = useCallback(() => {
     setFailed('');
     api<{ users: any[] }>('/api/admin/users').then((r) => setUsers(r.users), (e) => setFailed(errText(e)));
-    // زوهو لا يرد: يُضاف الموظف دون صندوق، ويُربط من صفحته بعدها
-    freeBoxes().then(setBoxes, () => setBoxes([]));
+    // ما لا أحد معه. زوهو لا يرد: يُضاف الموظف دون صندوق، ويأخذه من صفحته بعدها
+    api<{ boxes: BoxLine[] }>('/api/admin/boxes').then((r) => setBoxes(r.boxes.filter((b) => !b.owner && b.kind !== 'store')), () => setBoxes([]));
   }, []);
   useEffect(() => { document.title = 'موظف جديد'; window.scrollTo(0, 0); load(); }, [load]);
   const set = (o: Partial<typeof f>) => { setF((x) => ({ ...x, ...o })); setError(''); };
@@ -301,7 +335,6 @@ export function NewUser() {
   const name = f.display_name.trim();
   const opens = [...(like ? like.sections : DEFAULTS).filter((s: SectionId) => s !== 'box'), ...(box ? ['box'] : [])] as SectionId[];
   const spends = peer ? peer.accounts.filter((x) => x.on).length : null;
-  const gives = peer ? (peer.boxes || []).filter((b) => b.give && b.id !== f.account).length : null;
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name) return setError('اكتب اسمه.');
@@ -330,17 +363,17 @@ export function NewUser() {
         {rep ? (
           <>
             <Field label="رمز المندوب (كما في حقل «Owner» في زوهو)"><Input dir="ltr" autoCapitalize="characters" autoComplete="off" spellCheck={false} placeholder="KARIM" value={f.rep_code} onChange={(e) => set({ rep_code: e.target.value })} /></Field>
-            <Field label="يعمل مثل" hint="يأخذ أقسامه وحساباته ومن يسلّم إليهم. تغيّر ما تشاء بعدها.">
+            <Field label="يعمل مثل" hint="يأخذ أقسامه وحساباته. تغيّر ما تشاء بعدها.">
               <Select label="يعمل مثل" value={f.like} onChange={(v) => set({ like: v })} options={[{ value: '', label: 'لا أحد: الأقسام المعتادة' }, ...(users || []).filter((u) => u.active && u.role === 'rep').map((u) => ({ value: String(u.id), label: u.display_name }))]} />
             </Field>
-            <Field label="صندوقه" hint={boxes && !boxes.length ? 'لا صندوق بلا صاحب. أنشئ صندوقه في زوهو، ثم اربطه من صفحته.' : undefined}>
-              <Select label="صندوقه" value={f.account} onChange={(account) => set({ account })} options={[{ value: '', label: 'دون صندوق' }, ...(boxes || []).map((b) => ({ value: b.id, label: b.name + (b.open ? '' : ' (مغلق، يُفتح له)') }))]} />
+            <Field label="صندوقه" hint={boxes && !boxes.length ? 'لكل صندوق من هو معه. أنشئ صندوقه في زوهو، ثم أعطه له من صفحته.' : undefined}>
+              <Select label="صندوقه" value={f.account} onChange={(account) => set({ account })} options={[{ value: '', label: 'دون صندوق' }, ...(boxes || []).map((b) => ({ value: b.id, label: b.name + (b.kind === 'closed' ? ' (مغلق، يُفتح له)' : '') }))]} />
             </Field>
             {f.account ? <Field label="فرعه"><Segmented label="فرعه" value={f.branch || 'none'} onChange={(branch) => set({ branch })} options={BRANCHES} /></Field> : null}
             <div className="mt-6 bg-tile p-4" data-summary>
               <p className="m-0 font-semibold">ما سيراه {name || 'الموظف الجديد'}</p>
               <p className="mb-0 mt-1 text-sm text-muted">{opens.length ? opens.map((s) => SECTION_TEXT[s].title).join('، و') : 'لا قسم مفتوحاً'}.
-                {box ? spends != null ? ` يصرف في ${accountsWord(spends)}، ويسلّم إلى ${gives ? boxesWord(gives) : 'لا أحد'}.` : like ? ' جارٍ قراءة حساباته…' : ' يصرف في الحسابات المفتوحة للجميع، ويسلّم إلى الصناديق المفتوحة للجميع.' : ' دون صندوق، فلا يسجّل نقداً.'}</p>
+                {box ? spends != null ? ` يسجّل في ${accountsWord(spends)}.` : like ? ' جارٍ قراءة حساباته…' : ' يسجّل في الحسابات المفتوحة للجميع.' : ' دون صندوق، فلا يسجّل نقداً.'}</p>
               {peer && (peer.personal || peer.salary) ? <p className="mb-0 mt-2 text-sm text-muted">ولا يأخذ من {like?.display_name} {[peer.personal ? 'المصروف الشخصي' : '', peer.salary ? 'دفع راتب سمير' : ''].filter(Boolean).join(' ولا ')}: يُفتح ذلك من صفحته.</p> : null}
               {opens.includes('vendors') ? <p className="mb-0 mt-2 text-sm font-semibold text-warning">ومنها «للموردين»، مثل {like?.display_name}: يُنشئ دفعات مورد في زوهو. أغلقه من صفحته إن لم ترده له.</p> : null}
             </div>
