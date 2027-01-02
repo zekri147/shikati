@@ -9,6 +9,7 @@ import { heldOf, heldSql, writingOf } from './boxheld';
 import { otherAccounts } from './cashaccounts';
 import { boxOf, dropBox, isStore, isWork, listBoxes, shown, type Box } from './box';
 import { keepers, ownBoxes } from './boxaccess';
+import { checkCounted } from './boxclose';
 
 // تسليم النقد بين الصناديق (بموافقة ZEKRI يوم 26/12/2026): الموظف يسلّم من صندوقه، والمستلم يؤكد أو يرفض.
 // لا شيء في زوهو قبل التأكيد، ثم تحويل واحد بين الصندوقين (transfer_fund) بتاريخ يوم الاستلام.
@@ -87,6 +88,7 @@ async function readPlan(env: Env, user: User, b: Body) {
   // الموظف: من صندوقه دائماً، لا من الطلب
   const own = admin ? null : await boxOf(env, user);
   const [who, others] = await Promise.all([confirmers(env), admin ? otherAccounts(env) : null]);
+  if (own) await checkCounted(env, user, own);
   const boxes = await freshBoxes(env, own?.id || str(b.from));
   // الحسابات الأخرى للمدير وحده، ولا رصيد لها هنا
   const find = (id: string) => boxes.find((x) => x.id === id) || others?.get(id);
@@ -126,9 +128,8 @@ export async function handleHandoverPreview(req: Request, env: Env, user: User):
 // ——— الكتابة في زوهو: السجل في الحالة pending من قبل ———
 
 // back: الحالة بعد رفض صريح. التسليم المؤكَّد يعود إلى الانتظار فيعيد المستلم التأكيد، وتسليم المدير المباشر ينتهي
-async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed'): Promise<Response> {
+async function execute(env: Env, user: User, row: Row, back: 'waiting' | 'failed', date = todayAlgiers()): Promise<Response> {
   const id = row.request_id;
-  const date = todayAlgiers();
   const finish = async (state: string, message: string, txn: string | null = null) => {
     await env.DB.prepare(
       `UPDATE cash_handovers SET state = ?, message = ?, date = ?, confirmed_by = ?, txn_id = ?, finished_at = ${state === 'waiting' ? 'NULL' : "datetime('now')"} WHERE request_id = ? AND state = 'pending'`,
@@ -211,6 +212,17 @@ export async function handleHandover(req: Request, env: Env, user: User): Promis
   await audit(env, user, 'cash_handover', 'ok', `${id} / ${p.amount}`, `waiting: ${p.fromName} ← ${p.toName}`);
   await notifyCash(env, user, 'give', row, p.confirmer ? [p.confirmer.id] : await admins(env));
   return json({ ok: true, state: 'waiting' });
+}
+
+// زيادة في عدّ صندوق (2/1/2027، بموافقة ZEKRI): المدير يختار الحساب الذي جاء منه النقد، فيُحوَّل منه إلى الصندوق بتاريخ العدّ (boxclose.ts).
+// الفهرس cash_handovers_count يمنع تسجيل الفرق مرتين
+export async function recordSurplus(env: Env, admin: User, x: { count: number; box: string; boxName: string; account: string; accountName: string; amount: number; date: string; note: string }): Promise<void> {
+  const id = 'gap-' + crypto.randomUUID();
+  try {
+    await env.DB.prepare("INSERT INTO cash_handovers (request_id, state, user_id, display_name, from_box, from_name, to_box, to_name, amount, note, count_id) VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, admin.id, admin.display_name, x.account, x.accountName, x.box, x.boxName, x.amount, x.note, x.count).run();
+  } catch { throw new HttpError(409, 'هذا الفرق يُسجَّل الآن، أو سُجّل من قبل. حدّث القائمة.'); }
+  await execute(env, admin, (await getRow(env, id))!, 'failed', x.date);
 }
 
 export const admins = async (env: Env) => (await env.DB.prepare("SELECT id FROM users WHERE active = 1 AND role = 'admin'").all<{ id: number }>()).results.map((u) => u.id);

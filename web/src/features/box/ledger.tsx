@@ -33,6 +33,8 @@ const txnOf = (op: Op) => (op.kind === 'receipt' ? op.x.payment_id : op.x.txn);
 // بكلام الموظف عن صندوقه، وباسم العملية للمدير
 function opText(op: Op, admin: boolean): { title: string; sub: string; in: boolean } {
   if (op.kind === 'receipt') return { title: `${admin ? 'قبض' : 'قبضت'} من ${op.x.customer}`, sub: '', in: true };
+  // نقص في العدّ سُجّل على صاحبه
+  if (op.kind === 'expense' && op.x.gap) return { title: op.x.personal ? 'مصروف شخصي' : admin ? 'من راتبه' : 'من راتبك', sub: 'من الفرق', in: false };
   if (op.kind === 'expense') return { title: op.x.personal ? (admin ? 'مصروف شخصي' : 'مصروفي الشخصي') : op.x.salary ? (admin ? op.x.kind : `دفعت ${op.x.kind}`) : `${admin ? 'مصروف' : 'صرفت'}: ${iso(op.x.kind)}`, sub: op.x.note, in: false };
   const h = op.x;
   if (h.dir === 'in') return { title: `${h.account ? 'تحويل' : admin ? 'استلام' : 'استلمت'} من ${iso(h.from)}`, sub: h.note || '', in: true };
@@ -132,7 +134,7 @@ export function EntryRow({ e, onPick }: { e: Entry; onPick?: (e: Entry) => void 
 }
 
 // حركة دخلت في مطابقة زوهو: لا تُحذف قبل التراجع عنها
-const lockText = (admin: boolean) => `دخلت في مطابقة الصندوق في زوهو، فلا تُحذف قبل التراجع عنها. ${admin ? 'تجدها في هذا الصندوق، في «المطابقة في زوهو».' : 'اطلب ذلك من المدير.'}`;
+const lockText = (admin: boolean) => `دخلت في مطابقة الصندوق في زوهو، فلا تُحذف قبل فتحها. ${admin ? 'افتح «آخر مطابقة» للتصحيح.' : 'افتح «آخر مطابقة» للتصحيح إن كانت فيها، وإلا فأخبر المدير.'}`;
 
 export function EntryCard({ e, refuse, isAdmin, onClose }: { e: Entry; refuse?: boolean; isAdmin: boolean; onClose: (changed: boolean) => void }) {
   const lock = e.move?.lock ? lockText(isAdmin) : null;
@@ -155,7 +157,7 @@ function MoveCard({ m, isAdmin, onClose }: { m: Move; isAdmin: boolean; onClose:
         {m.note ? <KV label="الوصف"><bdi>{m.note}</bdi></KV> : null}
         <KV label="الرصيد بعدها"><Amount value={m.balance} /></KV>
       </dl>
-      <p className="mb-0 mt-3 text-sm text-muted">{m.lock ? 'دخلت في مطابقة الصندوق في زوهو، فلا تُعدَّل قبل التراجع عنها.' : isAdmin ? 'ليست من عمليات التطبيق في آخر 30 يوماً. تُعدَّل أو تُحذف في زوهو.' : 'مسجّلة في زوهو، فلا تُحذف من هنا. إن كان فيها خطأ فأخبر المدير.'}</p>
+      <p className="mb-0 mt-3 text-sm text-muted">{m.lock ? 'دخلت في مطابقة الصندوق في زوهو، فلا تُعدَّل قبل فتح «آخر مطابقة» للتصحيح.' : isAdmin ? 'ليست من عمليات التطبيق في آخر 30 يوماً. تُعدَّل أو تُحذف في زوهو.' : 'مسجّلة في زوهو، فلا تُحذف من هنا. إن كان فيها خطأ فأخبر المدير.'}</p>
       <ModalActions><Button onClick={finish} autoFocus>إغلاق</Button></ModalActions>
     </Modal>
   );

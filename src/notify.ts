@@ -197,28 +197,22 @@ export async function notifyCollected(env: Env, actorId: number | null, r: { pid
 
 export const gapText = (diff: number) => `${diff < 0 ? 'ناقص' : 'زائد'} ${money(Math.abs(diff))}`;
 
-// فوراً للمدير: أقفل موظف صندوقه وفيه فرق
-export async function notifyBoxGap(env: Env, box: { id: string; name: string }, diff: number, reason: string): Promise<void> {
-  try {
-    if (isTrial(env) || !(await getNotifySettings(env)).box_close) return;
-    await notifySafe(env, await adminIds(env), {
-      title: `فرق في ${box.name}`, body: `${gapText(diff)}. السبب: ${reason}`, url: CASH_URL, tag: 'box-gap-' + box.id, chime: true,
-    });
-  } catch (e) {
-    console.error('notify gap', e instanceof Error ? e.message : e);
-  }
-}
+const sendBox = async (env: Env, to: number[], msg: Parameters<typeof notifySafe>[2]) => {
+  try { if (!isTrial(env) && (await getNotifySettings(env)).box_close) await notifySafe(env, to, msg); }
+  catch (e) { console.error('notify box', e instanceof Error ? e.message : e); }
+};
+// فوراً للمدير: عدّ موظف صندوقه وفيه فرق لا يسجّله بنفسه
+export const notifyBoxGap = async (env: Env, box: { id: string; name: string }, g: { id: number; diff: number; counted: number }) => sendBox(env, await adminIds(env), {
+  title: `فرق في ${box.name}`, body: `${gapText(g.diff)}. عدّ في يده ${money(g.counted)}. لا يُقفل صندوقه حتى تقرر.`, url: `/#box/gap/${g.id}`, tag: 'box-gap-' + box.id, chime: true,
+});
 // وللموظف قرار المدير فيه
-export async function notifyBoxDecision(env: Env, actor: User, state: 'accepted' | 'recount', diff: number, to: number): Promise<void> {
-  try {
-    if (isTrial(env) || !(await getNotifySettings(env)).box_close) return;
-    await notifySafe(env, [to], state === 'accepted'
-      ? { title: 'قُبل فرق صندوقك', body: `قبل ${actor.display_name} الفرق: ${gapText(diff)}.`, url: CASH_URL, tag: 'box-close', chime: true }
-      : { title: 'أعد عدّ صندوقك', body: `طلب ${actor.display_name} أن تعدّ النقد من جديد. آخر عدّ: ${diff ? gapText(diff) : 'مطابق'}.`, url: CASH_URL, tag: 'box-close', chime: true });
-  } catch (e) {
-    console.error('notify decision', e instanceof Error ? e.message : e);
-  }
-}
+export const notifyBoxDecision = (env: Env, actor: User, what: 'settled' | 'recount', diff: number, to: number) => sendBox(env, [to], what === 'settled'
+  ? { title: 'أُقفل صندوقك', body: `سجّل ${actor.display_name} الفرق: ${gapText(diff)}. صار الفرق 0.`, url: CASH_URL, tag: 'box-close', chime: true }
+  : { title: 'أعد عدّ صندوقك', body: `طلب ${actor.display_name} أن تعدّ النقد من جديد. آخر عدّ: ${gapText(diff)}.`, url: CASH_URL, tag: 'box-close', chime: true });
+// فُتحت آخر مطابقة للتصحيح: للمدير إن فتحها الموظف، وللموظف إن فتحها المدير
+export const notifyBoxOpened = (env: Env, actor: User, box: { id: string; name: string }, day: string, to: number[]) => sendBox(env, to, {
+  title: `فُتحت مطابقة ${box.name}`, body: `فتح ${actor.display_name} مطابقة يوم ${day.split('-').reverse().map(Number).join('/')} للتصحيح. تُقفل بعدّ جديد.`, url: CASH_URL, tag: 'box-open-' + box.id, chime: true,
+});
 
 // السادسة مساءً: صندوق تحرّك اليوم ولم يُقفل، أو تغيّر بعد إقفاله، أو طلب المدير عدّه من جديد
 const CLOSE_HOUR = 18;
@@ -228,10 +222,11 @@ async function notifyBoxClose({ today, closes, out }: Run): Promise<void> {
     // من له أكثر من صندوق يُسمّى له
     const name = all.filter((x) => x.id === c.id).length > 1 ? `${c.title}: ` : '';
     const again = c.close.state === 'changed' || c.close.state === 'recount';
-    if (!again && !(c.moved && ['open', 'never'].includes(c.close.state))) continue;
+    const { days, locked } = c.close;
+    if (!again && !((c.moved || days > 1) && ['open', 'never'].includes(c.close.state))) continue;
     out.push({ key: `boxclose:${today}:${c.id}:${c.box}`, to: [c.id], msg: {
       title: again ? 'أعد عدّ صندوقك' : 'أقفل صندوقك',
-      body: name + (again ? (c.close.state === 'recount' ? 'طلب المدير أن تعدّ النقد من جديد.' : 'سُجّلت حركة بعد إقفالك. عُدّ النقد الذي في يدك من جديد.') : 'عُدّ النقد الذي في يدك، واكتبه في «الصندوق» قبل أن تنهي يومك.'),
+      body: name + (locked ? `لم تعدّه منذ ${days} أيام، فتوقف «صرفت» و«سلّمت». عُدّ النقد الآن ليعودا.` : again ? (c.close.state === 'recount' ? 'طلب المدير أن تعدّ النقد من جديد.' : 'سُجّلت حركة بعد إقفالك. عُدّ النقد الذي في يدك من جديد.') : 'عُدّ النقد الذي في يدك، واكتبه في «الصندوق» قبل أن تنهي يومك.' + (days === 2 ? ' اليوم آخر أجل: غداً يتوقف «صرفت» و«سلّمت» حتى تعدّ.' : '')),
       url: CASH_URL, tag: 'box-close-' + c.box,
     } });
   }

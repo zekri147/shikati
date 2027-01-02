@@ -16,6 +16,7 @@ export const ACTION: Record<string, string> = {
   cash_receipt: 'قبض نقدي', 'undo.cash_receipt': 'حذف قبض نقدي',
   cash_handover: 'تسليم نقد', 'cash_handover.refuse': 'رفض استلام نقد', 'cash_handover.cancel': 'إلغاء تسليم نقد', 'undo.cash_handover': 'حذف تسليم نقد',
   cash_count: 'إقفال صندوق', 'cash_count.accept': 'قبول فرق في صندوق', 'cash_count.recount': 'طلب إعادة عدّ صندوق', 'cash_count.unaccept': 'تراجع عن قبول فرق',
+  'cash_count.settle': 'تسجيل فرق صندوق', 'cash_count.grace': 'تمديد مهلة العدّ', 'cash_count.open': 'فتح مطابقة للتصحيح',
   box_reconcile: 'مطابقة صندوق في زوهو', 'undo.box_reconcile': 'تراجع عن مطابقة صندوق',
   cash_expense: 'مصروف', 'cash_expense.refuse': 'رفض مصروف', 'cash_expense.cancel': 'إلغاء مصروف', 'cash_expense.photo': 'صورة وصل', 'undo.cash_expense': 'حذف مصروف',
   'bank.ingest': 'استقبال إشعارات البنك', 'bank.recheck': 'إعادة فحص إشعار البنك', 'bank.close': 'إغلاق إشعار البنك',

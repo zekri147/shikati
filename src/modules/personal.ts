@@ -12,12 +12,13 @@ export const PERSONAL = 'شخصي';
 
 // من له مصروف شخصي وحساباه، ومن يدفع الراتب (salary.ts): يختاره المدير من صفحة الموظف (2/1/2027، بموافقة ZEKRI)، لا من الشيفرة.
 // حساب صار أباً أو أُوقف في زوهو لا يُسجَّل فيه: لا مصروف شخصي حتى يختار المدير غيره
-export interface Pay { partner?: { current: string; advance: string }; salary: boolean }
+// wage: حساب راتبه هو، وعليه يُسجَّل نقص صندوقه بعد موافقة المدير (boxclose.ts)
+export interface Pay { partner?: { current: string; advance: string }; salary: boolean; wage?: string }
 export async function payOf(env: Env, user: number | null): Promise<Pay> {
   const u = await env.DB.prepare(
-    'SELECT partner_current AS current, partner_advance AS advance, pays_salary AS salary, (SELECT COUNT(*) FROM other_accounts a WHERE a.account_id IN (u.partner_current, u.partner_advance) AND a.active = 1 AND a.is_group = 0) AS live FROM users u WHERE u.id = ?',
-  ).bind(user).first<{ current: string | null; advance: string | null; salary: number; live: number }>();
-  return { salary: !!u?.salary, ...(u?.current && u.advance && u.live === 2 ? { partner: { current: u.current, advance: u.advance } } : {}) };
+    'SELECT partner_current AS current, partner_advance AS advance, pays_salary AS salary, (SELECT account_id FROM other_accounts a WHERE a.account_id = u.salary_account AND a.active = 1 AND a.is_group = 0) AS wage, (SELECT COUNT(*) FROM other_accounts a WHERE a.account_id IN (u.partner_current, u.partner_advance) AND a.active = 1 AND a.is_group = 0) AS live FROM users u WHERE u.id = ?',
+  ).bind(user).first<{ current: string | null; advance: string | null; salary: number; wage: string | null; live: number }>();
+  return { salary: !!u?.salary, ...(u?.wage ? { wage: u.wage } : {}), ...(u?.current && u.advance && u.live === 2 ? { partner: { current: u.current, advance: u.advance } } : {}) };
 }
 // الجاري من 455 والتسبيق من 456: بهما يُعرف السحب في حركات الصندوق أيضاً (sameToday)
 export const isCurrent = (code: string) => code.startsWith('455-');

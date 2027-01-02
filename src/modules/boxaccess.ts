@@ -2,7 +2,7 @@ import type { Env, User } from '../env';
 import { HttpError, json, readJson } from '../http';
 import { audit } from '../audit';
 import { can, sectionsSql } from '../sections';
-import { LOCATIONS } from './constants';
+import { LOCATIONS, todayAlgiers } from './constants';
 import { boxOpen } from './boxheld';
 import { listBoxes, type Box } from './box';
 
@@ -21,11 +21,13 @@ export async function boxRules(env: Env): Promise<Map<string, Rule>> {
 }
 
 // من يعمل في كل صندوق عمل: نشط وقسمه مفتوح. هو من يؤكد الاستلام ويُقفل، ومن لا أحد معه يؤكد المدير ما يصله
-export async function keepers(env: Env): Promise<{ id: number; name: string; box: string }[]> {
+// from وgrace: مهلة العدّ (boxclose.ts). boss: المدير في صندوقه
+export interface Keeper { id: number; name: string; box: string; boss: boolean; from: string; grace: string }
+export async function keepers(env: Env): Promise<Keeper[]> {
   const { results } = await env.DB.prepare(
-    `SELECT u.id, u.role, u.display_name, r.account_id AS box, ${sectionsSql('u')} FROM box_rules r JOIN users u ON u.id = r.owner_id WHERE r.open = 1 AND r.kind = 'work' AND u.active = 1 ORDER BY u.id, r.account_id`)
-    .all<{ id: number; role: User['role']; display_name: string; box: string; sections: string | null }>();
-  return results.filter((u) => can(u, 'box')).map((u) => ({ id: u.id, name: u.display_name, box: u.box }));
+    `SELECT u.id, u.role, u.display_name, r.account_id AS box, r.count_from, r.grace_until, ${sectionsSql('u')} FROM box_rules r JOIN users u ON u.id = r.owner_id WHERE r.open = 1 AND r.kind = 'work' AND u.active = 1 ORDER BY u.id, r.account_id`)
+    .all<{ id: number; role: User['role']; display_name: string; box: string; count_from: string | null; grace_until: string | null; sections: string | null }>();
+  return results.filter((u) => can(u, 'box')).map((u) => ({ id: u.id, name: u.display_name, box: u.box, boss: u.role === 'admin', from: u.count_from || '', grace: u.grace_until || '' }));
 }
 
 // صناديق المستخدم، صناديق العمل أولاً
@@ -42,8 +44,8 @@ const openSection = (env: Env, username: string) =>
 export const linkRows = (env: Env, username: string, account: string, branch: string) => [
   env.DB.prepare('UPDATE users SET branch = ? WHERE username = ?').bind(branch, username),
   env.DB.prepare(
-    "INSERT INTO box_rules (account_id, open, owner_id) SELECT ?1, 1, id FROM users WHERE username = ?2 ON CONFLICT (account_id) DO UPDATE SET owner_id = excluded.owner_id, kind = CASE WHEN open = 1 THEN kind ELSE 'work' END, open = 1")
-    .bind(account, username),
+    "INSERT INTO box_rules (account_id, open, owner_id, count_from) SELECT ?1, 1, id, ?3 FROM users WHERE username = ?2 ON CONFLICT (account_id) DO UPDATE SET count_from = ?3, grace_until = NULL, owner_id = excluded.owner_id, kind = CASE WHEN open = 1 THEN kind ELSE 'work' END, open = 1")
+    .bind(account, username, todayAlgiers()),
   openSection(env, username),
 ];
 
@@ -84,8 +86,8 @@ async function saveBox(req: Request, env: Env, admin: User, id: string): Promise
     if (n.handovers || n.expenses) return deny(`في هذا الصندوق ${n.handovers ? 'تسليم نقد' : 'مصروف'} لم ينتهِ. احسمه من «الصندوق» أولاً، ثم غيّره.`);
   }
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO box_rules (account_id, open, kind, owner_id) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (account_id) DO UPDATE SET open = ?2, kind = ?3, owner_id = ?4')
-      .bind(id, kind === 'closed' ? 0 : 1, kind === 'closed' ? 'work' : kind, owner?.id ?? null),
+    env.DB.prepare(`INSERT INTO box_rules (account_id, open, kind, owner_id, count_from) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (account_id) DO UPDATE SET open = ?2, kind = ?3, owner_id = ?4${moved || kind !== box.kind ? ', count_from = ?5, grace_until = NULL' : ''}`)
+      .bind(id, kind === 'closed' ? 0 : 1, kind === 'closed' ? 'work' : kind, owner?.id ?? null, todayAlgiers()),
     ...(owner && branch ? [env.DB.prepare('UPDATE users SET branch = ? WHERE id = ?').bind(branch, owner.id)] : []),
     // الصاحب نفسه بتغيير آخر لا يُفتح له قسم أغلقه المدير
     ...(owner && moved ? [openSection(env, owner.username)] : []),

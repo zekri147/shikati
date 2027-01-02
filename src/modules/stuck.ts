@@ -83,9 +83,9 @@ const KINDS: Record<Kind, KindDef> = {
     table: 'cash_expenses', key: 'request_id', label: 'مصروف نقدي', canDone: true,
     check: 'ابحث في حركات الصندوق في زوهو عن مصروف بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن وُجد فأضف صورة الوصل هناك. وإن لم يُنشأ، يسجّله الموظف من جديد.',
     select: "request_id AS key, display_name, box_name || '، ' || char(8296) || kind || char(8297) AS party, NULL AS ref, amount, message, state, started_at, expense_id AS payment_id, " +
-      `CASE WHEN to_account IS NOT NULL THEN 'مصروف شخصي' WHEN account_id = '${SALARY.account}' THEN 'راتب' END AS label, ` +
+      `CASE WHEN to_account IS NOT NULL THEN 'مصروف شخصي' WHEN account_id = '${SALARY.account}' OR count_id IS NOT NULL THEN 'راتب' END AS label, ` +
       `CASE WHEN to_account IS NOT NULL THEN 'ابحث في حركات الصندوق في زوهو عن تحويل إلى حساب الشريك بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن لم يُنشأ، يسجّله الموظف من جديد.' ` +
-      `WHEN account_id = '${SALARY.account}' THEN 'ابحث في حركات الصندوق في زوهو عن مصروف راتب بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن لم يُنشأ، يسجّله الموظف من جديد.' END AS "check"`,
+      `WHEN account_id = '${SALARY.account}' OR count_id IS NOT NULL THEN 'ابحث في حركات الصندوق في زوهو عن مصروف راتب بهذا المبلغ في هذا اليوم: هل أُنشئ؟ إن لم يُنشأ، يسجّله الموظف من جديد.' END AS "check"`,
   },
   duty_cheque: {
     table: 'duty_cheques', key: 'request_id', label: 'شيك ضرائب أو كناس', canDone: true,

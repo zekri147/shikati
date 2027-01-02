@@ -27,7 +27,7 @@ const LIST = '#admin/users';
 type Account = { id: string; name: string; group: string; all: boolean; on: boolean };
 type BoxLine = { id: string; name: string; code: string; kind: Kind; owner: number | null };
 type Access = { last_login: string; branch: string; accounts: Account[]; boxes: BoxLine[] | null;
-  personal: { current: string; advance: string; name: string; stale: boolean } | null; salary: boolean; currents: { id: string; name: string }[]; advances: { id: string; name: string }[] };
+  personal: { current: string; advance: string; name: string; stale: boolean } | null; wage: { id: string; name: string; stale: boolean } | null; wages: { id: string; name: string }[]; salary: boolean; currents: { id: string; name: string }[]; advances: { id: string; name: string }[] };
 
 const accountsWord = (n: number) => (n === 1 ? 'حساب واحد' : n === 2 ? 'حسابان' : countNoun(n, 'حسابات', 'حساباً'));
 const Head = ({ title }: { title: React.ReactNode }) => <PlainTop title={title} onBack={() => goTo(LIST)} end={<HomeButton />} />;
@@ -211,6 +211,10 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
   const askSalary = (on: boolean) => setAsk({ title: `${on ? 'دفع' : 'إيقاف دفع'} راتب سمير`, danger: !on, okText: on ? 'اسمح له بالدفع' : 'أوقف الدفع',
     text: on ? `يدفع ${u.display_name} راتب سمير من صندوقه: فوراً حتى ما بقي له، وفوقه بموافقتك. يُسجَّل مصروفاً في زوهو ويصلك إشعار.` : `لن يجد ${u.display_name} «راتب سمير» حين يصرف. ما دفعه من قبل يبقى كما هو.`,
     run: async () => { await post('pay', { salary: on }); await then(on ? 'صار يدفع الراتب' : 'أُوقف دفع الراتب'); } });
+  // حساب راتبه هو (2/1/2027): نقص صندوقه يُسجَّل عليه بعد موافقة المدير. والشريك نقصه على حسابه الجاري
+  const askWage = () => setAsk({ title: 'حساب راتب ' + u.display_name, okText: 'احفظ', text: 'إن نقص صندوقه ولم يجد السبب، يُسجَّل النقص على هذا الحساب بعد موافقتك.',
+    choices: { label: 'حساب راتبه في زوهو', value: a.wage && !a.wage.stale ? a.wage.id : '', options: [{ value: '', label: 'بلا حساب' }, ...a.wages.map((x) => ({ value: x.id, label: x.name }))] },
+    run: async (wage) => { await post('pay', { wage: wage || '' }); await then('حُفظ حساب راتبه'); } });
   const left = his.length ? ' راجع صندوقه أولاً: استلم ما فيه، ثم أعطه لغيره أو أغلقه.' : '';
 
   return (
@@ -248,6 +252,13 @@ export function UserPage({ me, id }: { me: Me; id: number }) {
             sub={!a.personal ? 'مغلق' : a.personal.stale ? <span className="text-warning">أحد الحسابين صار أباً أو أُوقف في زوهو. أطفئه ثم اختر من جديد.</span> : <bdi>{a.personal.name}</bdi>} />
         </ul>
       </section>
+
+      {boss || a.personal ? null : (
+        <section className="mt-7" data-part="wage">
+          <PlainHead title="راتبه" />
+          <ul className={LINES}><Line title="حساب راتبه" sub={!a.wage ? his.length ? <span className="text-warning">لم يُختر، فلا يُسجَّل نقص صندوقه</span> : 'لم يُختر' : a.wage.stale ? <span className="text-warning">صار أباً أو أُوقف في زوهو. اختر غيره.</span> : <bdi>{a.wage.name}</bdi>} onClick={askWage} /></ul>
+        </section>
+      )}
 
       <section className="mt-7" aria-label="الأقسام">
         <PlainHead title="الأقسام" />

@@ -252,7 +252,7 @@ const spentOf = (id) => Object.values(expenses).filter((x) => x.paid_through_acc
 const boxBalance = (b) => Math.round((b[4] - spentOf(b[0]).reduce((t, x) => t + x.amount, 0) + cashIn(b[0]).reduce((t, p) => t + p.amount, 0) + fundsOf(b[0]).reduce((t, [, f]) => t + (f.to_account_id === b[0] ? f.amount : -f.amount), 0)) * 100) / 100;
 // الحساب الجاري للشريك: ما له، ينقص بما يخرج إليه. أمين له 100 000، وزكرياء 130 000 أعطى منها سلفة 100 000 (455-08A)، وإسماعيل لا شيء
 // وما بقي من راتب سمير (421-02): 20 000، ينقص بما يُدفع له مصروفاً من أي صندوق
-const CREDIT = { '7418406000001453651': 100000, '7418406000001453904': 0, '7418406000001453876': 130000, '7418406000004453924': -100000, '7418406000005389022': 20000 };
+const CREDIT = { '7418406000001453651': 100000, '7418406000001453904': 0, '7418406000001453876': 130000, '7418406000004453924': -100000, '7418406000005389022': 20000, '7418406000004453131': 80000, '7418406000007147056': 33162 };
 const creditLeft = (id) => CREDIT[id] - Object.values(expenses).filter((x) => x.account_id === id).reduce((t, x) => t + x.amount, 0) + fundsOf(id).reduce((t, [, f]) => t + (f.from_account_id === id ? f.amount : -f.amount), 0);
 // GET /__credit/<how>: direct من عنوان الرصيد، أو chart من شجرة الحسابات وحدها، أو off لا يُقرأ (الرمز 57)
 let creditFrom = 'direct';
@@ -268,7 +268,7 @@ function boxMoves(id) {
   const spent = spentOf(id).map((x) => {
     const running_balance = Math.round(left * 100) / 100;
     left += x.amount;
-    return { transaction_id: x.expense_id, date: x.date, amount: x.amount, transaction_type: 'expense', transaction_type_formatted: 'Expense', debit_or_credit: 'credit', payee: '', offset_account_name: 'Transport of Goods', offset_account_code: '624-02', reference_number: '', description: x.description, running_balance };
+    return { transaction_id: x.expense_id, date: x.date, amount: x.amount, transaction_type: 'expense', transaction_type_formatted: 'Expense', debit_or_credit: 'credit', payee: '', offset_account_name: OTHERS[x.account_id]?.[1] || CHART.find((a) => a[0] === x.account_id)?.[2] || 'Transport of Goods', offset_account_code: '624-02', reference_number: '', description: x.description, running_balance };
   });
   const funds = fundsOf(id).map(([tid, f]) => {
     const running_balance = Math.round(left * 100) / 100;

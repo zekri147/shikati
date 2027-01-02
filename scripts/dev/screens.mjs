@@ -309,6 +309,26 @@ async function own() {
   await go(p, '#box/close'); await p.locator('main input').first().fill('1'); await p.locator('.formbar button').click();
   await p.locator('[data-result]').waitFor();
   ok('العدّ: «سلّمت» من صندوقه، ولا ذكر لمدير غيره', (await p.locator('[data-forgot]').evaluateAll((l) => l.map((x) => x.getAttribute('data-forgot')).join())).length > 0 && (await p.locator('a[href="#box/give/mine"]').count()) === 1 && !/إلى المدير|أخبر المدير|قرار المدير/.test(await p.locator('main').innerText()), await p.locator('main').innerText());
+  // المطابقة اليومية: نقصه على حسابه الجاري، ثم فتحها للتصحيح، ثم زيادة يختار حسابها
+  await boss(`/api/admin/users/${users.find((u) => u.username === 'admin1').id}/pay`, { current: '7418406000001453876', advance: '7418406000001380088' });
+  const bal = async () => { const m = (await boss('/api/m/box/moves?account=mine&refresh=1')).d; return m.balance - m.handovers.filter((h) => h.dir === 'out' && h.state === 'waiting').reduce((t, h) => t + h.amount, 0); };
+  const count = async (v) => { await go(p, '#box/mine'); await go(p, '#box/close'); await p.locator('main input').first().fill(String(v)); await p.locator('.formbar button').click(); await p.locator('[data-result]').waitFor(); };
+  await count((await bal()) - 513);
+  ok('نقص المدير: على حسابه الجاري باسمه', /Partner Current Account/.test(await p.locator('[data-way=personal]').innerText()));
+  await p.locator('.formbar button').dblclick();
+  await p.waitForFunction(() => location.hash === '#box/mine'); await p.locator('[data-strip=match]').waitFor(); await settle(p);
+  ok('لمستان: تحويل واحد، ثم «مطابق»، وتُخفى العمليات', (await lines(/^FUND .*"amount":513/)) === 1 && !(await p.locator('main').innerText()).includes('513') && (await p.locator('[data-upto]').innerText()).includes('مطابق حتى اليوم'), await p.locator('main').innerText());
+  await p.locator('[data-upto]').click(); await p.locator('[data-last]').waitFor();
+  ok('آخر مطابقة: فيها مصروف الفرق', (await p.locator('main').innerText()).includes('من الفرق'));
+  await p.locator('[data-open-last]').click(); await p.locator('[role=dialog]').getByRole('button', { name: 'افتحها', exact: true }).click();
+  ok('فتحها: تعود العمليات ويُطلب العدّ', await seen(p.locator('[data-strip=recount]')) && await seen(p.locator('main [data-entry]')));
+  await p.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await count((await bal()) + 317); await p.locator('.formbar button').click();
+  await p.locator('[data-gap-screen]').waitFor();
+  await p.locator('[data-pick]').click(); await p.locator('[role=dialog]').getByText('CPA').first().click(); await p.waitForFunction(() => !document.querySelector('[role=dialog]'));
+  await p.locator('[data-settle]').click();
+  await p.waitForFunction(() => location.hash === '#box/mine');
+  ok('وزيادته: من الحساب الذي اختاره، ثم «مطابق»', await seen(p.locator('[data-strip=match]')) && (await lines(/^FUND .*"amount":317/)) === 1, await p.locator('main').innerText());
   await c.close();
 }
 
@@ -568,7 +588,7 @@ const guarded = (name, run) => run.catch((e) => ok(`${name}: لم يكتمل`, f
 await guarded('الافتتاحية', intro());
 await Promise.all([
   guarded('المدير', walk('admin1', ['#cheques', '#cheques/out', '#box', '#box/mine', '#box/in', '#box/spend', '#box/give/mine', '#coll', '#s/admin', '#admin/accounts', '#admin/boxes', '#admin/users', '#s/me'])),
-  guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#coll', '#s/me'])),
+  guarded('الموظف', walk('amine', ['#cheques', '#cheques/new', '#cheques/deposit', '#cheques/give', '#cheques/out', '#box', '#box/in', '#box/spend', '#box/give', '#box/last', '#coll', '#s/me'])),
   guarded('المسودة', drafts()),
   guarded('النماذج', forms()),
   guarded('المحدد', picks()),
